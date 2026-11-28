@@ -13,8 +13,14 @@ also compares the content (lib_symbols.files_stamp, LibraryFiles).
   later file replaces a symbol with the same name. KiCad reads the files in
   the order of the file system. The description is the field "Description" (KiCad 8 and later) or
   "ki_description" (KiCad 7 and earlier). The keywords are "ki_keywords".
-  A derived symbol (extends ...) gets the description, the keywords and the
-  footprint of its parent when its own field is empty.
+  A derived symbol (extends ...) gets the description and the keywords of its
+  parent when its own field is empty (LIB_SYMBOL::GetShownDescription,
+  GetShownKeyWords). The footprint of the parent is only a search term and the
+  default footprint of the chooser from KiCad 10.0.8 (LIB_SYMBOL::GetFootprint,
+  commit 80024ff9d5, issue 25606; branch master too). KiCad 8.0.9 to 10.0.7 use only
+  the own Footprint field (cacheSearchTerms, PANEL_SYMBOL_CHOOSER). Thus the index
+  keeps the two, and the search selects one for the installed KiCad
+  (chooser_uses_parent_footprint).
 - The index keeps the text of the fields. KiCad also expands text variables
   (for example ${VALUE}) in the description and the keywords; the index does
   not do this.
@@ -32,7 +38,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..parsers.kicad_versions import file_version, footprint_version
+from ..parsers.kicad_versions import file_version, footprint_version, is_nightly, version_triple
 from ..parsers.lib_symbols import LibraryFiles, library_files, parent_name
 from ..parsers.sexpr import Node, SExprError, parse, property_field
 from ..parsers.sub_symbols import symbol_name
@@ -44,9 +50,17 @@ from .user_files import cache_home, write_atomic
 # Version 4: the stamp has the change time and the inode number, and an index of
 # a file that changed just before the read has the digest of the files.
 # Version 5: each entry has its file and the file version (file_versions).
-_INDEX_VERSION = 5
+# Version 6: the own footprint and the footprint of the parent are two keys.
+_INDEX_VERSION = 6
 _EXTENSIONS = {"symbol": ".kicad_sym", "footprint": ".kicad_mod"}
-_ENTRY_KEYS = ("name", "description", "keywords", "footprint", "description_field")
+_ENTRY_KEYS = (
+    "name",
+    "description",
+    "keywords",
+    "footprint",
+    "description_field",
+    "parent_footprint",
+)
 # The items of each library: key -> (stamp, digest, items, problems). The digest
 # is None when the stamp was reliable (lib_symbols.files_stamp).
 _memory: dict[tuple[str, Path, str], tuple[list, str | None, list["LibraryItem"], list[str]]] = {}
@@ -63,24 +77,44 @@ class LibraryItem:
     name: str
     description: str
     keywords: str
-    footprint: str = ""  # The default footprint of a symbol.
+    footprint: str = ""  # The own Footprint field of a symbol.
     # The own "Description" field of a symbol (with no value from a parent).
     description_field: str = ""
+    # The footprint of the parent chain of a derived symbol with an empty own footprint.
+    parent_footprint: str = ""
     # The library file of the item and its file version (None: no version).
     file: str = field(default="", compare=False)
     version: int | None = field(default=None, compare=False)
-    _terms: list = field(default=None, init=False, repr=False, compare=False)
+    _terms: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @property
     def lib_id(self) -> str:
         return f"{self.library}:{self.name}"
 
-    @property
-    def terms(self) -> list[tuple[str, int, bool]]:
-        """The search terms (made one time for each item)."""
-        if self._terms is None:
-            object.__setattr__(self, "_terms", _search_terms(self))
-        return self._terms
+    def chooser_footprint(self, parent_footprint: bool) -> str:
+        """The default footprint of the chooser of KiCad (LIB_SYMBOL::GetFootprint): the
+        own Footprint field, or the footprint of the parent when the own field is empty
+        and parent_footprint (chooser_uses_parent_footprint) is True."""
+        return self.footprint or (self.parent_footprint if parent_footprint else "")
+
+    def terms(self, parent_footprint: bool) -> list[tuple[str, int, bool]]:
+        """The search terms (made one time for each item and each rule)."""
+        if parent_footprint not in self._terms:
+            self._terms[parent_footprint] = _search_terms(self, parent_footprint)
+        return self._terms[parent_footprint]
+
+
+def chooser_uses_parent_footprint(kicad: str) -> bool:
+    """True when the chooser of the KiCad version gives a derived symbol with an empty
+    Footprint field the footprint of its parent: KiCad 10.0.8, the later builds of
+    series 10 and the nightly builds of branch master (LIB_SYMBOL::GetFootprint,
+    commit 80024ff9d5).
+
+    Args:
+        kicad: The version of the installed KiCad (kicad-cli version).
+    """
+    numbers = version_triple(kicad)
+    return is_nightly(kicad) or (numbers is not None and numbers >= (10, 0, 8))
 
 
 def cache_dir() -> Path:
@@ -105,6 +139,7 @@ def _read_symbol(symbol: Node) -> dict:
         "keywords": "",
         "footprint": "",
         "description_field": "",
+        "parent_footprint": "",
         "parent": None,
     }
     extends = symbol.first("extends")
@@ -128,7 +163,8 @@ def _read_symbol(symbol: Node) -> dict:
 
 
 def _inherit(entries: dict[str, dict], library: Path, problems: list[str]) -> None:
-    """Give a derived symbol the empty fields of its parent, as KiCad does."""
+    """Give a derived symbol the empty description and keywords of its parent, and the
+    footprint of the parent chain in parent_footprint, as KiCad does."""
     for entry in entries.values():
         parent_name = entry["parent"]
         if parent_name is None:
@@ -138,7 +174,11 @@ def _inherit(entries: dict[str, dict], library: Path, problems: list[str]) -> No
                 f"No parent for extended symbol {entry['name']} found in library {library}."
             )
             continue
-        for key in ("description", "keywords", "footprint"):
+        for key, target in (
+            ("description", "description"),
+            ("keywords", "keywords"),
+            ("footprint", "parent_footprint"),
+        ):
             value = entry[key]
             source = entry
             visited = {entry["name"]}
@@ -146,7 +186,10 @@ def _inherit(entries: dict[str, dict], library: Path, problems: list[str]) -> No
                 source = entries[source["parent"]]
                 visited.add(source["name"])
                 value = source[key]
-            entry[key] = value
+            if target == key:
+                entry[key] = value
+            elif not entry[key]:
+                entry[target] = value
 
 
 def _read(kind: str, path: Path, library: LibraryFiles) -> tuple[list[dict], list[str]]:
@@ -176,6 +219,7 @@ def _read(kind: str, path: Path, library: LibraryFiles) -> tuple[list[dict], lis
                 "keywords": tags.value(0, "") if tags else "",
                 "footprint": "",
                 "description_field": "",
+                "parent_footprint": "",
                 "file": str(file),
                 "version": footprint_version(root),
             }
@@ -327,8 +371,9 @@ def library_items(kind: str, row: LibraryRow) -> tuple[list[LibraryItem], list[s
                     entry["keywords"],
                     entry["footprint"],
                     entry["description_field"],
-                    entry["file"],
-                    entry["version"],
+                    entry["parent_footprint"],
+                    file=entry["file"],
+                    version=entry["version"],
                 )
                 for entry in entries
             ]
@@ -343,10 +388,10 @@ def library_items(kind: str, row: LibraryRow) -> tuple[list[LibraryItem], list[s
 _MAX_TERM = 1000
 
 
-def _search_terms(item: LibraryItem) -> list[tuple[str, int, bool]]:
+def _search_terms(item: LibraryItem, parent_footprint: bool) -> list[tuple[str, int, bool]]:
     """The search terms of an item as (text, weight, is_name), with the weights
     of the symbol and footprint choosers of KiCad (LIB_SYMBOL::cacheSearchTerms,
-    FOOTPRINT_INFO::GetSearchTerms)."""
+    FOOTPRINT_INFO::GetSearchTerms). parent_footprint: chooser_uses_parent_footprint."""
     terms = [
         (item.library, 4, False),
         (item.name, 8, True),
@@ -355,8 +400,9 @@ def _search_terms(item: LibraryItem) -> list[tuple[str, int, bool]]:
         (item.keywords, 1, False),
         (item.description, 1, False),
     ]
-    if item.footprint:
-        terms.append((item.footprint, 1, False))
+    footprint = item.chooser_footprint(parent_footprint)
+    if footprint:
+        terms.append((footprint, 1, False))
     # The columns of the chooser are searched too. The default columns of
     # KiCad are the name and the "Description" field (LIB_TREE_MODEL_ADAPTER).
     if item.description_field:
@@ -364,7 +410,7 @@ def _search_terms(item: LibraryItem) -> list[tuple[str, int, bool]]:
     return [(text.lower().strip()[:_MAX_TERM], weight, is_name) for text, weight, is_name in terms]
 
 
-def search(items: list[LibraryItem], query: str) -> list[LibraryItem]:
+def search(items: list[LibraryItem], query: str, *, parent_footprint: bool) -> list[LibraryItem]:
     """Return the items that hold each word of the query, the best first.
 
     The score is that of the symbol and footprint choosers of KiCad. Each word
@@ -381,11 +427,14 @@ def search(items: list[LibraryItem], query: str) -> list[LibraryItem]:
     The words are plain text. The regular expressions, the wildcards and the
     relations of the KiCad search box are not used, and the other columns
     that a user can add to the chooser are not searched.
+
+    parent_footprint (chooser_uses_parent_footprint): the default footprint of a
+    derived symbol with an empty Footprint field is the footprint of its parent.
     """
     words = query.lower().split()
     found = []
     for item in items:
-        terms = item.terms
+        terms = item.terms(parent_footprint)
         score = 1
         exact = False
         for word in words:

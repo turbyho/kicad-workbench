@@ -138,7 +138,19 @@ class TestSymbolLibrary:
         assert problems == []
         found = by_name(items)
         assert (found["Child"].description, found["Child"].keywords) == ("Op amp", "own")
-        assert found["Child"].footprint == "Package_SO:SOIC-8"
+        # The own Footprint field, and the footprint of the parent chain
+        # (LIB_SYMBOL::GetFootprint of KiCad 10.0.8).
+        assert (found["Child"].footprint, found["Child"].parent_footprint) == (
+            "",
+            "Package_SO:SOIC-8",
+        )
+        assert found["Grandchild"].parent_footprint == "Package_SO:SOIC-8"
+        assert (found["Base"].footprint, found["Base"].parent_footprint) == (
+            "Package_SO:SOIC-8",
+            "",
+        )
+        assert found["Child"].chooser_footprint(True) == "Package_SO:SOIC-8"
+        assert found["Child"].chooser_footprint(False) == ""
         assert (found["Grandchild"].description, found["Grandchild"].keywords) == (
             "Op amp",
             "own",
@@ -453,7 +465,7 @@ class TestSearch:
     ]
 
     def ids(self, query):
-        return [item.lib_id for item in search(self.ITEMS, query)]
+        return [item.lib_id for item in search(self.ITEMS, query, parent_footprint=True)]
 
     def test_exact_name_first(self):
         # "r" is the name of Device:R: the tier of exact names.
@@ -477,7 +489,7 @@ class TestSearch:
         # ID holds "r" (16), keyword "r" is equal (8 * 4), keyword "resistor"
         # holds "r" (4), all keywords start with "r" (2 * 1), description
         # starts with "r" (2 * 1).
-        terms = library_index._search_terms(self.ITEMS[1])
+        terms = library_index._search_terms(self.ITEMS[1], True)
         assert [(text, weight) for text, weight, _name in terms] == [
             ("device", 4),
             ("r_small", 8),
@@ -489,13 +501,34 @@ class TestSearch:
         ]
         # The own "Description" field: a default column of the chooser.
         item = LibraryItem("Device", "R", "Resistor", "", "", "Resistor")
-        assert library_index._search_terms(item)[-1] == ("resistor", 4, False)
+        assert library_index._search_terms(item, True)[-1] == ("resistor", 4, False)
 
     def test_description_column_adds_to_the_score(self):
         own = LibraryItem("L", "B", "Diode", "", "", "Diode")
         inherited = LibraryItem("L", "A", "Diode", "", "", "")
         # Without the column, A comes first (same score, then the library ID).
-        assert [item.name for item in search([inherited, own], "diode")] == ["B", "A"]
+        found = search([inherited, own], "diode", parent_footprint=True)
+        assert [item.name for item in found] == ["B", "A"]
+
+    @pytest.mark.parametrize(
+        "kicad, found",
+        [
+            ("10.0.8", True),
+            ("10.0.9", True),
+            ("10.99.0", True),
+            ("10.0.7", False),
+            ("9.0.9", False),
+            ("8.0.9", False),
+        ],
+    )
+    def test_the_footprint_of_the_parent(self, kicad, found):
+        """KiCad 10.0.8 searches the footprint of the parent of a derived symbol with an
+        empty Footprint field (LIB_SYMBOL::GetFootprint, commit 80024ff9d5); KiCad 8.0.9
+        to 10.0.7 search only the own field."""
+        child = LibraryItem("Amplifier", "OPA2", "Op amp", "", "", "", "Package_SO:SOIC-8")
+        rule = library_index.chooser_uses_parent_footprint(kicad)
+        assert rule is found
+        assert bool(search([child], "soic-8", parent_footprint=rule)) is found
 
 
 # The tools, with library tables in tmp_path.
@@ -650,6 +683,26 @@ class TestSearchTools:
         assert "Found: 0 in 1 library" in out and "⚠️" not in out.split("\n")[0], out
         assert f"- The symbol library {device} has the files {device} (version 20261015)" in out
         assert "KiCad 10.0.6 cannot read them" in out
+
+    @pytest.mark.parametrize("kicad, footprint", [("10.0.7", ""), ("10.0.8", "Package_SO:SOIC-8")])
+    async def test_the_footprint_of_a_derived_symbol(self, tables, monkeypatch, kicad, footprint):
+        """The default footprint of a derived symbol with an empty Footprint field: from
+        KiCad 10.0.8 the footprint of its parent, before it empty (the chooser of
+        KiCad)."""
+        (tables["libs"] / "Device.kicad_sym").write_text(
+            symbol_lib(
+                symbol("OPA", '"Footprint" "Package_SO:SOIC-8"', '"Description" "Op amp"'),
+                symbol("OPA2", extends="OPA"),
+            ),
+            encoding="utf-8",
+        )
+
+        async def version():
+            return kicad
+
+        monkeypatch.setattr(library_tools, "get_kicad_version", version)
+        out = await library_tools.search_library_symbols("OPA2")
+        assert table_rows(out)[0] == ["Device:OPA2", "Op amp", "", footprint], out
 
     async def test_project_library_replaces_global(self, tables):
         out = await library_tools.search_library_symbols("resistor", str(tables["project"]))

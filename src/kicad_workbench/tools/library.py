@@ -65,7 +65,13 @@ from ..utils.library_footprint import (
     read_footprints,
     read_library_footprint,
 )
-from ..utils.library_index import LibraryItem, library_items, row_problem, search
+from ..utils.library_index import (
+    LibraryItem,
+    chooser_uses_parent_footprint,
+    library_items,
+    row_problem,
+    search,
+)
 from ..utils.library_lookup import LibraryLookupError, find_kicad_library, find_library_symbol
 from ..utils.library_tables import (
     LibraryRow,
@@ -248,7 +254,7 @@ async def list_libraries(kind: str = "symbol", project_path: str = "") -> str:
 
 
 def _read_and_search(
-    kind: str, rows: list[LibraryRow], query: str
+    kind: str, rows: list[LibraryRow], query: str, parent_footprint: bool
 ) -> tuple[list[LibraryItem], list[str], int]:
     """Read the libraries (from the index when it is current) and search them.
 
@@ -273,7 +279,7 @@ def _read_and_search(
         notes.extend(row_problems)
         if found or not row_problems:
             searched += 1
-    return search(items, query), notes, searched
+    return search(items, query, parent_footprint=parent_footprint), notes, searched
 
 
 async def _search(
@@ -297,7 +303,10 @@ async def _search(
         # show a hidden library.
         selected = [row for row in rows if not row.disabled and (include_hidden or not row.hidden)]
 
-    results, notes, searched = await asyncio.to_thread(_read_and_search, kind, selected, query)
+    parent_footprint = chooser_uses_parent_footprint(kicad)
+    results, notes, searched = await asyncio.to_thread(
+        _read_and_search, kind, selected, query, parent_footprint
+    )
     results, warnings, unreadable = _versions_of_results(kind, results, selected, kicad)
     problems += unreadable
     lines = [
@@ -316,7 +325,7 @@ async def _search(
         for item in results[:limit]:
             lines.append(
                 f"| {cell(item.lib_id)} | {cell(item.description)} "
-                f"| {cell(item.keywords)} | {cell(item.footprint)} |"
+                f"| {cell(item.keywords)} | {cell(item.chooser_footprint(parent_footprint))} |"
             )
     elif results:
         lines += ["", "| Library ID | Description | Tags |", "|------------|-------------|------|"]
@@ -367,7 +376,10 @@ async def search_library_symbols(
 
     Each word of the query must be in the library ID ("Device:R"), the
     description, the keywords or the default footprint. A derived symbol gets
-    the empty fields from its parent. The order is that of the symbol chooser
+    the empty description and keywords from its parent. The default footprint of
+    a derived symbol with an empty Footprint field is the footprint of its parent
+    only from KiCad 10.0.8, as the symbol chooser of KiCad shows it: with KiCad 8
+    to 10.0.7 it is empty. The order is that of the symbol chooser
     of KiCad: an exact name first, then the best score. The first search reads
     all libraries (some seconds); then an index in the user cache directory is
     used until a library file changes.

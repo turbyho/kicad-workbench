@@ -16,10 +16,20 @@ def test_rules_of_the_known_version():
 
 
 @pytest.mark.parametrize(
-    "version", ["10.0.7", "10.0.8", "9.0.9", "10.99.0", "10.0.6-rc1", "10.0.6-12-g1234abc"]
+    "version", ["10.0.7", "10.0.8", "10.0.9", "10.0.6-rc1", "10.0.6-12-g1234abc", "10.0.6-1"]
 )
-def test_a_version_with_no_rules(version):
-    with pytest.raises(IpcError, match=f"no IPC rules for KiCad {version}. It knows only"):
+def test_a_later_build_of_series_10(version):
+    """Each build of series 10 from 10.0.6 gets the newest rules that are not newer than
+    the build (user decision 2026-11-28, "KiCad series")."""
+    assert ipc_client.rules_for(version).name == "10.0.6"
+
+
+@pytest.mark.parametrize("version", ["10.0.5", "10.0.5-rc1", "9.0.9", "10.99.0", "11.0.0"])
+def test_a_build_with_no_rules(version):
+    """A build before the first rules, and the builds of an other series. A release
+    candidate gets the rules of its patch release, as each rule of the server."""
+    message = f"no IPC rules for KiCad {version}. It knows KiCad 10.0.6 and the later"
+    with pytest.raises(IpcError, match=message):
         ipc_client.rules_for(version)
 
 

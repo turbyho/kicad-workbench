@@ -965,7 +965,7 @@ def kicad_major(version: str) -> int:
     # The rules of kicad-cli 10 change in 10.0.7 (_tops): the patch must be known.
     if major is None or major not in KICAD_VERSIONS or version_triple(version) is None:
         raise InputError(
-            f"The server has no verified rules of KiCad {version} for the load of a "
+            f"The server has no rules of KiCad {version} for the load of a "
             "schematic and the annotation (the references of the symbols): only the "
             "releases of KiCad 8, 9 and 10."
         )
@@ -1024,7 +1024,7 @@ def _load(project_file: Path, version: str, view: str) -> _Loaded:
     """Load the project as KiCad of the version and the view does.
 
     Raises:
-        InputError: KiCad has no verified rules for the version, or KiCad cannot load
+        InputError: KiCad has no rules for the version, or KiCad cannot load
             the root schematic. A unit is not a number.
         KicadFileError: A file has a version that the server does not know.
         KicadParseError: The parser of KiCad stops in a sub-sheet (build_sheet_list).
@@ -1096,7 +1096,7 @@ def placed_symbols_after_load(
 
     Raises:
         ValueError: An argument is not valid (a defect of the caller).
-        InputError: KiCad has no verified rules for the version, or KiCad cannot
+        InputError: KiCad has no rules for the version, or KiCad cannot
             load the root schematic. A unit is not a number.
         KicadFileError: A file has a version that the server does not know.
     """
@@ -1151,7 +1151,7 @@ def check_annotation(
 
     Raises:
         ValueError: An argument is not valid (a defect of the caller).
-        InputError: KiCad has no verified rules for the version, or KiCad cannot
+        InputError: KiCad has no rules for the version, or KiCad cannot
             load the root schematic. A unit is not a number.
         KicadFileError: A file has a version that the server does not know.
     """

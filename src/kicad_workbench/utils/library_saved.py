@@ -18,8 +18,7 @@ a symbol does not depend on the other symbols of its library, and the chain has 
 its parents, also a parent in an other file of a directory library (measured: the
 two orders of the files give the same save). The cache keeps the last results by the
 SHA-256 of the texts. KiCad 10.0 only (new work): the existing rules of KiCad 8 and 9
-copy the text of the file, and a nightly build has no verified rule (kicad_build_notes
-gives its warning).
+copy the text of the file. The nightly builds of series 11 have no rule yet.
 """
 
 import tempfile

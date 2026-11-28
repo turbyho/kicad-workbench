@@ -15,7 +15,7 @@ from typing import Literal, get_args
 from pydantic import BaseModel, Field
 
 from ..errors import InputError
-from ..parsers.kicad_versions import RELEASES
+from ..parsers.kicad_versions import RELEASES, version_triple
 from ..server import mcp
 from ..utils.file_stamp import FileStamp, file_stamp
 from ..utils.file_versions import board_file_version
@@ -30,6 +30,7 @@ from ..utils.ipc_client import (
     kicad_python_version,
     known_versions,
     open_session,
+    rules_note,
     socket_text,
 )
 from ..utils.tool_errors import error_answer
@@ -89,7 +90,15 @@ def _status(board_path: str) -> str:
             )
         else:
             lines.append("- Commits: ✅ possible now")
-        lines += ["", f"## Limits of KiCad {state.version}", ""]
+        lines += ["", f"## Limits of the IPC rules of KiCad {state.rules.name}", ""]
+        if version_triple(state.version) != state.rules.version:
+            lines += [
+                f"KiCad {state.version} is a later build: the server uses the IPC rules of "
+                f"KiCad {state.rules.name} for it. A limit that a build up to "
+                f'{state.version} solves (the column "Solved in") can be absent in KiCad '
+                f"{state.version}, but the tools keep it.",
+                "",
+            ]
         lines += _limits_table(state.rules)
     lines += ["", f"Known KiCad versions of the IPC tools: {known_versions()}."]
     return "\n".join(lines)
@@ -101,7 +110,10 @@ async def ipc_status(board_path: str = "") -> str:
 
     The IPC tools change the board that is open in the PCB editor of a running KiCad.
     Use this tool first: it shows if the IPC tools can operate now, and the limits of
-    the running KiCad version.
+    the IPC rules that the server uses for the running KiCad. A later build of series
+    10 gets the rules of the newest build that the server knows and that is not newer:
+    the tools then keep the limits of those rules, also when the running build solves
+    one of them.
 
     Args:
         board_path: The path of a .kicad_pcb file (optional). The tool then shows if
@@ -113,8 +125,8 @@ async def ipc_status(board_path: str = "") -> str:
         the PCB editor; KiCad refuses each request while it is busy, and the API has no
         request that tells this before),
         the line "Commits" (a commit with BeginCommit is possible: KiCad 10.0.6 stops on
-        a commit while the schematic editor is open), and the limits of the running KiCad
-        version with the version that solves each limit.
+        a commit while the schematic editor is open), and the limits of the IPC rules
+        that the server uses, with the version that solves each limit.
     """
     try:
         return await asyncio.to_thread(_status, board_path)
@@ -386,9 +398,10 @@ class FootprintPlacement(BaseModel):
 def _update_refusal(rules, version: str, updates: list[str], asked: set[str]) -> str:
     """The error for the fields of _UPDATE_FIELDS (asked: the names of the fields in the
     request): a limit of the KiCad version for each field that the request has."""
+    note = rules_note(version, rules)
     if rules.has_limit("footprint_update_loses_data"):
         reasons = [
-            f"KiCad {version} cannot change them with no loss of data: "
+            f"KiCad {rules.name} cannot change them with no loss of data{note}: "
             f"{LIMITS['footprint_update_loses_data'].text}"
         ]
     else:
@@ -396,7 +409,9 @@ def _update_refusal(rules, version: str, updates: list[str], asked: set[str]) ->
         if asked & {"x_mm", "y_mm", "rotation_deg"}:
             reasons.append(LIMITS["footprint_move_children"].text)
         if "locked" in asked:
-            reasons.append(f"The tool cannot change the lock of a footprint with KiCad {version}.")
+            reasons.append(
+                f"The tool cannot change the lock of a footprint with KiCad {rules.name}{note}."
+            )
     return (
         "The tool cannot change the position, the rotation or the lock of a footprint: "
         f"{' '.join(reasons)} Asked: {'; '.join(updates)}. The tool changed nothing. Only "
@@ -934,7 +949,8 @@ def _add_tracks(
                 raise InputError(
                     f"{_count(len(alone), 'via')} not at an end of a new track (first: "
                     f"{alone[0].x_mm:g}, {alone[0].y_mm:g}): KiCad "
-                    f"{session.state.version} cannot add a free via. "
+                    f"{session.state.rules.name} cannot add a free via"
+                    f"{rules_note(session.state.version, session.state.rules)}. "
                     f"{LIMITS['free_via'].text} Tell the user: add such a via in the PCB "
                     "editor. The tool changed nothing."
                 )

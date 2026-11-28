@@ -179,20 +179,14 @@ class TestErcUnits:
         assert units.pcb_scale == pcb_scale
 
     @pytest.mark.parametrize(
-        "version, used, rules",
-        [
-            ("10.0.8", "10.0.7", None),
-            ("9.0.10", "9.0.9", "9.0.4"),
-            ("10.0.5-3-gabc", "10.0.5", "10.0.0"),
-        ],
+        "version, rules",
+        [("10.0.8", None), ("10.0.9", None), ("9.0.10", "9.0.4"), ("10.0.5-3-gabc", "10.0.0")],
     )
-    def test_an_unverified_version(self, version, used, rules):
-        """The rule of verified_triple, and a note: the report of a newer patch release
-        has only its numbers (the server does not run this KiCad)."""
+    def test_a_later_build_of_the_series(self, version, rules):
+        """A rule applies from its patch release to the later builds of the series, with
+        no note."""
         units = erc_report_units({"kicad_version": version, "coordinate_units": "mm"})
-        assert (units.value_rules, units.positions) == (rules, True)
-        assert units.note.startswith(f"The ERC report comes from KiCad {version}, a ")
-        assert units.note.endswith(f"the server reads it with the rule of KiCad {used}.")
+        assert (units.value_rules, units.positions, units.note) == (rules, True, None)
 
     @pytest.mark.parametrize("version", ["11.0.0", "", "x"])
     def test_versions_with_no_rules(self, version):
@@ -430,7 +424,7 @@ class TestKicadCliIntegration:
         monkeypatch.setattr(validation, "get_kicad_version", nightly)
         out = await validation.run_erc(str(sch))
         assert out.startswith("⚠️ **ERC: no violation in the report of kicad-cli**")
-        assert "no verified rules of KiCad 10.99.0 for the load of a schematic" in out
+        assert "no rules of KiCad 10.99.0 for the load of a schematic" in out
         out = await validation.get_erc_violations(str(sch))
         assert out.startswith("⚠️ **No violation in the report of kicad-cli**")
 

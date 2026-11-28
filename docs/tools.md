@@ -197,8 +197,9 @@ KiCad. `create_kicad_project` makes new files. See [editing.md](editing.md).
 The IPC tools change the board that is open in the PCB editor of a running KiCad, through
 the IPC API of KiCad. KiCad does each change itself. They need the extra `ipc` of the
 server, and the KiCad API in the KiCad settings (see
-[installation.md](installation.md#the-ipc-tools)). The server has IPC rules only for
-KiCad 10.0.6 now. More tools come in the next versions.
+[installation.md](installation.md#the-ipc-tools)). The IPC tools need KiCad 10.0.6 or
+a later build 10.0.x: each build gets the IPC rules of the newest build that the
+server knows and that is not newer (now 10.0.6). More tools come in the next versions.
 
 | Tool | What it does |
 |---|---|

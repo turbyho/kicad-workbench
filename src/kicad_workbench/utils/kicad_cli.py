@@ -33,12 +33,10 @@ from pathlib import Path
 from ..errors import InputError, WorkbenchError
 from ..parsers.kicad_versions import (
     KICAD10,
+    NIGHTLY,
     RELEASES,
-    is_release_candidate,
-    is_verified_nightly,
     kicad_release,
-    unverified_reason,
-    verified_triple,
+    kicad_series,
     version_numbers,
     version_triple,
 )
@@ -139,14 +137,13 @@ def installed_kicad_problem(kicad: str | None) -> str | None:
     - None: no_kicad_message.
     - A version with no major number.
     - A KiCad before KiCad 8, the minimum.
-    - A KiCad with no rules in the server: a release that is not in RELEASES (for
-      example 11.0 or 10.1), and a nightly build other than the nightly build after
-      the newest release (10.99, branch master).
-    - A release candidate (for example 10.0.1-rc1): a test build, not a release.
+    - A build of a series that the server does not know (kicad_versions.kicad_series,
+      for example 12.0 or the nightly build 11.99), and a release candidate of the
+      first release of a series (10.0.0-rc1: a build before the release).
 
-    A development build of a release branch and a patch release after the newest
-    verified one get the rules of the newest verified patch release, with the warning
-    of installed_kicad_warning.
+    Each build of a known series gets the rules of its series (user decision
+    2026-11-28): a later patch release, a release candidate and a development build
+    too. A rule that changes in a build has the form "from build X".
     """
     if not kicad:
         return no_kicad_message()
@@ -158,19 +155,14 @@ def installed_kicad_problem(kicad: str | None) -> str | None:
             f"KiCad {kicad} is older than KiCad 8, the minimum of this server. "
             f"Tell the user: {INSTALL_KICAD}."
         )
-    known = ", ".join(release.name for release in RELEASES)
-    if kicad_release(kicad) is None and not is_verified_nightly(kicad):
-        build = "a nightly build" if numbers[1] == 99 else "a version"
+    if kicad_series(kicad) is None:
+        known = ", ".join(f"{release.name}.x" for release in RELEASES)
+        nightly = ".".join(map(str, NIGHTLY))
         return (
-            f"KiCad {kicad} is {build} that the server has no rules for. Tell the user: "
-            f"use a KiCad release that the server knows ({known}), or look for a newer "
-            "release of kicad-workbench."
-        )
-    if is_release_candidate(kicad):
-        return (
-            f"KiCad {kicad} is a release candidate (a test build): the server has the "
-            f"rules of the KiCad releases only. Tell the user: use a KiCad release that "
-            f"the server knows ({known})."
+            f"KiCad {kicad} is not a build of a series that the server has rules for. The "
+            f"server knows KiCad {known} (not the release candidates of x.0.0) and the "
+            f"nightly builds {nightly}.x. Tell the user: look for a newer release of "
+            "kicad-workbench, or use a KiCad that the server knows."
         )
     return None
 
@@ -190,20 +182,6 @@ def kicad_10_problem(kicad: str | None, subject: str) -> str | None:
     if kicad_release(kicad) is not KICAD10:
         return f"{subject} the rules of KiCad 10.0 only. The installed KiCad is {kicad}."
     return None
-
-
-def installed_kicad_warning(kicad: str | None) -> str | None:
-    """Return the warning for a KiCad that the server did not compare with its rules,
-    or None (kicad_versions.unverified_reason). The tools then use the rules of the
-    newest verified patch release of the same release."""
-    reason = unverified_reason(kicad) if kicad else None
-    if reason is None:
-        return None
-    used = ".".join(map(str, verified_triple(kicad)))
-    return (
-        f"⚠️ KiCad {kicad} is {reason}. The server uses the rules of KiCad {used}, which "
-        f"it compared with real KiCad: a result can be different from KiCad {kicad}."
-    )
 
 
 class KicadCliError(WorkbenchError):
@@ -569,39 +547,9 @@ def kicad_cli_version_sync() -> str | None:
     numbers (GetMajorMinorPatchVersion), thus the function reads the line "Version:" of
     `kicad-cli version --format about` (KICAD_VERSION_FULL). No cache between tool
     calls: KiCad can change while the server runs (one run takes about 0.1 s). In a
-    tool call, the version of set_call_version. Each version that a tool call uses goes
-    to note_kicad_version (the warning of installed_kicad_warning)."""
+    tool call, the version of set_call_version."""
     known = _call_version.get()
-    version = known if known is not None else _run_kicad_cli_version()
-    if version is not None:
-        note_kicad_version(version)
-    return version
-
-
-# The versions of KiCad that a tool call used (kicad_build_notes.KicadBuildNotes sets
-# a list for each call).
-_call_versions: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar(
-    "kicad_cli_call_versions", default=None
-)
-
-
-def collect_kicad_versions() -> tuple[list[str], contextvars.Token]:
-    """Start the collection of the KiCad versions of a tool call (note_kicad_version).
-    reset_collection ends it."""
-    versions: list[str] = []
-    return versions, _call_versions.set(versions)
-
-
-def reset_collection(token: contextvars.Token) -> None:
-    """End the collection of collect_kicad_versions."""
-    _call_versions.reset(token)
-
-
-def note_kicad_version(version: str) -> None:
-    """Add a KiCad version to the collection of the tool call, if there is one."""
-    versions = _call_versions.get()
-    if versions is not None and version not in versions:
-        versions.append(version)
+    return known if known is not None else _run_kicad_cli_version()
 
 
 def _run_kicad_cli_version() -> str | None:

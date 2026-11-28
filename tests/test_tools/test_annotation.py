@@ -253,7 +253,7 @@ class TestMessages:
 
     def test_not_verified_versions(self, tmp_path):
         project = write_project(tmp_path, symbol("R1"))
-        with pytest.raises(ValueError, match="no verified rules"):
+        with pytest.raises(ValueError, match="The server has no rules of KiCad"):
             check_annotation(project, "10.99.0")
 
 
@@ -441,10 +441,9 @@ class TestErcDialog:
         assert notes == []
 
     def test_the_severities_of_a_newer_patch_release(self, tmp_path):
-        # KiCad 10.0.8 gets the order of the keys of 10.0.7, the newest verified patch
-        # release (verified_triple): the value that is not a text stops the read, and the
-        # severity of duplicate_reference is known. The tool call gets the warning of
-        # installed_kicad_warning (kicad_build_notes).
+        # KiCad 10.0.8 gets the order of the keys of 10.0.7 (the keys of a patch release
+        # apply to the later builds): the value that is not a text stops the read, and
+        # the severity of duplicate_reference is known.
         symbols = "".join(
             symbol("R1", uuid=f"aaaaaaaa-0000-0000-0000-00000000000{i}", at=(5 * i, 0))
             for i in range(1, 4)

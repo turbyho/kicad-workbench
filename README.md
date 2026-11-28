@@ -96,7 +96,7 @@ See [docs/datasheet-lens.md](https://github.com/turbyho/kicad-workbench/blob/mai
   file of a newer version than the installed KiCad is an error, as in KiCad: the
   output tells the user to install a newer KiCad.
 - **Live board edits (IPC).** The state of the connection to the board in the PCB
-  editor of a running KiCad 10.0.6: the selection of the editor (read it, select
+  editor of a running KiCad 10.0.6 or later 10.0.x: the selection of the editor (read it, select
   footprints by reference and the tracks of nets), the side of footprints, new tracks,
   vias, copper zones and the board outline, the zone fill and the save of the board
   (extra `ipc`). KiCad does each change, and one tool call is one undo step. The API
@@ -113,8 +113,9 @@ the MCP client (60 s in Claude Desktop) does not lose its result: `job_status` g
 
 - KiCad 10 or later, with kicad-cli: the supported version. The existing tools also
   work with KiCad 8 and 9, as before. New features are for KiCad 10 and later only:
-  with KiCad 8 or 9, such a tool gives an error. The live board tools (`ipc_*`)
-  need a running KiCad 10.0.6: the server has IPC rules only for this version.
+  with KiCad 8 or 9, such a tool gives an error. The server supports each build of a
+  series: KiCad 10.0.x, also a patch release that is newer than the server. The live
+  board tools (`ipc_*`) need a running KiCad 10.0.6 or a later build 10.0.x.
 - Python 3.10 or later.
 - For exact board data: a Python that can import the module `pcbnew` of KiCad.
   Without it, the board tools (footprints, statistics, tracks, nets, zones) read the

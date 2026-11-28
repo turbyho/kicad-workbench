@@ -199,9 +199,8 @@ def _finished(task: asyncio.Task, job: Job) -> None:
 
 class BackgroundJobs(Middleware):
     """Runs each tool call as a task, and makes a job of a call that takes longer than
-    JOB_WAIT. The result of a job has the notes of the middleware inside this one
-    (KicadBuildNotes). VersionNotes is outside: it adds its notes to the answer that the
-    client gets, also to the "⏳" answer."""
+    JOB_WAIT. VersionNotes is outside: it adds its notes to the answer that the client
+    gets, also to the "⏳" answer."""
 
     async def on_call_tool(
         self,

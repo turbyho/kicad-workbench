@@ -19,6 +19,7 @@ from kicad_workbench.tools.project_libraries import (
     rename_library_footprint,
     rename_library_symbol,
 )
+from kicad_workbench.utils import file_versions
 from kicad_workbench.utils.file_save import SaveFilesError
 from kicad_workbench.utils.library_rename import (
     deleted_library,
@@ -211,6 +212,19 @@ class TestSymbolTools:
         assert "- Schematic: the symbols U2, U10 have the lib_id Mine:B." in out
         out = await rename_library_symbol(str(family), "Mine:E", "F")
         assert "- Schematic: the symbol U1 has the lib_id Mine:E." in out, out
+
+    async def test_the_uses_check_the_file_versions(self, family, monkeypatch):
+        """The read of the schematic for the uses has the check of the file versions, as
+        each tool that reads the schematic: KiCad does not open a newer file."""
+
+        def newer(path, write):
+            assert not write
+            raise file_versions.FileVersionError("the files are newer")
+
+        monkeypatch.setattr(file_versions, "check_schematic_versions", newer)
+        _schematic(family.parent, _placed("Mine:E", "U1", uuid="b3"))
+        out = await rename_library_symbol(str(family), "Mine:E", "F")
+        assert "The tool cannot read the schematic for the uses: the files are newer" in out, out
 
 
 class TestFootprintTools:

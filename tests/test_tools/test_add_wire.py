@@ -4,12 +4,11 @@ import asyncio
 
 import pytest
 
-from kicad_workbench.parsers.kicad_versions import NEWEST_SCHEMATIC
 from kicad_workbench.parsers.sexpr import parse
 from kicad_workbench.tools.schematic_editor import add_wire
 from kicad_workbench.utils.kicad_cli import find_kicad_cli, run_kicad_cli_sync
 
-from .installed_kicad import installed_schematic_version, write_schematic
+from .installed_kicad import NIGHTLY_SCHEMATIC, installed_schematic_version, write_schematic
 
 
 def wires(path) -> list[list[tuple[float, float]]]:
@@ -21,7 +20,7 @@ def wires(path) -> list[list[tuple[float, float]]]:
 
 
 def test_one_wire_for_each_segment(tmp_path):
-    path = write_schematic(tmp_path, NEWEST_SCHEMATIC)
+    path = write_schematic(tmp_path, NIGHTLY_SCHEMATIC)
     result = asyncio.run(add_wire(str(path), [(10.16, 10.16), (20.32, 10.16), (20.32, 20.32)]))
     assert result.startswith("✅ Wire added: 2 segments"), result
     assert wires(path) == [
@@ -36,7 +35,7 @@ def test_one_wire_for_each_segment(tmp_path):
 
 
 def test_positions_as_kicad_writes_them(tmp_path):
-    path = write_schematic(tmp_path, NEWEST_SCHEMATIC)
+    path = write_schematic(tmp_path, NIGHTLY_SCHEMATIC)
     points = [(10, 2.54), (12.700001, 2.54)]
     assert asyncio.run(add_wire(str(path), points, snap_to_grid=False)).startswith("✅")
     assert "(xy 10 2.54) (xy 12.7 2.54)" in path.read_text(encoding="utf-8")
@@ -56,7 +55,7 @@ def test_positions_as_kicad_writes_them(tmp_path):
     ],
 )
 def test_wire_that_kicad_cannot_keep(tmp_path, points, message):
-    path = write_schematic(tmp_path, NEWEST_SCHEMATIC)
+    path = write_schematic(tmp_path, NIGHTLY_SCHEMATIC)
     before = path.read_text(encoding="utf-8")
     assert asyncio.run(add_wire(str(path), points, snap_to_grid=False)) == message
     assert path.read_text(encoding="utf-8") == before

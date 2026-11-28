@@ -13,7 +13,6 @@ from pathlib import Path
 
 from kicad_workbench.parsers.kicad_versions import (
     KICAD10,
-    NEWEST_SCHEMATIC,
     header_version,
     release_of_symbol_library,
 )
@@ -39,6 +38,9 @@ def write_schematic(directory: Path, version: int) -> Path:
     path.write_text(SCHEMATIC.format(version=version, uuid=uuidlib.uuid4()), encoding="utf-8")
     return path
 
+
+# A schematic version of a nightly build of series 11 (branch master of 2026-11-02).
+NIGHTLY_SCHEMATIC = 20261025
 
 # The header of the test schematics.
 TEST_HEADER = '(version 20250114)\n\t(generator "eeschema")\n\t(generator_version "9.0")'
@@ -85,7 +87,7 @@ def installed_schematic_version() -> int | None:
         raise AssertionError(f"{library} has no file version")
     if version > KICAD10.symbol_library:
         # A nightly build: its schematics are newer than the release.
-        return NEWEST_SCHEMATIC
+        return NIGHTLY_SCHEMATIC
     return release_of_symbol_library(version).schematic
 
 

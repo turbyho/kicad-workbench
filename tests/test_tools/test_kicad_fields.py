@@ -82,12 +82,19 @@ class TestVersions:
             # KiCad 7.0, and a nightly build of KiCad 8.
             ("(version 20230121)", r"file version 20230121, which is older than .* \(20231120\)"),
             ("(version 20230819)", r"file version 20230819, which is older than .* \(20231120\)"),
-            ("(version 20261026)", "newer than the newest version that this server knows"),
         ],
     )
     def test_version_that_the_server_cannot_read(self, header, message):
         with pytest.raises(KicadFileError, match=message):
             rules_for_file(parse(f"(kicad_sch {header})"), 10)
+
+    def test_a_newer_version_of_a_nightly_build(self):
+        """Each nightly build of series 11 can add a file version (20261123: master of
+        2026-11-28): the parser reads it with the newest rules of the series. The check
+        of utils/file_versions refuses a file that is newer than the installed KiCad."""
+        assert rules_for_file(parse("(kicad_sch (version 20261123))"), 10) == FieldRules(
+            10, 20261123
+        )
 
     def test_note(self):
         assert FieldRules(9, 20231120).note() == (

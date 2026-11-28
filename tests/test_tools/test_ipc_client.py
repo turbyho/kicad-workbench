@@ -424,8 +424,8 @@ def test_an_other_api_error(kicad):
 
 
 def test_the_running_version_with_no_rules(kicad):
-    kicad.version = "10.0.8"
-    with pytest.raises(IpcError, match="no IPC rules for KiCad 10.0.8"):
+    kicad.version = "10.0.5"
+    with pytest.raises(IpcError, match="no IPC rules for KiCad 10.0.5"):
         with ipc_client.open_session():
             pass
 
@@ -581,18 +581,36 @@ def test_ipc_status(kicad, tmp_path):
     assert "- Writes: ✅ the board is open in the PCB editor. KiCad refuses each" in text
     assert "- Commits: ❌ not possible now. KiCad 10.0.6 stops on a commit" in text
     assert "fixed in KiCad 10.0.7" in text
-    assert "## Limits of KiCad 10.0.6" in text
+    assert "## Limits of the IPC rules of KiCad 10.0.6" in text
     assert "| KiCad 11.0 (PlaceFootprintFromLibrary, not released) |" in text
     assert "The API gives no data for tables, table cells and reference points." in text
     # RunAction is not an API for clients (editor_commands.proto): no limit names it.
     assert "RunAction" not in text
 
 
+def test_ipc_status_of_a_later_build(kicad):
+    """KiCad 10.0.8 gets the IPC rules of 10.0.6: the messages name the KiCad of the
+    rules, not the running KiCad (10.0.7 fixes bug #24966)."""
+    kicad.version = "10.0.8"
+    kicad.schematic_open = True
+    text = run(ipc.ipc_status())
+    assert "- KiCad: 10.0.8 (running)" in text
+    assert "KiCad 10.0.8 stops" not in text
+    assert (
+        "- Commits: ❌ not possible now. KiCad 10.0.6 stops on a commit while the schematic "
+        "editor is open (KiCad bug #24966, fixed in KiCad 10.0.7) (KiCad 10.0.8 is a later "
+        "build: the server uses the IPC rules of KiCad 10.0.6 for it, and a later build can "
+        "have no such limit)."
+    ) in text
+    assert "## Limits of the IPC rules of KiCad 10.0.6" in text
+    assert "KiCad 10.0.8 is a later build: the server uses the IPC rules of KiCad 10.0.6" in text
+
+
 def test_ipc_status_writes_possible(kicad):
     text = run(ipc.ipc_status())
     assert "- Writes: ✅ the board is open" in text
     assert "- Commits: ✅ possible now" in text
-    assert "Known KiCad versions of the IPC tools: 10.0.6." in text
+    assert "Known KiCad versions of the IPC tools: 10.0.6 and the later builds 10.0.x." in text
 
 
 def test_ipc_status_with_no_pcb_editor(kicad):

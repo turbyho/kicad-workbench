@@ -261,8 +261,9 @@ def writable_schematic_version(path: Path, content: str) -> int | str:
     """Return the file version of a schematic that a tool can change, or the error.
 
     A tool adds items in the format of the file version, and it does not change
-    the version. Thus a tool changes only the versions that this server knows
-    (kicad_versions.check_schematic_version).
+    the version. Thus a tool changes only a schematic of KiCad 8 or later
+    (kicad_versions.check_schematic_version). The check of utils/file_versions refuses
+    a file that is newer than the installed KiCad before the tool runs.
     """
     try:
         return schematic_text_version(content)
@@ -275,7 +276,7 @@ def write_schematic(path: Path, content: str, stamp: FileStamp) -> str | None:
 
     Each tool that writes a schematic must use this function. The checks are
     just before the write, to keep the time between them and the write short.
-    The function writes only a schematic of a version that this server knows
+    The function writes only a schematic of KiCad 8 or later
     (writable_schematic_version).
 
     Args:
@@ -291,8 +292,8 @@ def write_schematic(path: Path, content: str, stamp: FileStamp) -> str | None:
 
 
 def _schematic_error(path: Path, content: str) -> str | None:
-    """The checks of a schematic before its write: a version that this server knows,
-    and a file that KiCad does not have open. Return the error, or None."""
+    """The checks of a schematic before its write: a version of KiCad 8 or later, and a
+    file that KiCad does not have open. Return the error, or None."""
     version = writable_schematic_version(path, content)
     return version if isinstance(version, str) else check_schematic_not_open(path)
 

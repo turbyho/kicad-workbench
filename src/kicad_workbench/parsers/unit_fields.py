@@ -177,7 +177,7 @@ def _units(project: Path, version: str) -> tuple[dict[str, list[_Unit]], list[st
         KiCadEncodingError, SExprError, OSError: A file cannot be read.
         KicadFileError: A file has a version that the server does not know.
         KicadParseError: The parser of KiCad stops in a sub-sheet (build_sheet_list).
-        InputError: A unit is not a number, KiCad has no verified rules for the
+        InputError: A unit is not a number, KiCad has no rules for the
             installed version, or KiCad cannot load the root schematic.
     """
     instances, _files, problems = placed_instances(project, version, "cli")
@@ -245,7 +245,7 @@ def variant_unit_conflicts(
         KiCadEncodingError, SExprError, OSError: A file cannot be read.
         KicadFileError: A file has a version that the server does not know.
         KicadParseError: The parser of KiCad stops in a sub-sheet (build_sheet_list).
-        InputError: A unit is not a number, KiCad has no verified rules for the
+        InputError: A unit is not a number, KiCad has no rules for the
             installed version, or KiCad cannot load the root schematic.
     """
     units, problems = _units(project, version)
@@ -302,7 +302,7 @@ def unit_conflicts(
         KiCadEncodingError, SExprError, OSError: A file cannot be read.
         KicadFileError: A file has a version that the server does not know.
         KicadParseError: The parser of KiCad stops in a sub-sheet (build_sheet_list).
-        InputError: A unit is not a number, KiCad has no verified rules for the
+        InputError: A unit is not a number, KiCad has no rules for the
             installed version, or KiCad cannot load the root schematic.
     """
     check = variant_unit_conflicts(project, version, variants)

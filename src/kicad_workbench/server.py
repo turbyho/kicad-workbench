@@ -3,7 +3,6 @@
 from fastmcp import FastMCP
 
 from .background_jobs import JOB_WAIT, BackgroundJobs
-from .kicad_build_notes import KicadBuildNotes
 from .version_check import VersionNotes
 
 # Create MCP server
@@ -11,8 +10,9 @@ mcp = FastMCP(
     name="kicad-workbench",
     instructions="""KiCad Workbench: the tools read, check and change KiCad projects as
     the installed KiCad does (kicad-cli, pcbnew and the rules of the KiCad source). The
-    supported version is KiCad 10 and later. The existing tools also work with KiCad 8
-    and 9, and a new tool gives an error with them.
+    supported version is KiCad 10 and later: each build of a series (10.0.x, also a
+    later patch release). The existing tools also work with KiCad 8 and 9, and a new
+    tool gives an error with them.
 
     - Schematics: components, nets, symbols, the sheet hierarchy, the netlist.
     - Boards: footprints, tracks, nets, statistics.
@@ -56,11 +56,8 @@ mcp = FastMCP(
 # outermost middleware: the client gets the notes with each answer, also with the "⏳"
 # answer of a job.
 mcp.add_middleware(VersionNotes())
-# The tool calls that take longer than JOB_WAIT become background jobs. The result of a
-# job has the notes of the middleware inside (KicadBuildNotes).
+# The tool calls that take longer than JOB_WAIT become background jobs.
 mcp.add_middleware(BackgroundJobs())
-# The warning for an installed KiCad that the server did not compare with its rules.
-mcp.add_middleware(KicadBuildNotes())
 
 
 # Import and register tools

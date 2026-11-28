@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from kicad_workbench.parsers.kicad_versions import verified_triple
 from kicad_workbench.utils import kicad_cli, kicad_version
 from kicad_workbench.utils.kicad_cli import (
     KicadCliError,
@@ -426,6 +425,9 @@ class TestEnglishSettings:
         assert violations and all(v["description"].isascii() for v in violations), violations
 
 
+NO_SERIES = "is not a build of a series that the server has rules for."
+
+
 @pytest.mark.parametrize(
     "version, start",
     [
@@ -433,12 +435,13 @@ class TestEnglishSettings:
         ("", "KiCad is not installed"),
         ("unknown", "The version 'unknown' of kicad-cli has no major number."),
         ("7.0.11", "KiCad 7.0.11 is older than KiCad 8, the minimum of this server."),
-        ("11.0.0", "KiCad 11.0.0 is a version that the server has no rules for."),
-        ("10.1.0", "KiCad 10.1.0 is a version that the server has no rules for."),
-        ("9.99.0", "KiCad 9.99.0 is a nightly build that the server has no rules for."),
-        ("11.99.0-12-gabc", "KiCad 11.99.0-12-gabc is a nightly build that the server has"),
-        ("10.0.1-rc1", "KiCad 10.0.1-rc1 is a release candidate (a test build)"),
-        ("10.0.0-rc2-5-gabc1234", "KiCad 10.0.0-rc2-5-gabc1234 is a release candidate"),
+        ("11.0.0", f"KiCad 11.0.0 {NO_SERIES}"),
+        ("10.1.0", f"KiCad 10.1.0 {NO_SERIES}"),
+        ("12.0.0", f"KiCad 12.0.0 {NO_SERIES}"),
+        ("9.99.0", f"KiCad 9.99.0 {NO_SERIES}"),
+        ("11.99.0-12-gabc", f"KiCad 11.99.0-12-gabc {NO_SERIES}"),
+        ("10.0.0-rc2", f"KiCad 10.0.0-rc2 {NO_SERIES}"),
+        ("11.0.0-rc1", f"KiCad 11.0.0-rc1 {NO_SERIES}"),
     ],
 )
 def test_installed_kicad_problem(monkeypatch, version, start):
@@ -448,39 +451,28 @@ def test_installed_kicad_problem(monkeypatch, version, start):
 
 
 @pytest.mark.parametrize(
-    "version", ["8.0.0", "9.0.9", "10.0.6", "10.99.0", "10.99.0-1234-gabc", "10.0.8", "10.0.6-1"]
-)
-def test_installed_kicad_with_no_problem(version):
-    assert kicad_cli.installed_kicad_problem(version) is None
-
-
-@pytest.mark.parametrize(
-    "version, reason",
+    "version",
     [
-        ("10.0.8", "a patch release after KiCad 10.0.7"),
-        ("9.0.10", "a patch release after KiCad 9.0.9"),
-        ("10.0.7-15-gabc1234", "a development build of the release branch 10.0"),
-        ("10.0.7-15-gabc1234-dirty", "a development build of the release branch 10.0"),
-        ("10.0.7-unknown", "a development build of the release branch 10.0"),
-        ("10.0.7-unknown-1", "a development build of the release branch 10.0"),
-        ("10.0.7-dirty", "a development build of the release branch 10.0"),
-        ("10.0.5-3-gabc1234", "a development build of the release branch 10.0"),
+        "8.0.0",
+        "9.0.9",
+        "9.0.10",
+        "10.0.6",
+        "10.0.8",
+        "10.0.9",
+        "10.0.6-1",
+        "10.0.6-2ubuntu1",
+        "10.0.1-rc1",
+        "10.0.7-rc1",
+        "10.0.7-15-gabc1234-dirty",
+        "10.0.7-unknown",
+        "10.99.0",
+        "10.99.0-1234-gabc",
     ],
 )
-def test_the_warning_of_an_unverified_kicad(version, reason):
-    """The tools use the rules of verified_triple, with a warning that names them."""
-    warning = kicad_cli.installed_kicad_warning(version)
-    assert warning is not None and warning.startswith(f"⚠️ KiCad {version} is {reason}."), warning
-    used = ".".join(map(str, verified_triple(version)))
-    assert f"The server uses the rules of KiCad {used}, which it compared" in warning
+def test_each_build_of_a_known_series(version):
+    """Each build of a known series gets the rules of its series: a later patch release,
+    a release candidate, a development build and a nightly build of series 11."""
     assert kicad_cli.installed_kicad_problem(version) is None
-
-
-@pytest.mark.parametrize("version", ["10.0.7", "10.0.6-1", "10.0.6-2ubuntu1", "10.99.0", None])
-def test_no_warning_for_a_verified_kicad(version):
-    """A release (also with the suffix of a package, KICAD_VERSION_EXTRA) and the
-    verified nightly build get no warning."""
-    assert kicad_cli.installed_kicad_warning(version) is None
 
 
 class TestFullVersion:
@@ -498,6 +490,9 @@ class TestFullVersion:
 
         monkeypatch.setattr(kicad_cli, "run_kicad_cli_sync", fake)
         monkeypatch.setattr(kicad_cli, "find_kicad_cli", lambda: "/usr/bin/kicad-cli")
+        # The run sets the global _version_problem: monkeypatch gives the old value back
+        # after the test.
+        monkeypatch.setattr(kicad_cli, "_version_problem", None)
         return kicad_cli.kicad_cli_version_sync(), calls
 
     @pytest.mark.parametrize(
@@ -517,15 +512,3 @@ class TestFullVersion:
         assert kicad_cli.no_kicad_message().startswith(
             'kicad-cli did not give its version: /usr/bin/kicad-cli gave no line "Version: '
         )
-
-    def test_the_versions_of_a_tool_call(self, monkeypatch):
-        """note_kicad_version collects each version that a tool call uses."""
-        versions, token = kicad_cli.collect_kicad_versions()
-        try:
-            self.run(monkeypatch, self.ABOUT.format(version="10.0.8"))
-            self.run(monkeypatch, self.ABOUT.format(version="10.0.8"))
-        finally:
-            kicad_cli.reset_collection(token)
-        assert versions == ["10.0.8"]
-        self.run(monkeypatch, self.ABOUT.format(version="10.0.6"))
-        assert versions == ["10.0.8"]  # no collection after the reset

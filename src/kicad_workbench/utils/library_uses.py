@@ -25,6 +25,7 @@ from ..parsers.lib_symbols import read_library
 from ..parsers.sch_instances import PlacedInstance, placed_instances
 from ..parsers.sexpr import Node, property_atoms
 from ..parsers.sheet_list import str_num_cmp
+from . import file_versions
 from .kicad_project import top_level_sheets
 from .kicad_text import KiCadEncodingError, read_as_kicad
 
@@ -88,6 +89,9 @@ def _placed(project: Path, kicad: str, uses: Uses) -> list[PlacedInstance]:
     if not _has_schematic(project):
         return []
     try:
+        # A schematic file that is newer than the installed KiCad is an error, as in each
+        # tool that reads the schematic (file_versions): KiCad does not open it.
+        file_versions.check_schematic_versions(project, write=False)
         placed, _files, problems = placed_instances(project, kicad, "gui")
     except (WorkbenchError, OSError, KiCadEncodingError) as e:
         uses.problems.append(f"The tool cannot read the schematic for the uses: {e}")

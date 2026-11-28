@@ -215,9 +215,8 @@ def test_kicad_9_loads_no_top_level_sheets_of_kicad_10(tmp_path, monkeypatch):
 
 
 def test_nightly_build(tmp_path, monkeypatch):
-    """A nightly build after KiCad 10.0 writes a newer version than 20260306, and not a
-    newer one than NEWEST_SCHEMATIC: a file of 20260306 or older is older, a file
-    between the two can be older or newer."""
+    """A nightly build after KiCad 10.0 writes a newer version than 20260306: a file of
+    20260306 or older is older, a newer file can be older or newer."""
     folder = hier(tmp_path)
     root, child = folder / "root.kicad_sch", folder / "child.kicad_sch"
     installed(monkeypatch, "10.99.0")
@@ -257,11 +256,12 @@ def test_kicad_7_and_unknown_versions(tmp_path, monkeypatch):
     folder = hier(tmp_path)
     for kicad, text in (
         ("7.0.11", "older than KiCad 8, the minimum of this server. Tell the user: install"),
-        ("11.99.0", "a nightly build that the server has no rules for"),
-        ("9.99.0", "a nightly build that the server has no rules for"),
-        ("8.99.0", "a nightly build that the server has no rules for"),
-        ("9.1.0", "a version that the server has no rules for"),
-        ("10.0.1-rc1", "a release candidate"),
+        ("11.99.0", "is not a build of a series that the server has rules for"),
+        ("9.99.0", "is not a build of a series that the server has rules for"),
+        ("8.99.0", "is not a build of a series that the server has rules for"),
+        ("9.1.0", "is not a build of a series that the server has rules for"),
+        ("12.0.0", "is not a build of a series that the server has rules for"),
+        ("10.0.0-rc2", "is not a build of a series that the server has rules for"),
     ):
         installed(monkeypatch, kicad)
         with pytest.raises(Error, match=text):

@@ -375,8 +375,9 @@ class TestTool:
     async def test_installed_kicad_without_rules(self, tables, monkeypatch, version):
         set_version(monkeypatch, version)
         out = await library_tools.get_library_symbol("Device:R")
-        assert out.startswith(f"❌ KiCad {version} is a "), out
-        assert "that the server has no rules for." in out
+        assert out.startswith(
+            f"❌ KiCad {version} is not a build of a series that the server has rules for."
+        ), out
 
     async def test_nightly_build_of_master(self, tables, monkeypatch):
         (tables["config"] / "10.99").mkdir()

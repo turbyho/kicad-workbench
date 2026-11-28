@@ -23,7 +23,7 @@ from pathlib import Path
 from ..errors import InputError, WorkbenchError
 from ..parsers.bus_names import unescape_string
 from ..parsers.kicad_fields import WX_SPACE
-from ..parsers.kicad_versions import KICAD10, verified_triple
+from ..parsers.kicad_versions import KICAD10, version_triple
 from ..parsers.lib_symbols import read_library, symbol_chain
 from ..parsers.sexpr import Node, parse, property_atoms
 from ..server import mcp
@@ -273,7 +273,7 @@ def _write(
 
     def backup() -> list[str]:
         path = table.path.with_name(table.path.name + ".bak")
-        if table.stamp is None or verified_triple(context.kicad) < (10, 0, 7):
+        if table.stamp is None or version_triple(context.kicad) < (10, 0, 7):
             return []
         try:
             save_file(path, table.data)
@@ -1616,7 +1616,7 @@ def _rename_footprint(context: _Context, _kind, lib_id: str, new_name: str) -> s
         and os.path.samefile(target, source)
         and target.name not in _entry_names(folder)
     )
-    if one_file and verified_triple(context.kicad) < (10, 0, 7):
+    if one_file and version_triple(context.kicad) < (10, 0, 7):
         raise InputError(
             f"The file system of {folder} has no difference of case in file names: "
             f"'{new}' and '{name}' are one file. KiCad {context.kicad} saves the new name, "

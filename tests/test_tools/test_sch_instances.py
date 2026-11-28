@@ -87,7 +87,7 @@ def test_no_instance_for_the_sheet_path(tmp_path, version, view, expected):
 
 def test_versions_with_no_rules(tmp_path):
     project = write_project(tmp_path, "", "10.0.6")
-    with pytest.raises(ValueError, match="no verified rules"):
+    with pytest.raises(ValueError, match="The server has no rules of KiCad"):
         placed_instances(project, "10.99.0", "gui")
     with pytest.raises(ValueError, match="view must be"):
         placed_instances(project, "10.0.6", "erc")

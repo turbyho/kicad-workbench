@@ -22,9 +22,8 @@ from .kicad_versions import (
     KICAD10,
     KicadFileError,
     file_text,
-    is_verified_nightly,
+    is_nightly,
     kicad_release,
-    verified_triple,
     version_numbers,
     version_triple,
 )
@@ -278,8 +277,8 @@ def _definition_pins(definition: Node, file: Path, version: int) -> list[dict[st
 # The rules of SCH_PIN::SetAlt: "keep" keeps each alternate (KiCad 8.0, 9.0.0 to
 # 9.0.2); "base" keeps no empty alternate and not the base name of the pin (9.0.3:
 # its check of the library alternates does not change m_alt); "library" also keeps
-# no alternate that the library pin does not have (9.0.4 to 9.0.9, 10.0.0 to
-# 10.0.7, branch master).
+# no alternate that the library pin does not have (from 9.0.4: series 9, series 10
+# and branch master).
 _SET_ALT_RULES = ("keep", "base", "library")
 
 
@@ -292,14 +291,13 @@ def _kicad_rules(kicad: str | None) -> tuple[int, str] | None:
         return None
     if kicad_release(kicad) is None:
         # A nightly build of branch master (10.99): the rules of master.
-        return (10, "library") if is_verified_nightly(kicad) else None
-    # A newer patch release: the rules of the newest verified one (verified_triple).
-    major, _minor, patch = verified_triple(kicad)
+        return (10, "library") if is_nightly(kicad) else None
+    major, _minor, patch = numbers
     if major == 8 or (major == 9 and patch <= 2):
         return major, "keep"
     if major == 9 and patch == 3:
         return 9, "base"
-    if (major == 9 and patch <= 9) or (major == 10 and patch <= 7):
+    if major in (9, 10):
         return major, "library"
     return None
 
@@ -632,8 +630,7 @@ class SchematicParser:
         the file does not see the change.
 
         Raises:
-            KicadFileError: The file version is not of KiCad 8 or later, or
-                it is newer than the versions that this server knows.
+            KicadFileError: The file version is not of KiCad 8 or later.
         """
         if self._tree is None:
             tree = parse(read_as_kicad(self.file_path))

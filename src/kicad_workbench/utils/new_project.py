@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import InputError
-from ..parsers.kicad_versions import RELEASES, Release, kicad_release, verified_triple
+from ..parsers.kicad_versions import RELEASES, Release, kicad_release, version_triple
 from .file_save import AfterSaveError, save_file
 from .kicad_cli import installed_kicad_problem, no_kicad_message
 from .kicad_text import write_kicad_text
@@ -90,23 +90,22 @@ def rules(kicad_version: str | None) -> Rules:
     """The rules of the installed KiCad version (kicad-cli version).
 
     Raises:
-        NewProjectError: The version is not known, a release candidate or a nightly
+        NewProjectError: The version is not known, or a nightly
             build (installed_kicad_problem).
     """
     if not kicad_version:
         raise NewProjectError(no_kicad_message())
     if problem := installed_kicad_problem(kicad_version):
         raise NewProjectError(problem)
-    # A patch release after the newest verified one gets the rules of that one
-    # (verified_triple; the tool call gets the warning of installed_kicad_warning).
-    triple = verified_triple(kicad_version)
+    # Each rule applies from its patch release to the later ones (Rules).
+    triple = version_triple(kicad_version)
     release = kicad_release(kicad_version)
     if triple is None or release is None or triple < (8, 0, 0):
-        newest = RELEASES[-1].verified_name
+        known = ", ".join(f"{r.name}.x" for r in RELEASES)
         raise NewProjectError(
             f"The server has no rules for a new project of KiCad {kicad_version}: it has the "
-            f"rules of the KiCad releases 8.0.0 to {newest}, from the KiCad source. Create "
-            "the project in KiCad."
+            f"rules of the KiCad releases {known}, from the KiCad source. Create the "
+            "project in KiCad."
         )
     return Rules(triple, release)
 

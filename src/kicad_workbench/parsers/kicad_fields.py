@@ -21,8 +21,8 @@ The parsers of KiCad 8 and 9, and of KiCad 10, find the mandatory fields
   are the name and the file.
 - KiCad 10 finds a mandatory field by its name with no difference of case and
   ignores all IDs. A later field of a symbol replaces an earlier one; a sheet
-  uses its first field. The nightly builds of KiCad 11, up to the file version
-  NEWEST_SCHEMATIC, read the fields in the same way.
+  uses its first field. The nightly builds of KiCad 11 (branch master of
+  2026-11-02) read the fields in the same way.
 """
 
 import contextvars

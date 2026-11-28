@@ -11,7 +11,7 @@ import json
 import math
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +19,8 @@ from ..errors import InputError
 from ..models.types import DRCError, DRCItem, ERCError, ERCItem
 from ..utils.kicad_text import KiCadEncodingError, read_as_kicad
 from .kicad_versions import (
-    is_verified_nightly,
+    is_nightly,
     kicad_release,
-    unverified_reason,
-    verified_triple,
     version_triple,
 )
 from .sch_geometry import Point, node_point
@@ -112,8 +110,8 @@ def erc_report_units(report: dict[str, Any]) -> ErcUnits:
     """Return the units of the values of an ERC JSON report, from its KiCad version.
 
     The rules come from the KiCad source of each release (ERC_REPORT,
-    EDA_UNIT_UTILS::UI::MessageTextFromValue): 8.0.0 to 8.0.9, 9.0.0 to 9.0.9
-    and 10.0.0 to 10.0.7. A nightly build gets the rule of branch master.
+    EDA_UNIT_UTILS::UI::MessageTextFromValue) of series 8, 9 and 10. A nightly build
+    gets the rule of branch master.
     """
     version = str(report.get("kicad_version", ""))
     if report.get("coordinate_units", "mm") != "mm":
@@ -126,30 +124,22 @@ def erc_report_units(report: dict[str, Any]) -> ErcUnits:
     if numbers is None:
         return ErcUnits(positions=False, note=_NO_RULES.format(version=version or "(no version)"))
     if kicad_release(version) is None:
-        if is_verified_nightly(version):
+        if is_nightly(version):
             return ErcUnits(
                 note=f"KiCad {version} is a nightly build: the server reads its ERC report with "
                 "the rule of branch master (the values are in mm). A nightly build before the "
                 "correction of KiCad (2026-09) writes them 100 times too small.",
             )
         return ErcUnits(positions=False, note=_NO_RULES.format(version=version))
-    # A newer patch release: the rule of the newest verified one (verified_triple), with a
-    # note. The version of a report has only the numbers (GetMajorMinorPatchVersion).
-    major, _minor, patch = verified_triple(version)
-    if reason := unverified_reason(version):
-        used = ".".join(map(str, (major, _minor, patch)))
-        note = (
-            f"The ERC report comes from KiCad {version}, {reason}: the server reads it "
-            f"with the rule of KiCad {used}."
-        )
-        return replace(_erc_units(version, major, patch), note=note)
+    # The version of a report has only the numbers (GetMajorMinorPatchVersion).
+    major, _minor, patch = numbers
     return _erc_units(version, major, patch)
 
 
 def _erc_units(version: str, major: int, patch: int) -> ErcUnits:
-    """The rule of a verified patch release of KiCad 8.0, 9.0 or 10.0 (verified_triple:
-    8.0.0 to 8.0.9, 9.0.0 to 9.0.9, 10.0.0 to 10.0.7). A release with no rule here (a
-    new entry of RELEASES) gives no positions."""
+    """The rule of a build of series 8, 9 or 10: each rule applies from its patch
+    release to the later ones. A release with no rule here (a new entry of RELEASES)
+    gives no positions."""
     if major == 8:
         return ErcUnits("8")
     if major == 9:

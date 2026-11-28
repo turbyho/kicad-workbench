@@ -76,8 +76,7 @@ class Written:
 
     version: int
     # True: the version of a release. False: a nightly build after the newest release
-    # (release, version): it writes a newer version, but not a newer one than
-    # NEWEST_SCHEMATIC (the rules of branch master); its exact version is not known.
+    # (release, version): it writes a newer version; its exact version is not known.
     exact: bool
     release: Release
 
@@ -134,9 +133,9 @@ def _written_version(kicad: str, kind: str = "schematic") -> Written:
 
     Each release of a major version writes one schematic version
     (SEXPR_SCHEMATIC_FILE_VERSION of eeschema/sch_file_versions.h: 20231120 in 8.0.0 to
-    8.0.9, 20250114 in 9.0.0 to 9.0.9, 20260306 in 10.0.0 to 10.0.7) and one board
+    8.0.9, 20250114 in 9.0.0 to 9.0.9, 20260306 in 10.0.0 to 10.0.8) and one board
     version (SEXPR_BOARD_FILE_VERSION of pcb_io_kicad_sexpr.h: 20240108 in 8.0.0 to
-    8.0.9, 20241229 in 9.0.0 to 9.0.9, 20260206 in 10.0.0 to 10.0.7). The server has
+    8.0.9, 20241229 in 9.0.0 to 9.0.9, 20260206 in 10.0.0 to 10.0.8). The server has
     rules of a nightly build only for the nightly builds after the newest release
     (10.99, branch master): such a build writes a newer version than that release.
     """
@@ -145,7 +144,7 @@ def _written_version(kicad: str, kind: str = "schematic") -> Written:
     release = kicad_release(kicad)
     if release is not None:
         return Written(getattr(release, kind), True, release)
-    # A verified nightly build (installed_kicad_problem): it writes a newer version
+    # A nightly build of series 11 (installed_kicad_problem): it writes a newer version
     # than the newest release.
     newest = RELEASES[-1]
     return Written(getattr(newest, kind), False, newest)
@@ -295,8 +294,7 @@ def _split(
     """Return the newer, the older and the files of an unknown order of a list of
     (file, version). A nightly build writes a newer version than its release
     (written.version): a file of that version or older is older; a newer file can be
-    older or newer (the reader of the tool refuses a file that the server does not
-    know)."""
+    older or newer."""
     if written.exact:
         newer = [(file, v) for file, v in versions if v > written.version]
         old = [(file, v) for file, v in versions if v < written.version]

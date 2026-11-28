@@ -11,12 +11,12 @@
   with KiCad files gives an error that tells the user to install KiCad 8 or later,
   also when the server process can import `pcbnew`. When kicad-cli is there but does
   not give its version, the error gives the reason. A
-  KiCad before KiCad 8, a KiCad version that the server has no rules for (for example
-  a later major version, or a nightly build other than 10.99), and a release
-  candidate (for example 10.0.1-rc1) give an error. The server compared its rules
-  with KiCad 8.0.9, 9.0.9 and 10.0.7. A newer patch release (for example 10.0.8) and a
-  development build of a release branch get the rules of the newest compared patch
-  release, and each answer has a warning. The server reads the full version from
+  KiCad before KiCad 8 and a KiCad series that the server has no rules for (for
+  example a later major version, or a nightly build other than 10.99) give an error.
+  The server supports each build of a series that it knows (8.0.x, 9.0.x, 10.0.x and
+  the nightly builds 10.99): a newer patch release (for example 10.0.9), a release
+  candidate and a development build of a release branch get the rules of their
+  series, with no warning. The server reads the full version from
   `kicad-cli version --format about`: `kicad-cli version` gives only the numbers.
   Only the tools of the parts registry and the tools that read a netlist file work
   with no KiCad.
@@ -134,9 +134,11 @@ Plugins, and set "Enable KiCad API". The server connects to the default socket o
 kicad-python (Linux and macOS: `/tmp/kicad/api.sock`), or to the socket of
 `KICAD_API_SOCKET`.
 
-The server has IPC rules only for KiCad 10.0.6 now. With KiCad 10.0.6, the IPC tools
-do not write while the schematic editor is open: a commit then stops KiCad (KiCad bug
-#24966, fixed in KiCad 10.0.7). `ipc_status` shows the limits of the running KiCad.
+The IPC tools need KiCad 10.0.6 or a later build 10.0.x. Each build gets the IPC
+rules of the newest build that the server knows and that is not newer (now 10.0.6).
+The IPC tools do not write while the schematic editor is open: with KiCad 10.0.6, a
+commit then stops KiCad (KiCad bug #24966, fixed in KiCad 10.0.7). `ipc_status` shows
+the limits of the running KiCad.
 
 ## MCP clients
 

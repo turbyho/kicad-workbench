@@ -341,18 +341,10 @@ TOOLS = {
 
 
 @pytest.mark.parametrize("tool", TOOLS)
-@pytest.mark.parametrize(
-    "version, message",
-    [
-        (20230121, "older than the version of KiCad 8.0"),
-        (20261026, "newer than the newest version that this server knows"),
-    ],
-)
-def test_tool_does_not_change_a_file_of_an_unknown_version(
-    tmp_path, library, tool, version, message
-):
+def test_tool_does_not_change_a_file_before_kicad_8(tmp_path, library, tool):
     library(20251024)
-    sch = write_schematic(tmp_path, version)
+    sch = write_schematic(tmp_path, 20230121)
+    message = "older than the version of KiCad 8.0"
     before = sch.read_text(encoding="utf-8")
     result = asyncio.run(TOOLS[tool](str(sch)))
     assert result.startswith(f"❌ {sch}: "), result

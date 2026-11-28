@@ -27,11 +27,7 @@ from tempfile import gettempdir
 from typing import TYPE_CHECKING, Any
 
 from ..errors import WorkbenchError
-from ..parsers.kicad_versions import (
-    is_development_build,
-    is_release_candidate,
-    version_triple,
-)
+from ..parsers.kicad_versions import version_triple
 
 if TYPE_CHECKING:
     from kipy import KiCad
@@ -296,29 +292,50 @@ IPC_RULES = {
 }
 
 
+def rules_note(version: str, rules: IpcRules) -> str:
+    """The note for a message about a limit of the IPC rules, or "" when the rules are of
+    the build itself. A later build gets the rules of an older build (rules_for): a limit
+    of these rules is not always a limit of the running KiCad. Thus a message names the
+    KiCad of the rules, and this note names the running KiCad."""
+    if version_triple(version) == rules.version:
+        return ""
+    return (
+        f" (KiCad {version} is a later build: the server uses the IPC rules of KiCad "
+        f"{rules.name} for it, and a later build can have no such limit)"
+    )
+
+
 def known_versions() -> str:
-    """The KiCad versions with IPC rules, as a text."""
-    return ", ".join(rules.name for rules in IPC_RULES.values())
+    """The KiCad builds with IPC rules, as a text."""
+    return ", ".join(
+        f"{rules.name} and the later builds {rules.version[0]}.{rules.version[1]}.x"
+        for rules in IPC_RULES.values()
+    )
 
 
 def rules_for(version: str) -> IpcRules:
     """Return the IPC rules of a running KiCad.
 
+    Each build of series 10 from the first entry of IPC_RULES gets the rules of the
+    newest entry that is not newer than the build (user decision 2026-11-28, "KiCad
+    series"): a later patch release, a release candidate and a development build too.
+
     Args:
         version: The full version of the running KiCad (GetVersion), for example "10.0.6".
 
     Raises:
-        IpcError: A version with no IPC rules: a release candidate, a development build,
-            a nightly build, or a version that the server did not compare with its rules.
+        IpcError: A build with no IPC rules: a build before the first entry, or a build
+            of an other series (a nightly build of series 11, KiCad 8 or 9).
     """
     triple = version_triple(version)
-    rules = IPC_RULES.get(triple) if triple else None
-    if rules is None or is_release_candidate(version) or is_development_build(version):
+    known = [rules for key, rules in IPC_RULES.items() if triple and key[:2] == triple[:2]]
+    found = [rules for rules in known if rules.version <= triple]
+    if not found:
         raise IpcError(
-            f"The server has no IPC rules for KiCad {version}. It knows only KiCad "
-            f"{known_versions()}. Tell the user: the IPC tools need one of these versions."
+            f"The server has no IPC rules for KiCad {version}. It knows KiCad "
+            f"{known_versions()}. Tell the user: the IPC tools need one of these builds."
         )
-    return rules
+    return max(found, key=lambda rules: rules.version)
 
 
 def kicad_python_version() -> str | None:
@@ -531,10 +548,11 @@ class KicadState:
         (spike/kicad-versions/ipc_write_check.py)."""
         if self.rules.has_limit("schematic_editor_commit") and self.schematic_open:
             solved_in = LIMITS["schematic_editor_commit"].solved_in
+            note = rules_note(self.version, self.rules)
             return (
-                f"KiCad {self.version} stops on a commit while the schematic editor is open "
-                f"(KiCad bug #24966, fixed in {solved_in}). Tell the user: close the "
-                "schematic editor, then try again."
+                f"KiCad {self.rules.name} stops on a commit while the schematic editor is "
+                f"open (KiCad bug #24966, fixed in {solved_in}){note}. Tell the user: close "
+                "the schematic editor, then try again."
             )
         return None
 

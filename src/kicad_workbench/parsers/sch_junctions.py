@@ -27,6 +27,16 @@ hidden pin only when the pin is in the box of the visible items) and the pen
 width of a bus entry from its net class (KiCad 10 uses the box of a bus
 entry). The module computes the decision with and without these items. When
 the two decisions are not the same, it raises UnknownJunctionError.
+
+Step b of ``SCHEMATIC::CleanUp`` removes each junction that the point does not
+allow. KiCad 8.0.9 to 10.0.7 test ``IsExplicitJunction`` (``AnalyzePoint`` with
+breakCrossings false). KiCad 10.0.8 and branch master test
+``IsExplicitJunctionAllowed`` (breakCrossings true: no merge of the collinear
+lines, and a line through the point counts its two directions; commit
+66e4bf6618, issue 25844). Thus from 10.0.8, CleanUp keeps a junction where two
+wires cross. The file version does not give the patch release: when the two
+tests give different results at a point, the installed KiCad decides
+(clean_up_allows_crossings).
 """
 
 import itertools
@@ -36,6 +46,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from ..errors import InputError
+from .kicad_versions import is_nightly, version_triple
 from .lib_symbols import LibraryPin, body_points, library_pins
 from .sch_geometry import (
     IU_PER_MIL,
@@ -526,11 +537,15 @@ def _analyze(
     is_bus_label: Callable[[str], bool],
     symbols_found: bool,
     entries_found: bool,
+    break_crossings: bool,
 ) -> _Info:
-    """doIsJunction (KiCad 8) or AnalyzePoint (KiCad 9 and 10) with breakCrossings false.
+    """doIsJunction (KiCad 8) or AnalyzePoint (KiCad 9 and 10).
 
     symbols_found: KiCad finds the symbols that are uncertain at the point.
     entries_found: KiCad 10 finds the bus entries whose box is not decided.
+    break_crossings: the argument aBreakCrossings of AnalyzePoint (KiCad 10 only):
+        no merge of the collinear lines, and a line with the point in its middle
+        counts its two directions (IsExplicitJunctionAllowed).
     """
     info = _Info()
     wires, buses = 0, 1
@@ -565,7 +580,7 @@ def _analyze(
             if not line.null and point in (line.start, line.end):
                 stub[buses if line.bus else wires].add(line.angle_from(point))
         keep_stub = len(stub[wires]) >= 3 or len(stub[buses]) >= 3
-        if not (info.has_dot or keep_stub):
+        if not (info.has_dot or break_crossings or keep_stub):
             merged = list(lines)
             while True:
                 for i, j in itertools.combinations(range(len(merged)), 2):
@@ -592,6 +607,8 @@ def _analyze(
             if layer == buses:
                 bus_end_segments += 1
         elif _hit(line.start, line.end, point):
+            if break_crossings and kicad >= 10:
+                break_lines[layer] = True
             mid_lines[layer].append(line)
     for entry in found_entries:
         if point in (entry.position, entry.end):
@@ -645,8 +662,11 @@ def _decide(
     kicad: int,
     is_bus_label: Callable[[str], bool],
     test: Callable[[_Info, int], bool],
+    break_crossings: bool = False,
 ) -> bool:
     """Return the test of the analysis at the point, for each value of the unknown inputs.
+
+    break_crossings: the argument aBreakCrossings of AnalyzePoint (_analyze).
 
     Raises:
         UnknownJunctionError: The test depends on a symbol that is uncertain at the
@@ -659,7 +679,7 @@ def _decide(
 
     def results(found_values: tuple[bool, ...], entry_values: tuple[bool, ...]) -> set[bool]:
         return {
-            test(_analyze(sheet, point, kicad, is_bus_label, found, entry), kicad)
+            test(_analyze(sheet, point, kicad, is_bus_label, found, entry, break_crossings), kicad)
             for found in found_values
             for entry in entry_values
         }
@@ -842,11 +862,27 @@ def break_new_lines_at_junctions(sheet: Sheet) -> None:
                 _break_at(sheet, line, point)
 
 
+def clean_up_allows_crossings(kicad: str) -> bool:
+    """True when step b of CleanUp of the KiCad version keeps each junction that
+    IsExplicitJunctionAllowed accepts: KiCad 10.0.8 and later builds of series 10, and
+    the nightly builds of branch master (SCHEMATIC::CleanUp, commit 66e4bf6618). KiCad
+    8.0.9 to 10.0.7 test IsExplicitJunction.
+
+    Args:
+        kicad: The version of the installed KiCad (kicad-cli version).
+    """
+    numbers = version_triple(kicad)
+    return is_nightly(kicad) or (numbers is not None and numbers >= (10, 0, 8))
+
+
 def remove_junctions_on_new_lines(
-    sheet: Sheet, kicad: int, is_bus_label: Callable[[str], bool]
+    sheet: Sheet,
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
 ) -> None:
-    """CleanUp step b for the junctions on the new lines: remove a junction that is not
-    an explicit junction (IsExplicitJunction).
+    """CleanUp step b for the junctions on the new lines: remove a junction that the point
+    does not allow (_remove_if_not_explicit).
 
     Raises:
         UnknownJunctionError: The test depends on data that is not in the file.
@@ -855,19 +891,56 @@ def remove_junctions_on_new_lines(
     for point in list(dict.fromkeys(sheet.junctions)):
         if not any(on_segment(point, segment) for segment in new_lines):
             continue
-        _remove_if_not_explicit(sheet, point, kicad, is_bus_label)
+        _remove_if_not_explicit(sheet, point, kicad, is_bus_label, installed)
 
 
 def _remove_if_not_explicit(
-    sheet: Sheet, point: Point, kicad: int, is_bus_label: Callable[[str], bool]
+    sheet: Sheet,
+    point: Point,
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
 ) -> bool:
-    """CleanUp step b at one point: remove the junctions there when the point is not an
-    explicit junction (IsExplicitJunction). True if it removed them.
+    """CleanUp step b at one point: remove the junctions there when the point does not
+    allow a junction. True if it removed them.
+
+    KiCad 8.0.9 to 10.0.7 test IsExplicitJunction, KiCad 10.0.8 and branch master
+    IsExplicitJunctionAllowed (clean_up_allows_crossings). The function gets the
+    installed KiCad (installed: the version of kicad-cli, or None) only when the two
+    tests give different results at the point.
 
     Raises:
-        UnknownJunctionError: The test depends on data that is not in the file.
+        UnknownJunctionError: The test depends on data that is not in the file, or on
+            the installed KiCad when kicad-cli does not give its version.
     """
-    if point not in sheet.junctions or _decide(sheet, point, kicad, is_bus_label, _explicit):
+    if point not in sheet.junctions:
+        return False
+
+    def test(break_crossings: bool) -> bool | UnknownJunctionError:
+        try:
+            return _decide(sheet, point, kicad, is_bus_label, _explicit, break_crossings)
+        except UnknownJunctionError as e:
+            return e
+
+    keep = test(False)
+    if kicad >= 10:
+        allowed = test(True)
+        unknown = isinstance(keep, UnknownJunctionError), isinstance(allowed, UnknownJunctionError)
+        if unknown[0] != unknown[1] or (not any(unknown) and keep != allowed):
+            # The two tests differ (also when only one of them depends on data that is
+            # not in the file): the installed KiCad selects one.
+            version = installed()
+            if version is None:
+                raise UnknownJunctionError(
+                    f"step b of CleanUp at {_where(point)} differs between KiCad 10.0.8 "
+                    "(IsExplicitJunctionAllowed) and the KiCad before 10.0.8 "
+                    "(IsExplicitJunction), and kicad-cli does not give its version."
+                )
+            if clean_up_allows_crossings(version):
+                keep = allowed
+    if isinstance(keep, UnknownJunctionError):
+        raise keep
+    if keep:
         return False
     while point in sheet.junctions:
         sheet.junctions.remove(point)
@@ -1000,15 +1073,19 @@ def _check_old_trims(sheet: Sheet, points: list[Point]) -> None:
 
 
 def _clean_up_at(
-    sheet: Sheet, points: list[Point], kicad: int, is_bus_label: Callable[[str], bool]
+    sheet: Sheet,
+    points: list[Point],
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
 ) -> None:
-    """CleanUp of the commit for the points of a change: remove a junction there that is
-    not an explicit junction (step b), then merge the lines with an end at such a
-    point (step d)."""
+    """CleanUp of the commit for the points of a change: remove a junction there that the
+    point does not allow (step b), then merge the lines with an end at such a point
+    (step d)."""
     removed = [
         point
         for point in dict.fromkeys(points)
-        if _remove_if_not_explicit(sheet, point, kicad, is_bus_label)
+        if _remove_if_not_explicit(sheet, point, kicad, is_bus_label, installed)
     ]
     if removed:
         merge_lines(
@@ -1022,9 +1099,16 @@ def _clean_up_at(
 
 
 def finish_wire(
-    sheet: Sheet, segments: list[Line], kicad: int, is_bus_label: Callable[[str], bool]
+    sheet: Sheet,
+    segments: list[Line],
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
 ) -> None:
     """finishSegments for new segments: add them to the sheet with the changes of KiCad.
+
+    installed gives the version of the installed KiCad, or None (step b of CleanUp:
+    _remove_if_not_explicit). The function calls it only when the result depends on it.
 
     Raises:
         UnknownJunctionError: The decision depends on data that is not in the file.
@@ -1040,7 +1124,7 @@ def finish_wire(
     # CleanUp (SCHEMATIC::CleanUp, SCH_EDIT_FRAME::SchematicCleanUp of KiCad 8).
     if kicad <= 9:
         break_new_lines_at_junctions(sheet)
-    remove_junctions_on_new_lines(sheet, kicad, is_bus_label)
+    remove_junctions_on_new_lines(sheet, kicad, is_bus_label, installed)
     merge_new_lines(sheet, kicad, is_bus_label)
     _check_old_trims(sheet, candidates)
     # TrimWire for each symbol with at most two connection points.
@@ -1069,13 +1153,20 @@ def finish_wire(
     trims = [
         p for symbol in sheet.symbols for pair in common_pairs.get(id(symbol), ()) for p in pair
     ]
-    _clean_up_at(sheet, candidates + trims, kicad, is_bus_label)
+    _clean_up_at(sheet, candidates + trims, kicad, is_bus_label, installed)
 
 
 def place_symbol(
-    sheet: Sheet, symbol: SymbolPins, kicad: int, is_bus_label: Callable[[str], bool]
+    sheet: Sheet,
+    symbol: SymbolPins,
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
 ) -> None:
     """PlaceSymbol for a new symbol: TrimOverLappingWires, then AddJunctionsIfNeeded.
+
+    installed gives the version of the installed KiCad, or None (step b of CleanUp:
+    _remove_if_not_explicit). The function calls it only when the result depends on it.
 
     Raises:
         UnknownJunctionError: The decision depends on data that is not in the file.
@@ -1100,4 +1191,4 @@ def place_symbol(
     for point in needed:
         add_junction(sheet, point)
     # The CleanUp of the commit, for the pins of the symbol.
-    _clean_up_at(sheet, symbol.points, kicad, is_bus_label)
+    _clean_up_at(sheet, symbol.points, kicad, is_bus_label, installed)

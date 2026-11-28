@@ -1350,7 +1350,9 @@ def _add_component_from_library_sync(
     except (InputError, KicadFileError) as e:
         return f"❌ Cannot add component {lib_id}: the library symbol: {e}."
     try:
-        place_symbol(items, new_pins, _junction_rules(version), is_bus_label)
+        place_symbol(
+            items, new_pins, _junction_rules(version), is_bus_label, kicad_cli_version_sync
+        )
     except UnknownJunctionError as e:
         return f"❌ Cannot add component {lib_id}: {e}"
     content = _apply_sheet(content, items)
@@ -1469,6 +1471,9 @@ async def add_component_from_library(
     As the schematic editor of KiCad, the tool removes the part of a wire
     between two pins of the new symbol, and adds a junction where a pin is in
     the middle of a wire. The output tells each junction and each changed wire.
+    CleanUp removes a junction at a pin where fewer than three wire directions
+    meet (from KiCad 10.0.8, a wire through the point counts its two
+    directions).
 
     The tool places the symbol at 0 degrees, with no mirror, in body style 1. It
     cannot rotate or mirror a symbol, and cannot place an other body style (De
@@ -1579,7 +1584,7 @@ def _add_wire_sync(
     ]
     junctions_before = list(sheet.junctions)
     try:
-        finish_wire(sheet, segments, _junction_rules(version), is_bus_label)
+        finish_wire(sheet, segments, _junction_rules(version), is_bus_label, kicad_cli_version_sync)
     except UnknownJunctionError as e:
         return f"❌ Cannot add the wire: {e}"
     added = [line for line in sheet.lines if line.new and line.node is None]
@@ -1699,6 +1704,11 @@ async def add_wire(
     between the two pins of a symbol with two pins, and adds a junction where
     three or more wire directions meet (a wire end or a pin in the middle of
     a wire). The output tells each junction and each changed wire.
+
+    CleanUp removes a junction on a new wire where fewer than three wire
+    directions meet. From KiCad 10.0.8 (and in the nightly builds), a wire
+    through the junction counts its two directions: thus a junction where two
+    wires cross with no break stays. With KiCad 8 to 10.0.7, it goes.
 
     The connection grid is schematic.connection_grid_size of the project file
     (default 1.27 mm). ERC finds a wire end off this grid (endpoint_off_grid).

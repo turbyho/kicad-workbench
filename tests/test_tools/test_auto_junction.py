@@ -3,6 +3,7 @@
 import pytest
 
 from kicad_workbench.parsers.sexpr import parse
+from kicad_workbench.tools import schematic_editor
 
 from .test_snap_to_grid import add, make_schematic, wire, wire_points
 
@@ -136,3 +137,30 @@ def test_wire_that_takes_in_a_wire_merges(sch):
     result = wire(sch, [(10.16, 10.16), (30.48, 10.16)])
     assert "The wire is merged with a wire of the sheet" in result, result
     assert wire_points(sch) == [["10.16 10.16", "30.48 10.16"]]
+
+
+JUNCTION = (
+    "\t(junction\n\t\t(at 20.32 10.16)\n\t\t(diameter 0)\n\t\t(color 0 0 0 0)\n"
+    '\t\t(uuid "5b1e2a40-1111-4c3d-9e8f-0a1b2c3d4e5f")\n\t)\n'
+)
+
+
+@pytest.mark.parametrize("kicad, kept", [("10.0.7", False), ("10.0.8", True), ("10.99.0", True)])
+def test_a_junction_where_two_wires_cross(sch, monkeypatch, kicad, kept):
+    """A junction at the middle of a wire, then a new wire across it: from KiCad 10.0.8,
+    step b of CleanUp keeps the junction (IsExplicitJunctionAllowed, the KiCad test
+    CrossingSegmentsKeepJunction). The tool gets the installed KiCad from kicad-cli."""
+    assert wire(sch, [(20.32, 0), (20.32, 20.32)]).startswith("✅")
+    text = sch.read_text(encoding="utf-8")
+    end = text.rindex(")")
+    sch.write_text(text[:end] + JUNCTION + text[end:], encoding="utf-8")
+    monkeypatch.setattr(schematic_editor, "kicad_cli_version_sync", lambda: kicad)
+    result = wire(sch, [(10.16, 10.16), (30.48, 10.16)])
+    assert result.startswith("✅"), result
+    assert junctions(sch) == (["20.32 10.16"] if kept else [])
+    assert ("**Junctions removed:** 1 junctions" in result) is not kept, result
+    # The wires cross with no break.
+    assert sorted(wire_points(sch)) == [
+        ["10.16 10.16", "30.48 10.16"],
+        ["20.32 0", "20.32 20.32"],
+    ]

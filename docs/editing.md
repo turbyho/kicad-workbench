@@ -58,6 +58,24 @@ from kicad-cli, to find the global library table.
 - A sheet file that the hierarchy uses more than one time needs `sheet_path`: the
   sheet that gets the reference.
 
+## The orientation of a placed symbol
+
+`set_symbol_orientation` sets the orientation of one unit of a placed symbol, as the
+Symbol Properties dialog of KiCad 10: the angle (counterclockwise) and the mirror from
+the library orientation, not a step from the current orientation.
+
+- The position of the symbol does not change. The pins and the fields turn and mirror
+  around it; each field keeps its offset in the frame of the symbol, and its text angle
+  and justification. KiCad saves one form for each orientation, and the file gets it.
+- As the dialog, the tool does not move the wires, cuts no wire and adds no junction.
+  The CleanUp of KiCad removes a junction that the old pins no longer need, and merges
+  two collinear wires that a pin no longer separates. The output tells the pins that
+  leave a connection point, that come to one, and that are in the middle of a wire (no
+  connection: no junction). The keys R, X and Y of the editor also add junctions there.
+- A symbol in a sheet that the hierarchy uses more than one time has one orientation
+  for all its references. KiCad autoplaces autoplaced fields after the dialog when its
+  setting is on; the tool keeps the offsets and tells it.
+
 ## The connection grid
 
 The connection grid is `schematic.connection_grid_size` of the project file (default

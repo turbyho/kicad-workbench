@@ -1192,3 +1192,40 @@ def place_symbol(
         add_junction(sheet, point)
     # The CleanUp of the commit, for the pins of the symbol.
     _clean_up_at(sheet, symbol.points, kicad, is_bus_label, installed)
+
+
+def change_symbol(
+    sheet: Sheet,
+    index: int,
+    symbol: SymbolPins,
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
+) -> None:
+    """The commit of a placed symbol with new pin positions, as the Symbol Properties
+    dialog of KiCad 10.0.8 changes the orientation (SCH_EDIT_TOOL::EditProperties).
+
+    The dialog cuts no wire and adds no junction. SCH_COMMIT::Push runs the CleanUp of
+    the screen (LOCAL_CLEANUP: SCHEMATIC::CleanUp). The sheet of the file had its
+    CleanUp: only the points of the change can change, the old and the new pin
+    positions. Step b removes a junction there that the point does not allow. Step d
+    merges the lines with an end at such a point: a pin is a direction of IsJunction,
+    thus a pin that leaves the point between two collinear wires no longer stops their
+    merge (MergeOverlap with checkJunctions).
+
+    Args:
+        index: The symbol in sheet.symbols that changes.
+        symbol: Its pins after the change.
+
+    Raises:
+        UnknownJunctionError: The decision depends on data that is not in the file.
+    """
+    old = sheet.symbols[index]
+    sheet.symbols[index] = symbol
+    points = list(dict.fromkeys(old.points + symbol.points))
+    for point in points:
+        _remove_if_not_explicit(sheet, point, kicad, is_bus_label, installed)
+    at_points = set(points)
+    merge_lines(
+        sheet, kicad, is_bus_label, lambda line: line.start in at_points or line.end in at_points
+    )

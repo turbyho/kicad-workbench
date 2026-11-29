@@ -24,9 +24,9 @@ mcp = FastMCP(
       of their symbols, derived symbols, the rename and the delete of their symbols
       and footprints.
     - BOM: the BOM of kicad-cli, and the check of the confirmed MPNs.
-    - Edits: symbols, wires, labels, the fields, the attributes and the footprints of
-      placed symbols, the update of placed symbols from the libraries, new projects and
-      boards.
+    - Edits: symbols, wires, labels, no-connect flags, the fields, the attributes, the
+      footprints and the orientation of placed symbols, the update of placed symbols
+      from the libraries, new projects and boards.
     - Exports: SVG, 3D view, STEP, Gerber.
 
     An error starts with "❌", a warning with "⚠️". When a tool gives a step for the
@@ -80,6 +80,7 @@ from .tools import (  # noqa: F401, E402
     schematic_editor,
     schematic_search,
     symbol_fields,
+    symbol_orientation,
     symbol_update,
     validation,
     visualization,

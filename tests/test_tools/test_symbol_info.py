@@ -318,11 +318,7 @@ class TestTool:
         assert out.startswith("❌") and message in out, out
 
     @pytest.mark.parametrize(
-        "version, message",
-        [
-            (20230121, "older than the version of KiCad 8.0"),
-            (20260622, "newer than the version of KiCad 10.0"),
-        ],
+        "version, message", [(20230121, "older than the version of KiCad 8.0")]
     )
     async def test_library_versions_without_rules(self, tables, version, message):
         (tables["libs"] / "Device.kicad_sym").write_text(
@@ -387,3 +383,22 @@ class TestTool:
         set_version(monkeypatch, "10.99.0")
         out = await library_tools.get_library_symbol("Device:R")
         assert out.startswith("# Library symbol Device:R"), out
+        # A library of branch master (KICAD11): the version of series 11, no warning.
+        (tables["libs"] / "Device.kicad_sym").write_text(
+            library('(symbol "R")', version=20261123), encoding="utf-8"
+        )
+        out = await library_tools.get_library_symbol("Device:R")
+        assert out.startswith("# Library symbol Device:R"), out
+        assert "**File version**: 20261123" in out and "⚠️" not in out
+
+    @pytest.mark.file_versions
+    async def test_a_library_of_series_11_with_kicad_10(self, tables, monkeypatch):
+        """KiCad 10 cannot read a library of branch master: an error."""
+        (tables["libs"] / "Device.kicad_sym").write_text(
+            library('(symbol "R")', version=20261123), encoding="utf-8"
+        )
+        set_version(monkeypatch, "10.0.8")
+        out = await library_tools.get_library_symbol("Device:R")
+        assert out.startswith("❌ Cannot read the symbol Device:R: The symbol library "), out
+        assert "KiCad 10.0.8 cannot read them" in out
+        assert "or install KiCad 11 (a nightly build 10.99 or a release candidate" in out

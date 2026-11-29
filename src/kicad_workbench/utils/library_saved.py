@@ -17,8 +17,8 @@ chain, with its header and its version), saved by ``kicad-cli sym upgrade --forc
 a symbol does not depend on the other symbols of its library, and the chain has all
 its parents, also a parent in an other file of a directory library (measured: the
 two orders of the files give the same save). The cache keeps the last results by the
-SHA-256 of the texts. KiCad 10.0 only (new work): the existing rules of KiCad 8 and 9
-copy the text of the file. The nightly builds of series 11 have no rule yet.
+SHA-256 of the texts. KiCad 10.0 and series 11 only (new work): the existing rules of
+KiCad 8 and 9 copy the text of the file.
 """
 
 import tempfile
@@ -29,6 +29,7 @@ from pathlib import Path
 from ..errors import WorkbenchError
 from ..parsers.kicad_versions import (
     KICAD10,
+    KICAD11,
     kicad_release,
     library_version_problem,
     symbol_library_problem,
@@ -176,8 +177,8 @@ def _map(chain: list[LibrarySymbol], symbols: dict[str, LibrarySymbol]) -> dict[
 
 
 def saved_chain(chain: list[LibrarySymbol], library: Path, kicad: str) -> list[LibrarySymbol]:
-    """Return the symbol and its parents from a save in the installed KiCad 10.0, for
-    flatten. The checks of the file versions use the chain of the file.
+    """Return the symbol and its parents from a save in the installed KiCad 10.0 or
+    series 11, for flatten. The checks of the file versions use the chain of the file.
 
     Args:
         chain: The chain of the library file (symbol_chain).
@@ -187,13 +188,15 @@ def saved_chain(chain: list[LibrarySymbol], library: Path, kicad: str) -> list[L
     Returns:
         The saved chain, for flatten only: each symbol has the file of the chain (for
         the messages), the node of the save, and the version of the save (the format
-        of its text); for an other KiCad than 10.0, the chain as it is.
+        of its text); for KiCad 8 and 9, the chain as it is.
 
     Raises:
         SavedLibraryError: kicad-cli could not save the library, or the saved library
             does not have the symbols of the chain.
     """
-    if kicad_release(kicad) is not KICAD10:
+    # KiCad 10.0 and series 11 (branch master: "kicad-cli sym upgrade --force" saves a
+    # library with the same bytes again, measured with 10.99.0-7054) save the library.
+    if kicad_release(kicad) not in (KICAD10, KICAD11):
         return chain
     symbols = _map(chain, _saved_symbols(chain, kicad))
     try:

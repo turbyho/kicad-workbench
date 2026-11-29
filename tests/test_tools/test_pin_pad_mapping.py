@@ -271,16 +271,18 @@ class TestCheckPinPadMapping:
         assert [row[0] for row in table_rows(section(out, "Pads with no pin (2)"))] == ["1", "2"]
         assert "_KiCad 9.0.9 uses a pin number with brackets as one number." in out
 
-    async def test_nightly_build(self, parts, monkeypatch):
+    @pytest.mark.parametrize("symbol", ["Device:ST", "Device:R2"])
+    async def test_series_11(self, parts, monkeypatch, symbol):
+        """Branch master maps the pins to the pads with other rules: the tool has no rules
+        of series 11, also for a symbol with no stacked pin number."""
         set_version(parts, monkeypatch, "10.99.0")
-        out = await library_tools.check_pin_pad_mapping("Device:ST")
-        assert out.startswith("❌ The installed KiCad is 10.99.0, a build of series 11. The server has no rules of series 11 for stacked pin numbers")
+        out = await library_tools.check_pin_pad_mapping(symbol)
+        assert out.startswith(
+            "❌ The installed KiCad is 10.99.0, a build of series 11. The server has no rules "
+            "of series 11 for the check of pins and pads"
+        )
         # The tool stops before pcbnew reads the footprint.
         assert "args" not in parts["result"]
-        # "[9" is one number in each version.
-        assert out.endswith('the pin numbers "[1-2]".')
-        out = await library_tools.check_pin_pad_mapping("Device:R2")
-        assert "✅" in out
 
     async def test_warnings_only(self, parts):
         set_pads(parts, "1", "2", "3")
@@ -311,7 +313,9 @@ class TestCheckPinPadMapping:
     async def test_unknown_kicad(self, parts, monkeypatch):
         set_version(parts, monkeypatch, "12.0.0")
         out = await library_tools.check_pin_pad_mapping("Device:R2")
-        assert out.startswith("❌ KiCad 12.0.0 is not a build of a series that the server has rules for")
+        assert out.startswith(
+            "❌ KiCad 12.0.0 is not a build of a series that the server has rules for"
+        )
 
     async def test_too_many_stacked_numbers(self, parts):
         (parts["libs"] / "Device.kicad_sym").write_text(
@@ -613,9 +617,9 @@ class TestCheckSchematicPinPadMapping:
         board["state"]["reader"] = "10.99.0"
         board["state"]["netlist"] = NETLIST.replace('(pin "3")', '(pin "[3]")')
         out = await library_tools.check_schematic_pin_pad_mapping(str(board["schematic"]))
-        assert (
-            out.startswith("❌ The installed KiCad is 10.99.0, a build of series 11. The server has no rules of series 11 for stacked pin numbers")
-            and '"[3]"' in out
+        assert out.startswith(
+            "❌ The installed KiCad is 10.99.0, a build of series 11. The server has no rules "
+            "of series 11 for the check of pins and pads"
         )
 
     async def test_symbols_of_one_reason(self, board):
@@ -670,7 +674,9 @@ class TestCheckSchematicPinPadMapping:
     async def test_unknown_kicad(self, board, monkeypatch):
         set_version(board, monkeypatch, "12.0.0")
         out = await library_tools.check_schematic_pin_pad_mapping(str(board["schematic"]))
-        assert out.startswith("❌ KiCad 12.0.0 is not a build of a series that the server has rules for")
+        assert out.startswith(
+            "❌ KiCad 12.0.0 is not a build of a series that the server has rules for"
+        )
         assert "args" not in board["state"]
 
     async def test_top_level_sheet_with_an_other_name(self, board):

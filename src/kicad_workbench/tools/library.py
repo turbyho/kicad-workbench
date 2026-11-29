@@ -463,8 +463,10 @@ def _field_rules(kicad: str) -> int:
 
 
 def _version_problem(symbol: LibrarySymbol, kicad: str) -> str | None:
-    """Return why the server cannot read a library file, or None (a file of a newer
-    version than the installed KiCad: library_symbol_versions)."""
+    """Return why the server cannot read a library file, or None. A file of a newer
+    version than the installed KiCad is an error of library_symbol_versions
+    (file_versions.check_library_files); series 11 reads the versions of branch master
+    (KICAD11)."""
     version = symbol.version
     if version is None:
         return f"The symbol library file {symbol.file} has no file version, (version N)."
@@ -475,12 +477,6 @@ def _version_problem(symbol: LibrarySymbol, kicad: str) -> str | None:
             "reads the libraries of KiCad 8 and later. Tell the user: run `kicad-cli sym "
             f"upgrade {symbol.file}` of KiCad {kicad}: it saves the library in the version "
             f"of KiCad {kicad}."
-        )
-    if version > KICAD10.symbol_library:
-        return (
-            f"The symbol library file {symbol.file} has the file version {version}, which "
-            f"is newer than the version of KiCad 10.0 ({KICAD10.symbol_library}). This "
-            "server has no rules for a library of a nightly build."
         )
     return None
 
@@ -1122,26 +1118,24 @@ def _stacked_rules(kicad: str, unsure: list[str]) -> bool:
             in a different way.
 
     Raises:
-        InputError: The installed KiCad is a build of series 11, and unsure is not
-            empty.
+        InputError: The installed KiCad is a build of series 11.
     """
     release = kicad_release(kicad)
     if release is KICAD10:
         return True
     if release in (KICAD8, KICAD9):
         return False
-    # _field_rules accepts only series 11 as an other version. Branch master of
-    # 2026-11-04 adds escapes to the stacked notation (UnescapeStackedPinItem): step 4 of
-    # "KiCad series: plan". A pin number with no bracket is one number in each version.
-    if unsure:
-        raise InputError(
-            f"The installed KiCad is {kicad}, a build of series 11. The server has no rules "
-            "of series 11 for stacked pin numbers (they are not the rules of KiCad 10.0), "
-            "thus it cannot check the pin numbers "
-            + ", ".join(f'"{number}"' for number in dict.fromkeys(unsure))
-            + "."
-        )
-    return False
+    # _field_rules accepts only series 11 as an other version. Branch master maps the
+    # pins to the pads with other rules (the pin maps of a symbol and of a placed
+    # symbol, GetEffectivePadNumber: a pin with no pad of the footprint is no node of
+    # the netlist) and adds escapes to the stacked notation (UnescapeStackedPinItem):
+    # plans/roadmap.md, "Step 4.2: facts".
+    raise InputError(
+        f"The installed KiCad is {kicad}, a build of series 11. The server has no rules of "
+        "series 11 for the check of pins and pads: branch master of KiCad maps the pins to "
+        "the pads with other rules (pin maps; a pin with no pad of its footprint is no "
+        "node of the netlist) and reads the stacked pin numbers with escapes."
+    )
 
 
 def _pin_rows(info: SymbolInfo, pins: list[SymbolPin], number: str | None = None) -> list[str]:
@@ -1366,7 +1360,9 @@ async def check_pin_pad_mapping(
     A pad with a number that no pin has gets no net: this is a warning. KiCad
     10 reads a stacked pin number ("[1-4]") as more than one pad number. The
     check uses the pins of all units, for each body style. A power symbol gives an
-    error: KiCad puts no power symbol into the netlist.
+    error: KiCad puts no power symbol into the netlist. KiCad series 11 (a nightly
+    build 10.99, a release candidate 11.0.0-rcN) gives an error: KiCad 11 maps the pins
+    to the pads with other rules, and the server does not have them yet.
 
     Args:
         symbol_lib_id: The library ID of the symbol, for example "Device:R".
@@ -2022,7 +2018,9 @@ async def check_schematic_pin_pad_mapping(
     run_drc with the schematic parity compares the footprints of the board.
     For a library symbol and a footprint, use check_pin_pad_mapping.
     When the netlist job finds annotation errors (a duplicate reference can
-    join two symbols in one component), the tool lists them.
+    join two symbols in one component), the tool lists them. KiCad series 11 (a
+    nightly build 10.99, a release candidate 11.0.0-rcN) gives an error: KiCad 11 maps
+    the pins to the pads with other rules, and the server does not have them yet.
 
     Args:
         schematic_path: A schematic of the project (.kicad_sch). For a

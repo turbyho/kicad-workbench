@@ -227,23 +227,10 @@ class TestComponent:
                 "9.0.9",
                 "Use a symbol library of KiCad 9.0.",
             ),
-            (
-                20251024,
-                {"font": BOLD},
-                20261025,
-                "10.99.0",
-                "Use a symbol library of the nightly build",
-            ),
-            # A nightly build of KiCad 9 between two releases.
+            # A nightly build of KiCad 9 between two releases. (Series 11 saves the
+            # library through kicad-cli, as KiCad 10.0: spike/kicad-versions/
+            # series_11_check.py.)
             (20231120, {"sub_symbols": BARE_BAR}, 20240620, "9.0.9", "of the nightly build"),
-            # A nightly library that is older than the nightly schematic.
-            (
-                20260500,
-                {"font": BOLD},
-                20261025,
-                "10.99.0",
-                "Use a symbol library of the nightly build",
-            ),
         ],
     )
     def test_symbol_that_reads_in_a_different_way_is_refused(

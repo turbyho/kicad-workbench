@@ -358,7 +358,7 @@ def _library_error(library: Path, problem: str, library_version: int | None, ver
     """Return the error for the problem of a symbol of a library (SymbolLibraryError)."""
     newest = RELEASES[-1]
     if is_release_schematic(version):
-        own = f"a symbol library of KiCad {release_of_schematic(version).name}"
+        own = f"a symbol library of {release_of_schematic(version).title}"
     else:
         own = "a symbol library of the nightly build of KiCad that saved the schematic"
     # Only a newer KiCad can save the schematic in the format of the library.
@@ -366,7 +366,7 @@ def _library_error(library: Path, problem: str, library_version: int | None, ver
         if library_version > newest.symbol_library:
             newer = "the nightly build of KiCad that saved the library"
         else:
-            newer = f"KiCad {release_of_symbol_library(library_version).name}"
+            newer = release_of_symbol_library(library_version).title
         advice = f"Open the schematic in {newer} and save it, or use {own}."
     else:
         advice = f"Use {own}."

@@ -378,13 +378,13 @@ class TestRenderLibraryItem:
     async def test_page_count_of_a_symbol_that_the_server_cannot_read(self, render):
         library = render["project"] / "Device.kicad_sym"
         library.write_text(
-            symbol_lib(symbol("R")).replace("20241209", "20991231"), encoding="utf-8"
+            symbol_lib(symbol("R")).replace("20241209", "20211014"), encoding="utf-8"
         )
         out = await render_item("Device:R", "symbol", project_path=str(render["project"]))
         assert (
             "⚠️ **Warning:** the server cannot read the symbol, thus it did not compare the "
             "pages with the units and body styles of the symbol: The symbol library file "
-            f"{library} has the file version 20991231"
+            f"{library} has the file version 20211014"
         ) in out[0]
         assert len(out) == 3
 

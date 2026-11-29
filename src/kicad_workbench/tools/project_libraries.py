@@ -540,9 +540,14 @@ async def create_project_library(
     A symbol library is a .kicad_sym file with no symbols, in the format of KiCad 10.0.
     A footprint library is an empty .pretty folder. The new row has the nickname name,
     the type KiCad, and a URI with a path variable of KiCad or ${KIPRJMOD} when one
-    holds the library. The tool does not replace a library that exists. KiCad must not
-    have the project open: KiCad reads the project tables only when it opens the
-    project. The installed KiCad must be KiCad 10.0.
+    holds the library (NormalizePath, as add_library_to_table). KiCad writes no "..":
+    a library in a folder next to the project folder (for example lib/ next to v0.1/
+    with the .kicad_pro file) gets the absolute path, as KiCad 10.0.8 and branch
+    master write it. This is not a defect of the tool. A table that must give such a
+    library with ${KIPRJMOD}/../ is an edit of the user in the table dialog of KiCad
+    (the cell "Library Path"). The tool does not replace a library that exists. KiCad
+    must not have the project open: KiCad reads the project tables only when it opens
+    the project. The installed KiCad must be KiCad 10.0.
 
     Args:
         project_path: The .kicad_pro file or the project folder.
@@ -582,9 +587,13 @@ async def add_library_to_table(
 
     The URI of the new row has a path variable of KiCad when its folder holds the
     library (the variable with the most folder levels), else ${KIPRJMOD} when the
-    project folder holds it, else the absolute path (NormalizePath). As the table
-    dialog, the tool writes some characters of the nickname as escapes, for example
-    ":" as "{colon}".
+    project folder holds it, else the absolute path (NormalizePath). KiCad writes no
+    "..": a library in a folder next to the project folder (for example lib/ next to
+    v0.1/ with the .kicad_pro file) gets the absolute path, as KiCad 10.0.8 and branch
+    master write it. This is not a defect of the tool. A table that must give such a
+    library with ${KIPRJMOD}/../ is an edit of the user in the table dialog of KiCad
+    (the cell "Library Path"). As the table dialog, the tool writes some characters of
+    the nickname as escapes, for example ":" as "{colon}".
 
     Args:
         project_path: The .kicad_pro file or the project folder.

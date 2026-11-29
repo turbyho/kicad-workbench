@@ -1165,6 +1165,32 @@ def finish_wire(
     _clean_up_at(sheet, candidates + trims, kicad, is_bus_label, installed)
 
 
+def trim_symbol_wires(sheet: Sheet, symbol: SymbolPins, what: str) -> None:
+    """SCH_LINE_WIRE_BUS_TOOL::TrimOverLappingWires for a symbol of the selection: a wire
+    that holds exactly two connection points of the symbol loses the part between them
+    (TrimWire).
+
+    Args:
+        what: The symbol for the message ("new", "moved").
+
+    Raises:
+        UnknownJunctionError: Two hidden pins outside the box of the symbol are on a wire.
+    """
+    # GetConnectionPoints of the symbol: two pins at one point count two times.
+    points = [p for unit_points in symbol.unit_points.values() for p in unit_points]
+    for line in list(sheet.lines):
+        on = [p for p in points if on_segment(p, (line.start, line.end))][:3]
+        if len(on) == 2 and not line.bus:  # TrimWire cuts only wires.
+            # KiCad tests only the lines in the box of the selection.
+            if all(p in symbol.hidden_outside for p in on):
+                raise UnknownJunctionError(
+                    f"two hidden pins of the {what} symbol are on a wire. KiCad removes the "
+                    "wire between them only when the wire is in the box of the selection, "
+                    "which the file does not give."
+                )
+            trim_wire(sheet, on[0], on[1], only_new=False)
+
+
 def place_symbol(
     sheet: Sheet,
     symbol: SymbolPins,
@@ -1181,19 +1207,7 @@ def place_symbol(
         UnknownJunctionError: The decision depends on data that is not in the file.
     """
     sheet.symbols.append(symbol)
-    # GetConnectionPoints of the new symbol: two pins at one point count two times.
-    points = [p for unit_points in symbol.unit_points.values() for p in unit_points]
-    for line in list(sheet.lines):
-        on = [p for p in points if on_segment(p, (line.start, line.end))][:3]
-        if len(on) == 2 and not line.bus:  # TrimWire cuts only wires.
-            # KiCad tests only the lines in the box of the symbol.
-            if all(p in symbol.hidden_outside for p in on):
-                raise UnknownJunctionError(
-                    "two hidden pins of the new symbol are on a wire. KiCad removes the wire "
-                    "between them only when the wire is in the box of the symbol, which the "
-                    "file does not give."
-                )
-            trim_wire(sheet, on[0], on[1], only_new=False)
+    trim_symbol_wires(sheet, symbol, "new")
     needed = [
         p for p in sorted(set(symbol.points)) if junction_needed(sheet, p, kicad, is_bus_label)
     ]
@@ -1366,3 +1380,120 @@ def delete_items(
         sheet, kicad, is_bus_label, lambda line: line.start in at_points or line.end in at_points
     )
     return notes
+
+
+def hidden_junctions(
+    sheet: Sheet, lines: list[Line], kicad: int, is_bus_label: Callable[[str], bool]
+) -> list[tuple[Point, Line, bool]]:
+    """SCH_MOVE_TOOL::recordRedundantJunctions of KiCad 10.0.8 before a move: a junction at
+    an end of a moved line (not a moved junction) where the point is not a junction when
+    the moved items are not there (AnalyzePoint with breakCrossings false skips the
+    STRUCT_DELETED items).
+
+    The caller gives a sheet with no moved item (and lines: the moved lines of the sheet
+    of the move, for their ends).
+
+    Returns:
+        (the junction point, the line, True for the start of the line) of each one.
+
+    Raises:
+        UnknownJunctionError: The test depends on data that is not in the file.
+    """
+    found: list[tuple[Point, Line, bool]] = []
+    for line in lines:
+        for point, at_start in ((line.start, True), (line.end, False)):
+            if point not in sheet.junctions or any(point == p for p, _l, _s in found):
+                continue
+            if not _decide(sheet, point, kicad, is_bus_label, lambda i, _k: i.is_junction):
+                found.append((point, line, at_start))
+    return found
+
+
+def finish_move(
+    sheet: Sheet,
+    old_points: list[Point],
+    new_points: list[Point],
+    symbols: list[SymbolPins],
+    lines: list[Line],
+    hidden: list[tuple[Point, Line, bool]],
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
+) -> list[tuple[Point, Point]]:
+    """SCH_MOVE_TOOL::finalizeMoveOperation of KiCad 10.0.8 for a move (the key M, no
+    drag), after the caller moved the items in the sheet.
+
+    1. A junction at an end point of a moved item before the move (aInternalPoints)
+       where the point needs one now (IsExplicitJunctionNeeded): AddJunction.
+    2. TrimOverLappingWires for each moved symbol (trim_symbol_wires).
+    3. migrateHiddenJunctions: a hidden junction (hidden_junctions) goes to the new end of
+       its line when it is not at it, its old point is no longer a junction
+       (IsExplicitJunction) and the new end needs one.
+    4. AddJunctionsIfNeeded: the connection points of the moved items, and for a moved
+       line the connection points of the sheet on it (GetNeededJunctions).
+    5. The CleanUp of the screen at the points of the change (the sheet of the file had its
+       CleanUp): step b, then the merge of the moved lines and of the lines with an end at
+       such a point.
+
+    Args:
+        old_points: The end points of the moved items before the move (GetEndPoints).
+        new_points: The connection points of the moved items after the move.
+        symbols: The pins of each moved symbol after the move.
+        lines: The moved lines (in sheet.lines, with their new ends).
+
+    Returns:
+        The moves of junctions (old point, new point) of step 3.
+
+    Raises:
+        UnknownJunctionError: A decision depends on data that is not in the file.
+    """
+
+    def needed(point: Point) -> bool:
+        return junction_needed(sheet, point, kicad, is_bus_label)
+
+    added: list[Point] = []
+    for point in dict.fromkeys(old_points):
+        if needed(point):
+            add_junction(sheet, point)
+            added.append(point)
+    for symbol in symbols:
+        trim_symbol_wires(sheet, symbol, "moved")
+    moves: list[tuple[Point, Point]] = []
+    for point, line, at_start in hidden:
+        new = line.start if at_start else line.end
+        if (
+            line in sheet.lines
+            and new != point
+            and point in sheet.junctions
+            and not _decide(sheet, point, kicad, is_bus_label, _explicit, False)
+            and needed(new)
+        ):
+            sheet.junctions[sheet.junctions.index(point)] = new
+            nodes = sheet.junction_nodes.get(point, [])
+            if nodes:
+                node = nodes.pop(0)
+                if not nodes:
+                    del sheet.junction_nodes[point]
+                sheet.junction_nodes.setdefault(new, []).append(node)
+            moves.append((point, new))
+    candidates = list(new_points)
+    connections = sheet.connections()
+    for line in lines:
+        if line in sheet.lines:
+            candidates += [p for p in connections if on_segment(p, (line.start, line.end))]
+    for point in sorted(set(candidates)):
+        if needed(point):
+            add_junction(sheet, point)
+            added.append(point)
+    points = list(dict.fromkeys(old_points + new_points + added + [p for m in moves for p in m]))
+    for point in points:
+        _remove_if_not_explicit(sheet, point, kicad, is_bus_label, installed)
+    at_points = set(points)
+    moved = {id(line) for line in lines}
+    merge_lines(
+        sheet,
+        kicad,
+        is_bus_label,
+        lambda line: id(line) in moved or line.start in at_points or line.end in at_points,
+    )
+    return moves

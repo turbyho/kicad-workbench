@@ -27,8 +27,8 @@ mcp = FastMCP(
     - BOM: the BOM of kicad-cli, and the check of the confirmed MPNs.
     - Edits: symbols, wires, labels, no-connect flags, the fields, the attributes, the
       footprints, the orientation and the placement of the fields of placed symbols,
-      the delete of items, the update of placed symbols from the libraries, new
-      projects and boards.
+      the delete and the move of items, the update of placed symbols from the
+      libraries, new projects and boards.
     - Exports: SVG, 3D view, STEP, Gerber.
 
     An error starts with "❌", a warning with "⚠️". When a tool gives a step for the

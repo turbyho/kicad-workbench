@@ -21,6 +21,7 @@ from ..parsers.kicad_versions import release_of_schematic
 from ..parsers.sch_geometry import (
     Point,
     definition_key,
+    definitions,
     iu,
     mm_text,
     node_point,
@@ -30,9 +31,18 @@ from ..parsers.sch_geometry import (
     saved_orientation,
     symbol_unit,
 )
-from ..parsers.sch_instances import PlacedInstance, placed_instances
-from ..parsers.sch_junctions import UnknownJunctionError, delete_items, read_sheet, remove_line
-from ..parsers.sexpr import Node, parse
+from ..parsers.sch_instances import PlacedInstance, SchematicFile, placed_instances
+from ..parsers.sch_junctions import (
+    Sheet,
+    UnknownJunctionError,
+    delete_items,
+    finish_move,
+    hidden_junctions,
+    junction_symbol,
+    read_sheet,
+    remove_line,
+)
+from ..parsers.sexpr import Node, edited, parse
 from ..server import mcp
 from ..utils.file_versions import with_schematic_versions
 from ..utils.kicad_cli import get_kicad_version, kicad_10_problem, kicad_cli_version_sync
@@ -41,7 +51,7 @@ from ..utils.sch_hierarchy import AmbiguousRootError, schematic_project_file
 from ..utils.schematic_settings import schematic_settings
 from ..utils.tool_errors import error_answer
 from .library import cell
-from .schematic_editor import _apply_sheet, _junction_report, _junction_rules
+from .schematic_editor import _apply_sheet, _junction_report, _junction_rules, _relayout
 from .symbol_fields import screens_of_files
 from .symbol_orientation import symbol_index
 
@@ -356,10 +366,11 @@ def _select(root: Node, selector: ItemSelector, symbols: dict[int, list[PlacedIn
     return candidates[0]
 
 
-def _delete_sync(
-    cancelled: threading.Event, path: Path, selectors: list[ItemSelector], kicad: str
-) -> str:
-    """The work of delete_schematic_items (blocks: run it off the event loop)."""
+def _sheet_for_edit(
+    path: Path, kicad: str
+) -> tuple[Path, SchematicFile, dict[int, list[PlacedInstance]]] | str:
+    """The project, the screen of a sheet file to change, and the placed symbols of the
+    screen by their offset (the references of the schematic editor), or the error."""
     project = schematic_project_file(path)
     instances, screens, problems = placed_instances(project, kicad, "gui")
     if problems:
@@ -379,15 +390,59 @@ def _delete_sync(
             "other. Give the file one name in all sheets."
         )
     screen = files[matches[0].file]
-    version = screen.version
-    if release_of_schematic(version).series < 10:
-        return f"❌ {path.name} is a schematic of KiCad 8 or 9: the tool deletes only in KiCad 10 files."
-    root = screen.root
-    content = root.source
+    if release_of_schematic(screen.version).series < 10:
+        return (
+            f"❌ {path.name} is a schematic of KiCad 8 or 9: the tool changes only a file of "
+            "KiCad 10 or later."
+        )
     symbols: dict[int, list[PlacedInstance]] = {}
     for instance in instances:
         if instance.screen.key == screen.key:
             symbols.setdefault(instance.symbol.start, []).append(instance)
+    return project, screen, symbols
+
+
+def _check_near_junctions(sheet: Sheet, points: list[Point]) -> None:
+    """Refuse a junction near a point of the change (not at it).
+
+    GetItem( point, 0, SCH_JUNCTION_T ) finds a junction whose circle holds the point
+    (HitTest, SCH_JUNCTION::getEffectiveShape): the diameter of the file, else the
+    junction size of the project (the wire width of the default net class times 0, 1.7,
+    4, 6, 9 or 12: junction_size_mult_list), and at least 1.7 times the wire width of its
+    net class. A junction near a point inside the largest of these circles: the tool
+    cannot decide.
+
+    Raises:
+        UnknownJunctionError: Such a junction.
+    """
+    widest = sheet.wire_widths[1]
+    for point in dict.fromkeys(points):
+        for other, junction_nodes in sheet.junction_nodes.items():
+            if other == point:
+                continue
+            diameters = [iu(d.number(0, 0.0)) for n in junction_nodes if (d := n.first("diameter"))]
+            radius = max([d // 2 + 1 for d in diameters] + [6 * widest, (17 * widest) // 20 + 1])
+            dx, dy = other[0] - point[0], other[1] - point[1]
+            if dx * dx + dy * dy <= radius * radius:
+                raise UnknownJunctionError(
+                    f"a junction at {point_text_iu(other)} is near the point "
+                    f"{point_text_iu(point)} of the change: KiCad finds it there when its "
+                    "circle holds the point, and the size of the circle comes from the "
+                    "project settings and the net class."
+                )
+
+
+def _delete_sync(
+    cancelled: threading.Event, path: Path, selectors: list[ItemSelector], kicad: str
+) -> str:
+    """The work of delete_schematic_items (blocks: run it off the event loop)."""
+    found = _sheet_for_edit(path, kicad)
+    if isinstance(found, str):
+        return found
+    project, screen, symbols = found
+    version = screen.version
+    root = screen.root
+    content = root.source
     nodes: list[Node] = []
     for selector in selectors:
         node = _select(root, selector, symbols)
@@ -451,27 +506,7 @@ def _delete_sync(
             sheet.group_changes.append((sheet.groups[item_uuid(node)], item_uuid(node), False))
     for index in sorted(symbol_indexes, reverse=True):
         del sheet.symbols[index]
-    # GetItem( point, 0, SCH_JUNCTION_T ) finds a junction whose circle holds the point
-    # (HitTest, SCH_JUNCTION::getEffectiveShape): the diameter of the file, else the
-    # junction size of the project (the wire width of the default net class times
-    # 0, 1.7, 4, 6, 9 or 12: junction_size_mult_list), and at least 1.7 times the wire
-    # width of its net class. A junction near a point (not at it) inside the largest of
-    # these circles: the tool cannot decide.
-    widest = sheet.wire_widths[1]
-    for point in dict.fromkeys(points):
-        for other, junction_nodes in sheet.junction_nodes.items():
-            if other == point:
-                continue
-            diameters = [iu(d.number(0, 0.0)) for n in junction_nodes if (d := n.first("diameter"))]
-            radius = max([d // 2 + 1 for d in diameters] + [6 * widest, (17 * widest) // 20 + 1])
-            dx, dy = other[0] - point[0], other[1] - point[1]
-            if dx * dx + dy * dy <= radius * radius:
-                raise UnknownJunctionError(
-                    f"a junction at {point_text_iu(other)} is near the connection point "
-                    f"{point_text_iu(point)} of a deleted item: KiCad finds it there when its "
-                    "circle holds the point, and the size of the circle comes from the "
-                    "project settings and the net class."
-                )
+    _check_near_junctions(sheet, points)
     notes = delete_items(
         sheet,
         points,
@@ -507,7 +542,10 @@ def _delete_sync(
     open_error, saved = write_with_warning(write_schematic, screen.file, content, screen.stamp)
     if open_error:
         return open_error
-    answer = f"✅ Deleted {len(nodes)} items (as the Delete of the schematic editor of KiCad)\n\n"
+    answer = (
+        f"✅ Deleted {len(nodes)} item{'s' if len(nodes) > 1 else ''} (as the Delete of the "
+        "schematic editor of KiCad)\n\n"
+    )
     answer += f"**File:** {screen.file}\n\n" + "".join(f"- {_describe(n)}\n" for n in nodes)
     answer += _junction_report(sheet)
     if gone:
@@ -589,5 +627,252 @@ async def delete_schematic_items(file_path: str, items: list[ItemSelector]) -> s
         return f"❌ {e}. Give the root schematic of the project."
     except UnknownJunctionError as e:
         return f"❌ Cannot delete the items: {e}"
+    except Exception as e:
+        return error_answer(e, "Error")
+
+
+# ---------------------------------------------------------------------------
+# The move (move_schematic_items)
+# ---------------------------------------------------------------------------
+
+
+def _shifted(node: Node, dx: int, dy: int) -> str:
+    """The text of an item with its (at ...) and the (at ...) of its fields moved by the
+    delta (SCH_SYMBOL::Move and SCH_LABEL_BASE::Move move the fields too)."""
+    ats = [node.first("at")] + [p.first("at") for p in node.children("property")]
+    edits = []
+    for at in ats:
+        if at is None:
+            continue
+        x, y = node_point(at)
+        rest = "".join(f" {a.text}" for a in at.atoms()[2:])
+        edits.append((at.start, at.end, f"(at {mm_text(x + dx)} {mm_text(y + dy)}{rest})"))
+    return edited(node, edits)
+
+
+def _move_sync(
+    cancelled: threading.Event,
+    path: Path,
+    selectors: list[ItemSelector],
+    dx: int,
+    dy: int,
+    kicad: str,
+) -> str:
+    """The work of move_schematic_items (blocks: run it off the event loop)."""
+    found = _sheet_for_edit(path, kicad)
+    if isinstance(found, str):
+        return found
+    project, screen, symbols = found
+    version = screen.version
+    root = screen.root
+    content = root.source
+    nodes: list[Node] = []
+    for selector in selectors:
+        node = _select(root, selector, symbols)
+        if any(n is node for n in nodes):
+            raise InputError(f"The item {_describe(node)} is in the list two times.")
+        nodes.append(node)
+    settings = schematic_settings(project)
+    sheet = read_sheet(root, settings.wire_widths)
+    # The sheet with no moved item: recordRedundantJunctions (the selection is
+    # STRUCT_DELETED for AnalyzePoint).
+    without = read_sheet(root, settings.wire_widths)
+    for index in sorted((symbol_index(root, n) for n in nodes if n.head == "symbol"), reverse=True):
+        del without.symbols[index]
+    for node in nodes:
+        if node.head in ("wire", "bus"):
+            without.lines = [ln for ln in without.lines if ln.node is not node]
+        elif node.head == "junction":
+            without.junctions.remove(node_point(node.first("at")))
+        elif node.head == "no_connect":
+            without.no_connects.remove(node_point(node.first("at")))
+        elif node.head != "symbol":
+            point = node_point(node.first("at"))
+            without.labels = [
+                lb
+                for lb in without.labels
+                if not (lb.position == point and lb.text == node.value(0, ""))
+            ]
+    moved_line_nodes = [n for n in nodes if n.head in ("wire", "bus")]
+    moved_lines = [ln for ln in sheet.lines if any(ln.node is n for n in moved_line_nodes)]
+    hidden = hidden_junctions(without, moved_lines, _junction_rules(version), is_bus_label)
+
+    old_points: list[Point] = []
+    new_points: list[Point] = []
+    moved_symbols = []
+    texts: dict[str, str] = {}  # the new text of a moved item by its UUID
+    others: list[str] = []
+    for node in nodes:
+        head = node.head
+        if head == "symbol":
+            if len(placed_units(node)) > 1:
+                raise InputError(
+                    f"The symbol {_describe(node)} shows an other unit for each sheet path: "
+                    "KiCad uses the pins of the unit of the sheet that the editor shows. "
+                    "Move it in KiCad."
+                )
+            index = symbol_index(root, node)
+            old = sheet.symbols[index]
+            text = _shifted(node, dx, dy)
+            definition = definitions(root).get(definition_key(node))
+            new = junction_symbol(parse(text), definition)
+            sheet.symbols[index] = new
+            old_points += old.points
+            new_points += new.points
+            moved_symbols.append(new)
+            texts[item_uuid(node)] = text
+            references = sorted({i.reference for i in symbols.get(node.start, [])})
+            if len(references) > 1:
+                others.append(", ".join(references))
+        elif head in ("wire", "bus"):
+            line = next(ln for ln in sheet.lines if ln.node is node)
+            old_points += [line.start, line.end]
+            line.start = (line.start[0] + dx, line.start[1] + dy)
+            line.end = (line.end[0] + dx, line.end[1] + dy)
+            line.changed = True
+            new_points += [line.start, line.end]
+        else:
+            point = node_point(node.first("at"))
+            new = (point[0] + dx, point[1] + dy)
+            old_points.append(point)
+            new_points.append(new)
+            if head == "junction":
+                sheet.junctions[sheet.junctions.index(point)] = new
+                group = sheet.junction_nodes[point]
+                group.remove(node)
+                if not group:
+                    del sheet.junction_nodes[point]
+                sheet.junction_nodes.setdefault(new, []).append(node)
+            elif head == "no_connect":
+                sheet.no_connects[sheet.no_connects.index(point)] = new
+            else:
+                label = next(
+                    lb
+                    for lb in sheet.labels
+                    if lb.position == point and lb.text == node.value(0, "")
+                )
+                label.position = new
+            texts[item_uuid(node)] = _shifted(node, dx, dy)
+    _check_near_junctions(sheet, old_points + new_points)
+    moves = finish_move(
+        sheet,
+        old_points,
+        new_points,
+        moved_symbols,
+        moved_lines,
+        hidden,
+        _junction_rules(version),
+        is_bus_label,
+        kicad_cli_version_sync,
+    )
+    # A junction that migrateHiddenJunctions moves keeps its UUID: its new (at ...).
+    for _old, new in moves:
+        for junction in sheet.junction_nodes.get(new, []):
+            if item_uuid(junction) not in texts:
+                texts[item_uuid(junction)] = _shifted(
+                    junction,
+                    new[0] - node_point(junction.first("at"))[0],
+                    new[1] - node_point(junction.first("at"))[1],
+                )
+    removed = {item_uuid(n) for n in sheet.removed_junctions}
+    content = _apply_sheet(content, sheet, version)
+    for uuid_text, text in texts.items():
+        if uuid_text in removed:
+            continue
+        for node in parse(content).children():
+            if item_uuid(node) == uuid_text and node.head != "wire" and node.head != "bus":
+                content = (
+                    content[: node.start] + _relayout(content, node, text) + content[node.end :]
+                )
+                break
+    if cancelled.is_set():
+        return "❌ The tool call was cancelled: the tool did not change the file."
+    open_error, saved = write_with_warning(write_schematic, screen.file, content, screen.stamp)
+    if open_error:
+        return open_error
+    answer = (
+        f"✅ Moved {len(nodes)} item{'s' if len(nodes) > 1 else ''} by "
+        f"({mm_text(dx)}, {mm_text(dy)}) mm (as the move of the schematic editor of KiCad, "
+        f"the key M)\n\n**File:** {screen.file}\n\n" + "".join(f"- {_describe(n)}\n" for n in nodes)
+    )
+    answer += _junction_report(sheet)
+    for old, new in moves:
+        answer += (
+            f"\n**Note:** the junction at {point_text_iu(old)} moves to {point_text_iu(new)} "
+            "with the end of its wire (migrateHiddenJunctions).\n"
+        )
+    for group in others:
+        answer += (
+            f"\n**Note:** the moved symbol has the references {group}: the sheet is used more "
+            "than one time, and KiCad keeps one symbol for all of them.\n"
+        )
+    return answer + saved
+
+
+@mcp.tool()
+@with_schematic_versions("file_path", write=True)
+async def move_schematic_items(
+    file_path: str, items: list[ItemSelector], dx: float, dy: float
+) -> str:
+    """Move items of one schematic sheet by a delta, as the move of the schematic editor of
+    KiCad 10 (the key M, not the drag G): placed symbols with their fields, wires, buses,
+    junctions, no-connect flags and labels.
+
+    Give each item by its UUID (list_schematic_items), or by its kind and position, as
+    for delete_schematic_items. Each item moves as one piece: a wire moves with its two
+    ends. Items that are not in the list do not move: a wire that went to a pin of a
+    moved symbol stays where it is, thus it is then not connected there (the drag of
+    KiCad, the key G, moves the wire ends; this tool does not drag).
+
+    After the move, as KiCad (SCH_MOVE_TOOL::finalizeMoveOperation): a junction comes
+    where an end point of a moved item was and three wire directions still meet there;
+    a wire that holds two pins of a moved symbol loses the part between them; a junction
+    at the end of a moved wire that is not needed there goes with the wire end when the
+    new end needs one; a junction comes at each connection point of the moved items that
+    needs one (also a pin or a wire end of the sheet on a moved wire); then the CleanUp
+    of KiCad removes the junctions that are not needed and merges collinear wires that
+    touch (also a moved wire with a wire that it touches now). The output tells each
+    change. The UUIDs of the moved items stay. Move by a multiple of the connection grid
+    (1.27 mm by default) to keep the pins and the wire ends on the grid.
+
+    A symbol in a sheet that the hierarchy uses more than one time is one item for all
+    its references: the tool moves it for all of them (the output tells it). The tool
+    refuses a symbol that shows an other unit in each sheet path and a decision that
+    depends on data that is not in the file. It refuses a file of KiCad 8 or 9; the
+    installed KiCad must be KiCad 10.0. KiCad must not have the file open, and the tool
+    refuses the write when the file changed after the tool read it.
+
+    Args:
+        file_path: The .kicad_sch file of the sheet.
+        items: The items, as for delete_schematic_items.
+        dx, dy: The delta in mm (the Y axis goes down on the sheet).
+
+    Returns:
+        The moved items, the junctions and the changed wires, and the notes.
+    """
+    if not items:
+        return "❌ items is empty. Give the items to move."
+    path = Path(file_path)
+    if path.suffix != ".kicad_sch" or not path.is_file():
+        return f"❌ The schematic {file_path} does not exist or is not a .kicad_sch file."
+    try:
+        delta = iu(dx), iu(dy)
+    except InputError:
+        return f"❌ The delta ({dx}, {dy}) is not a delta in mm."
+    if delta == (0, 0):
+        return "❌ The delta is (0, 0): nothing moves."
+    kicad = await get_kicad_version()
+    if kicad_problem := kicad_10_problem(kicad, "move_schematic_items has"):
+        return f"❌ {kicad_problem}"
+    cancelled = threading.Event()
+    try:
+        return await asyncio.to_thread(_move_sync, cancelled, path, items, *delta, kicad)
+    except asyncio.CancelledError:
+        cancelled.set()
+        raise
+    except AmbiguousRootError as e:
+        return f"❌ {e}. Give the root schematic of the project."
+    except UnknownJunctionError as e:
+        return f"❌ Cannot move the items: {e}"
     except Exception as e:
         return error_answer(e, "Error")

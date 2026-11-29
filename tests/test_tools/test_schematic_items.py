@@ -97,7 +97,7 @@ class TestDelete:
         sch = write_schematic(tmp_path, 20260306)
         t_shape(sch)
         answer = delete(sch, Sel(kind="wire", start=[100, 30], end=[100, 40]))
-        assert answer.startswith("✅ Deleted 1 items")
+        assert answer.startswith("✅ Deleted 1 item ")
         assert "merge into one with the UUID" in answer
         assert uuids(sch, "junction") == []
         assert wires(sch) == [("90,40", "110,40")]
@@ -184,8 +184,79 @@ class TestDeleteRefusals:
         assert "✅" in run(schematic_editor.add_wire(str(sch), [[100.5, 40], [100.5, 50]], False))
         before = sch.read_bytes()
         answer = delete(sch, Sel(kind="wire", start=[100.5, 40], end=[100.5, 50]))
-        assert (
-            answer.startswith("❌ Cannot delete the items")
-            and "near the connection point" in answer
-        )
+        assert answer.startswith("❌ Cannot delete the items") and "is near the point" in answer
         assert sch.read_bytes() == before
+
+
+# ---------------------------------------------------------------------------
+# move_schematic_items (spike/kicad-versions/move_check.py compares it with the key M of
+# the schematic editor of KiCad 10.0.8)
+# ---------------------------------------------------------------------------
+
+
+def move(sch, dx, dy, *selectors) -> str:
+    return asyncio.run(schematic_items.move_schematic_items(str(sch), list(selectors), dx, dy))
+
+
+def symbol_ats(sch) -> list[list[str]]:
+    node = [
+        n for n in parse(sch.read_text(encoding="utf-8")).children("symbol") if n.first("lib_id")
+    ][0]
+    ats = [node.first("at")] + [p.first("at") for p in node.children("property")]
+    return [[a.value(i) for i in range(3)] for a in ats]
+
+
+class TestMove:
+    def test_a_symbol_with_its_fields(self, tmp_path, lib):  # noqa: F811
+        sch = write_schematic(tmp_path, 20260306)
+        assert "✅" in add(sch, angle=90)
+        before = symbol_ats(sch)
+        answer = move(sch, 2.54, -1.27, Sel(kind="symbol", reference="R1"))
+        assert answer.startswith("✅ Moved 1 item by (2.54, -1.27) mm")
+        after = symbol_ats(sch)
+        for old, new in zip(before, after, strict=True):
+            assert float(new[0]) == pytest.approx(float(old[0]) + 2.54)
+            assert float(new[1]) == pytest.approx(float(old[1]) - 1.27)
+            assert new[2] == old[2]
+
+    def test_a_symbol_away_from_its_wires(self, tmp_path, lib):  # noqa: F811
+        sch = write_schematic(tmp_path, 20260306)
+        assert "✅" in add(sch)
+        run = asyncio.run
+        # Pin 1 at (100, 46.19) between two collinear wires: a junction.
+        for points in ([[95, 46.19], [100, 46.19]], [[100, 46.19], [105, 46.19]]):
+            assert "✅" in run(schematic_editor.add_wire(str(sch), points, False))
+        assert len(uuids(sch, "junction")) == 1
+        answer = move(sch, 0, 20, Sel(kind="symbol", reference="R1"))
+        assert "**Junctions removed:** 1" in answer
+        assert uuids(sch, "junction") == []
+        assert wires(sch) == [("95,46.19", "105,46.19")]
+
+    def test_a_wire_that_touches_a_collinear_wire(self, tmp_path, lib):  # noqa: F811
+        sch = write_schematic(tmp_path, 20260306)
+        run = asyncio.run
+        assert "✅" in run(schematic_editor.add_wire(str(sch), [[50, 30], [60, 30]], False))
+        assert "✅" in run(schematic_editor.add_wire(str(sch), [[70, 40], [80, 40]], False))
+        moving = uuids(sch, "wire")
+        assert move(sch, -10, -10, Sel(kind="wire", start=[70, 40], end=[80, 40])).startswith("✅")
+        # CleanUp merges the two wires: the wire of the lowest X stays.
+        assert wires(sch) == [("50,30", "70,30")]
+        assert len(uuids(sch, "wire")) == 1 and uuids(sch, "wire")[0] in moving
+
+    def test_a_label_and_a_junction(self, tmp_path, lib):  # noqa: F811
+        sch = write_schematic(tmp_path, 20260306)
+        t_shape(sch)
+        run = asyncio.run
+        assert "✅" in run(schematic_editor.add_label(str(sch), "NETA", 90, 40, snap_to_grid=False))
+        (label,) = uuids(sch, "label")
+        assert move(sch, 0, -5, Sel(uuid=label)).startswith("✅")
+        node = parse(sch.read_text(encoding="utf-8")).first("label")
+        assert [node.first("at").value(i) for i in range(2)] == ["90", "35"]
+
+    def test_the_delta(self, tmp_path, lib):  # noqa: F811
+        sch = write_schematic(tmp_path, 20260306)
+        assert "✅" in add(sch)
+        assert move(sch, 0, 0, Sel(kind="symbol", reference="R1")).startswith(
+            "❌ The delta is (0, 0)"
+        )
+        assert move(sch, 1, 1).startswith("❌ items is empty")

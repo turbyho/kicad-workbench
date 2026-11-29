@@ -106,6 +106,19 @@ editor: each item by its UUID, or by its kind and its exact position.
 - The definition of a deleted symbol leaves `lib_symbols` when no other symbol of the
   sheet uses it. A deleted item leaves its group; an empty group goes.
 
+## Move items
+
+`move_schematic_items` moves items of one sheet by a delta, as the key M of the
+schematic editor (a move, not a drag): each item moves as one piece, and the items that
+are not in the list stay. A wire to a pin of a moved symbol thus stays where it is.
+
+- After the move, as `SCH_MOVE_TOOL::finalizeMoveOperation`: a junction where an old end
+  point still needs one, the trim of a wire between two pins of a moved symbol, the
+  move of a junction with the end of its moved wire (`migrateHiddenJunctions`), the
+  junctions that the new points need, then the CleanUp (a moved wire that touches a
+  collinear wire merges with it).
+- The drag (the key G, the wire ends follow) is not in the tool.
+
 ## The connection grid
 
 The connection grid is `schematic.connection_grid_size` of the project file (default

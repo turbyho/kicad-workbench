@@ -29,6 +29,7 @@ from ..parsers.kicad_versions import (
     KICAD11,
     RELEASES,
     KicadFileError,
+    footprint_version,
     kicad_release,
     version_numbers,
     version_triple,
@@ -909,14 +910,15 @@ def _footprint_text(
 def _file_version(file: Path) -> str:
     """Return the (version N) of a footprint file, as text for the output.
 
-    KiCad reads the version at each place in the footprint (parseFOOTPRINT).
+    KiCad reads the version at each place in the footprint, and keeps the largest
+    (parseFOOTPRINT; series 11: also the header, kicad_versions.footprint_version).
     """
     try:
         root = parse(read_as_kicad(file))
     except (OSError, KiCadEncodingError, SExprError) as e:
         return f"not known (the server cannot read the file: {e})"
-    node = root.first("version")
-    return node.value(0, "none") if node is not None else "none"
+    version = footprint_version(root)
+    return str(version) if version is not None else "none"
 
 
 def _find_footprint(

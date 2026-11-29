@@ -231,6 +231,22 @@ class TestFootprintLibrary:
         assert (found["C_0508"].description, found["C_0508"].keywords) == ("0508", "cap")
         assert (found["Bare"].description, found["Bare"].keywords) == ("", "")
 
+    def test_footprints_of_series_11(self, tmp_path):
+        """A file of branch master: the header kicad_footprint_lib, and the description
+        and the keywords of the footprint in it (FormatFootprintLibFile). KiCad keeps
+        the first footprint by name (FP_CACHE::Load)."""
+        path = tmp_path / "Lib.pretty"
+        path.mkdir()
+        (path / "R_0402.kicad_mod").write_text(
+            '(kicad_footprint_lib (version 20261031) (generator "kicad_footprint_editor")\n'
+            '(footprint "R_0402" (layer "F.Cu") (descr "Resistor 0402") (tags "resistor"))\n'
+            '(footprint "A_first" (layer "F.Cu") (descr "First by name") (tags "a")))\n',
+            encoding="utf-8",
+        )
+        items, problems = library_items("footprint", row("Lib", path))
+        assert problems == []
+        assert by_name(items)["R_0402"] == LibraryItem("Lib", "R_0402", "First by name", "a")
+
 
 class TestIndexCache:
     def write(self, path: Path, description: str) -> None:

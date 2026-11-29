@@ -38,7 +38,13 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..parsers.kicad_versions import file_version, footprint_version, is_nightly, version_triple
+from ..parsers.kicad_versions import (
+    file_version,
+    footprint_version,
+    is_nightly,
+    library_footprint,
+    version_triple,
+)
 from ..parsers.lib_symbols import LibraryFiles, library_files, parent_name
 from ..parsers.sexpr import Node, SExprError, parse, property_field
 from ..parsers.sub_symbols import symbol_name
@@ -51,7 +57,7 @@ from .user_files import cache_home, write_atomic
 # a file that changed just before the read has the digest of the files.
 # Version 5: each entry has its file and the file version (file_versions).
 # Version 6: the own footprint and the footprint of the parent are two keys.
-_INDEX_VERSION = 6
+_INDEX_VERSION = 7
 _EXTENSIONS = {"symbol": ".kicad_sym", "footprint": ".kicad_mod"}
 _ENTRY_KEYS = (
     "name",
@@ -211,8 +217,10 @@ def _read(kind: str, path: Path, library: LibraryFiles) -> tuple[list[dict], lis
                 entry.update(file=str(file), version=version)
                 entries[entry["name"]] = entry
         else:
-            descr = root.first("descr")
-            tags = root.first("tags")
+            # The footprint of the file (series 11: in the header kicad_footprint_lib).
+            footprint = library_footprint(root) or root
+            descr = footprint.first("descr")
+            tags = footprint.first("tags")
             entries[file.stem] = {
                 "name": file.stem,
                 "description": descr.value(0, "") if descr else "",

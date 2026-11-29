@@ -430,6 +430,42 @@ def test_the_version_of_a_footprint_file(tmp_path):
     assert file_versions.library_file_version(path, "symbol") == 20241209
 
 
+MASTER_FOOTPRINT = (
+    '(kicad_footprint_lib (version 20261031) (generator "kicad_footprint_editor") '
+    '(generator_version "10.99") (footprint "R_0402" (layer "F.Cu") (descr "A resistor") '
+    '(tags "resistor")))'
+)
+
+
+def test_the_version_of_a_footprint_file_of_series_11(tmp_path):
+    """ParseFootprintLib of branch master: the version in the header kicad_footprint_lib,
+    before the first footprint, and the largest of the header and the footprint."""
+    path = tmp_path / "R.kicad_mod"
+    for text, version in (
+        (MASTER_FOOTPRINT, 20261031),
+        (MASTER_FOOTPRINT.replace('(layer "F.Cu")', '(version 20261101) (layer "F.Cu")'), 20261101),
+        # No version, or the version after a footprint: KiCad does not load the file.
+        ('(kicad_footprint_lib (footprint "R" (layer "F.Cu")))', None),
+        ('(kicad_footprint_lib (footprint "R") (version 20261031))', None),
+        ("(kicad_footprint_lib (version 20261031))", None),
+    ):
+        path.write_text(text, encoding="utf-8")
+        assert file_versions.library_file_version(path, "footprint") == version, text
+
+
+def test_a_footprint_library_of_series_11(tmp_path):
+    """KiCad 10 cannot read a footprint library of branch master (measured: "Unable to
+    load library"); series 11 writes its version (SEXPR_FOOTPRINT_LIB_FILE_VERSION)."""
+    library = tmp_path / "Lib.pretty"
+    files = [(library / "R.kicad_mod", 20261031)]
+    with pytest.raises(Error, match="KiCad 10.0.8 cannot read them. Tell the user: use the"):
+        file_versions.library_versions("footprint", {library: files}, "10.0.8")
+    assert file_versions.library_versions("footprint", {library: files}, "10.99.0-12-gabc") == []
+    old = [(library / "R.kicad_mod", 20260206)]
+    (warning,) = file_versions.library_versions("footprint", {library: old}, "10.99.0")
+    assert "has files of an older file version than KiCad 10.99.0 writes" in warning
+
+
 def test_library_versions(tmp_path):
     library = tmp_path / "Lib.pretty"
     old = [(library / f"F{n}.kicad_mod", 20240108) for n in range(7)]

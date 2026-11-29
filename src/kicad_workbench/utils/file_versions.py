@@ -545,7 +545,7 @@ def with_board_versions(argument: str, write: bool = False) -> Callable:
 # library in place: spike/kicad-versions/library_versions_check.py).
 _LIBRARY_KINDS = {
     "symbol": ("symbol_library", "symbol library", "sym"),
-    "footprint": ("board", "footprint library", "fp"),
+    "footprint": ("footprint", "footprint library", "fp"),
 }
 
 
@@ -647,8 +647,9 @@ def library_file_version(path: Path, kind: str) -> int | None:
     gives the error).
 
     A .kicad_sym file has the (version N) in its header. A .kicad_mod file can have it
-    after the name of the footprint (kicad_versions.footprint_version). A footprint
-    file is small: the function parses it.
+    after the name of the footprint, or (series 11) in the header kicad_footprint_lib
+    (kicad_versions.footprint_version). A footprint file is small: the function parses
+    it.
     """
     if kind == "symbol":
         return _file_version(path, "kicad_symbol_lib")

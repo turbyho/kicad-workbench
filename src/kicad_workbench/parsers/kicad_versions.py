@@ -33,11 +33,20 @@ class Release:
     symbol_library: int
     board: int
     released: bool = True
+    # The version of a footprint library file when it is not the board version: series
+    # 11 has SEXPR_FOOTPRINT_LIB_FILE_VERSION (pcb_io_kicad_sexpr.h of branch master).
+    footprint_library: int = 0
 
     @property
     def series(self) -> int:
         """The series of the release: its major version."""
         return int(self.name.split(".")[0])
+
+    @property
+    def footprint(self) -> int:
+        """The version of a footprint file (.kicad_mod) that the release writes: the
+        board version (KiCad 8 to 10), or footprint_library."""
+        return self.footprint_library or self.board
 
     @property
     def title(self) -> str:
@@ -67,7 +76,9 @@ RELEASES = (
     # SEXPR_SYMBOL_LIB_FILE_VERSION (eeschema/sch_file_versions.h) and
     # SEXPR_BOARD_FILE_VERSION (pcb_io_kicad_sexpr.h) of branch master, 84c039eba9
     # (2026-11-28).
-    Release("11.0", 20261123, 20261123, 20261031, released=False),
+    # SEXPR_FOOTPRINT_LIB_FILE_VERSION 20261031 (a footprint library file with the
+    # header kicad_footprint_lib, FOOTPRINT_LIB_HEAD).
+    Release("11.0", 20261123, 20261123, 20261031, released=False, footprint_library=20261031),
 )
 KICAD8, KICAD9, KICAD10, KICAD11 = RELEASES
 # The nightly builds of the next series: X.99 is a build of series X + 1 (user
@@ -185,16 +196,58 @@ def file_version(root: Node) -> int | None:
     return _version_text(first.value(0))
 
 
+# The head of a footprint file of series 11: (kicad_footprint_lib (version N)
+# (generator ...) (generator_version ...) (footprint ...)) (FormatFootprintLibFile of
+# branch master, commits 68825c1a84, 6d1bda0b04 and 52c5b9a66c).
+FOOTPRINT_LIB_HEAD = "kicad_footprint_lib"
+
+
+def _inner_versions(footprint: Node) -> list[int]:
+    return [
+        n for n in (_version_text(node.value(0)) for node in footprint.children("version")) if n
+    ]
+
+
+def library_footprint(root: Node) -> Node | None:
+    """Return the footprint of a parsed .kicad_mod file as a footprint library of KiCad
+    loads it, or None.
+
+    - (footprint ...) or (module ...): the file is the footprint (KiCad 8 to 10; branch
+      master reads these files too, ParseFootprintLib).
+    - (kicad_footprint_lib ...) of series 11: FP_CACHE::Load of branch master keeps the
+      first footprint by name (the footprints of the file are in a map by name).
+    """
+    if root.head in ("footprint", "module"):
+        return root
+    if root.head == FOOTPRINT_LIB_HEAD:
+        footprints = root.children("footprint")
+        return min(footprints, key=lambda node: node.value(0, "")) if footprints else None
+    return None
+
+
 def footprint_version(root: Node) -> int | None:
     """Return the file version of a parsed footprint (a .kicad_mod file), or None.
 
     PCB_IO_KICAD_SEXPR_PARSER::parseFOOTPRINT_unchecked reads each (version N) of the
-    footprint, also after its name, and keeps the largest (m_requiredVersion).
+    footprint, also after its name, and keeps the largest (m_requiredVersion). A file
+    of series 11 (FOOTPRINT_LIB_HEAD) has the version in the header, before the first
+    footprint (ParseFootprintLib of branch master: else KiCad does not load the file);
+    the version of the footprint is the largest of the header and of its own versions.
     """
-    if root.head not in ("footprint", "module"):
+    if root.head in ("footprint", "module"):
+        numbers = _inner_versions(root)
+        return max(numbers) if numbers else None
+    if root.head != FOOTPRINT_LIB_HEAD:
         return None
-    numbers = [n for n in (_version_text(node.value(0)) for node in root.children("version")) if n]
-    return max(numbers) if numbers else None
+    items = [item for item in root.items[1:] if isinstance(item, Node)]
+    first = items[0] if items else None
+    header = (
+        _version_text(first.value(0)) if first is not None and first.head == "version" else None
+    )
+    footprint = library_footprint(root)
+    if header is None or footprint is None:
+        return None
+    return max([header, *_inner_versions(footprint)])
 
 
 def header_version(text: str, head: str) -> int | None:

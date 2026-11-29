@@ -25,7 +25,7 @@ from pathlib import Path
 
 from ..errors import WorkbenchError
 from ..parsers.kicad_fields import WX_SPACE
-from ..parsers.kicad_versions import KicadFileError
+from ..parsers.kicad_versions import KicadFileError, library_footprint
 from ..parsers.lib_symbols import LibrarySymbol, flatten, read_library, symbol_chain
 from ..parsers.sexpr import Node, edited, parse, property_atoms, quote
 from ..parsers.sub_symbols import sub_symbols
@@ -272,14 +272,16 @@ def footprint_copy(source: Path, new_name: str, work: Path) -> tuple[str, bytes,
     run_upgrade("footprint", first, normal, force=True)
     data = (normal / source.name).read_bytes()
     root = parse(decode_as_kicad(data, source))
-    layer = root.first("layer")
+    # The footprint of the file (series 11: in the header kicad_footprint_lib).
+    footprint = library_footprint(root) or root
+    layer = footprint.first("layer")
     if layer is None or layer.value(0, "") != "F.Cu":
         raise CopyError(
             f"The footprint {old_name} is not on F.Cu. FootprintSave of KiCad flips such a "
             "footprint; the tool has no verified rules for it."
         )
     edits = []
-    for prop in root.children("property"):
+    for prop in footprint.children("property"):
         atoms = property_atoms(prop)
         if len(atoms) > 1 and atoms[0].value == "Value" and atoms[1].value == old_name:
             edits.append((atoms[1].start, atoms[1].end, quote(new_name)))

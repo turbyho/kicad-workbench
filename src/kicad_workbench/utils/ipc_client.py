@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..errors import WorkbenchError
 from ..parsers.kicad_versions import version_triple
+from . import kicad_cli
 
 if TYPE_CHECKING:
     from kipy import KiCad
@@ -468,6 +469,15 @@ NOT_RUNNING = (
     "Tell the user: start KiCad and open the board in the PCB editor. If KiCad runs, "
     'turn on "Enable KiCad API" in Preferences > Preferences > Plugins.'
 )
+# NOT_RUNNING on a computer with no KiCad (kicad-cli was not found, as for
+# kicad_cli.NO_KICAD): the step for the user is the install of KiCad.
+NOT_INSTALLED = (
+    "KiCad does not answer on {socket}, and KiCad is not installed: kicad-cli was not "
+    "found. The ipc_ tools need a running KiCad {release} or later. Tell the user: install "
+    "KiCad {release} or later (https://www.kicad.org/download/), start it, open the board "
+    'in the PCB editor, and turn on "Enable KiCad API" in Preferences > Preferences > '
+    "Plugins."
+)
 NO_ANSWER = (
     "KiCad did not answer the request {request} ({error}). KiCad waits {seconds} s for "
     "each answer. Possible causes: KiCad stopped or closed, or a dialog that KiCad "
@@ -493,13 +503,36 @@ NO_PCB_EDITOR = (
 )
 
 
+# The sources of socket_path that tell where a KiCad runs: KiCad is installed there,
+# also when this computer has no kicad-cli.
+_KICAD_ELSEWHERE = ("KICAD_API_SOCKET", "the socket of the Flatpak package of KiCad")
+
+
+def _not_running() -> str:
+    """The message when no KiCad answers on the socket: NOT_INSTALLED when kicad-cli
+    was not found (KiCad is not installed, as for kicad_cli.NO_KICAD), else NOT_RUNNING.
+
+    NOT_RUNNING also when the socket is not the default socket: KICAD_API_SOCKET (for
+    example a KiCad in a container) and the socket of the Flatpak package (it exists, and
+    the package has no kicad-cli in PATH) tell that a KiCad is installed. And NOT_RUNNING
+    for a KICAD_CLI with a path that is not a file: the running KiCad does not use it."""
+    if (
+        socket_path()[1] not in _KICAD_ELSEWHERE
+        and kicad_cli.find_kicad_cli() is None
+        and kicad_cli.kicad_cli_override_problem() is None
+    ):
+        first = min(IPC_RULES.values(), key=lambda rules: rules.version)
+        return NOT_INSTALLED.format(socket=socket_text(), release=first.name)
+    return NOT_RUNNING.format(socket=socket_text())
+
+
 def _translate(error: Exception, errors, request: str, timeout_ms: int = TIMEOUT_MS) -> IpcError:
     """Return the IpcError for a ConnectionError or an ApiError of kicad-python."""
     if isinstance(error, errors.ConnectionError):
         if str(error).startswith(_DIAL_FAILED) and _ADDRESS_INVALID in str(error):
             return IpcError(BAD_ADDRESS.format(socket=socket_text(), error=error))
         if str(error).startswith(_DIAL_FAILED):
-            return IpcError(NOT_RUNNING.format(socket=socket_text()))
+            return IpcError(_not_running())
         return IpcError(
             NO_ANSWER.format(request=request, error=error, seconds=timeout_ms / 1000),
             no_answer=True,

@@ -34,7 +34,7 @@ from kipy.proto.common.types import (  # noqa: E402
 from kipy.util.proto import unpack_any  # noqa: E402
 
 from kicad_workbench.tools import ipc  # noqa: E402
-from kicad_workbench.utils import ipc_client  # noqa: E402
+from kicad_workbench.utils import ipc_client, kicad_cli  # noqa: E402
 from kicad_workbench.utils.ipc_client import IpcError  # noqa: E402
 
 NO_HANDLER = "KiCad returned error: no handler available for request of type {}"
@@ -375,11 +375,77 @@ def run(coroutine) -> str:
 # The session.
 
 
-def test_kicad_not_running(kicad):
+@pytest.fixture
+def installed(monkeypatch, tmp_path):
+    """A computer with KiCad: find_kicad_cli finds kicad-cli."""
+    cli = tmp_path / "kicad-cli"
+    cli.write_text("", encoding="utf-8")
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    monkeypatch.setattr(kicad_cli, "find_kicad_cli", lambda: str(cli))
+
+
+@pytest.fixture
+def not_installed(monkeypatch, tmp_path):
+    """A computer with no KiCad: find_kicad_cli finds no kicad-cli, and the client dials
+    the default socket (no KICAD_API_SOCKET, no socket of the Flatpak package)."""
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    monkeypatch.delenv("KICAD_API_SOCKET", raising=False)
+    monkeypatch.setattr(ipc_client.platform, "system", lambda: "Linux")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(kicad_cli, "find_kicad_cli", lambda: None)
+
+
+def test_kicad_not_running(kicad, installed):
     kicad.failure = ConnectionError("Failed to connect to KiCad: Connection refused")
-    with pytest.raises(IpcError, match="KiCad is not running, or its API server is off"):
+    with pytest.raises(IpcError, match="KiCad is not running, or its API server is off") as e:
         with ipc_client.open_session():
             pass
+    assert "install" not in str(e.value)
+
+
+def test_kicad_not_installed(kicad, not_installed):
+    """No KiCad answers and kicad-cli was not found: the step is the install of KiCad
+    (kicad_cli.NO_KICAD gives the same step to the other tools)."""
+    kicad.failure = ConnectionError("Failed to connect to KiCad: Connection refused")
+    with pytest.raises(IpcError) as e:
+        with ipc_client.open_session():
+            pass
+    text = str(e.value)
+    assert text.startswith("KiCad does not answer on ")
+    assert "KiCad is not installed: kicad-cli was not found" in text
+    assert "Tell the user: install KiCad 10.0.6 or later (https://www.kicad.org/download/)" in text
+
+
+def test_kicad_elsewhere_not_installed_here(kicad, not_installed, monkeypatch, tmp_path):
+    """KICAD_API_SOCKET, or the socket of the Flatpak package: a KiCad is installed
+    there (a container, the package with no kicad-cli in PATH). With no kicad-cli on
+    this computer, the message is not the install step."""
+    kicad.failure = ConnectionError("Failed to connect to KiCad: Connection refused")
+    monkeypatch.setenv("KICAD_API_SOCKET", "ipc:///x/api.sock")
+    with pytest.raises(IpcError, match="KiCad is not running, or its API server is off") as e:
+        with ipc_client.open_session():
+            pass
+    assert "(KICAD_API_SOCKET)" in str(e.value) and "install" not in str(e.value)
+    monkeypatch.delenv("KICAD_API_SOCKET")
+    flatpak = tmp_path / "home/.var/app/org.kicad.KiCad/cache/tmp/kicad/api.sock"
+    flatpak.parent.mkdir(parents=True)
+    flatpak.write_text("", encoding="utf-8")
+    with pytest.raises(IpcError, match="KiCad is not running, or its API server is off") as e:
+        with ipc_client.open_session():
+            pass
+    assert "Flatpak" in str(e.value) and "install" not in str(e.value)
+
+
+def test_kicad_cli_variable_not_a_file(kicad, monkeypatch, tmp_path):
+    """KICAD_CLI with a path that is not a file: find_kicad_cli gives None, but the
+    running KiCad does not use KICAD_CLI. The message is not the install step."""
+    monkeypatch.setenv("KICAD_CLI", str(tmp_path / "missing"))
+    monkeypatch.setattr(kicad_cli, "_cached_exe", None)
+    kicad.failure = ConnectionError("Failed to connect to KiCad: Connection refused")
+    with pytest.raises(IpcError, match="KiCad is not running, or its API server is off") as e:
+        with ipc_client.open_session():
+            pass
+    assert "install" not in str(e.value)
 
 
 def test_kicad_does_not_answer(kicad):
@@ -644,6 +710,13 @@ def test_ipc_status_with_no_kicad(kicad):
     text = run(ipc.ipc_status())
     assert text.startswith("❌ KiCad does not answer on ")
     assert "Traceback" not in text
+
+
+def test_ipc_status_with_no_kicad_installed(kicad, not_installed):
+    kicad.failure = ConnectionError("Failed to connect to KiCad: Connection refused")
+    text = run(ipc.ipc_status())
+    assert text.startswith("❌ KiCad does not answer on ")
+    assert "Tell the user: install KiCad 10.0.6 or later" in text
 
 
 # ipc_get_selection.

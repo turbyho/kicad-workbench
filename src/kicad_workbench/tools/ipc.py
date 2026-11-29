@@ -1241,7 +1241,66 @@ async def ipc_add_zone(
         return error_answer(error, "Error adding the zone")
 
 
-def _add_board_outline(board_path: str, outline: list[Point], line_width_mm: float | None) -> str:
+def _old_outline(
+    session, board, existing: list[BoardItem], override_locks: bool
+) -> tuple[str, ...]:
+    """The IDs of the Edge.Cuts shapes that replace deletes, after the checks of the
+    Delete of the PCB editor (EDIT_TOOL::Remove of KiCad 10.0.8): a shape in a group
+    gives the group (FilterCollectorForHierarchy), thus the editor deletes the whole
+    group; a locked shape stays without "Override locks" (FilterCollectorForLockedItems).
+    DeleteItems of the API checks no lock (API_HANDLER_PCB::deleteItemsInternal), thus
+    the tool checks the locks itself.
+
+    Raises:
+        IpcError: KiCad has the limit delete_results.
+        InputError: A shape is in a group, a lock is not known, or a shape is locked and
+            override_locks is false. The tool changed nothing.
+    """
+    rules = session.state.rules
+    if rules.has_limit("delete_results"):
+        raise IpcError(
+            f"KiCad {rules.name} cannot replace the outline"
+            f"{rules_note(session.state.version, rules)}: "
+            f"{LIMITS['delete_results'].text} Tell the user: delete the Edge.Cuts shapes in "
+            "the PCB editor, then call the tool again with no replace. The tool changed "
+            "nothing."
+        )
+    groups = session.group_of_items(board)
+    grouped = [shape for shape in existing if shape.id in groups]
+    if grouped:
+        group = groups[grouped[0].id]
+        raise InputError(
+            f"{_count(len(grouped), 'shape')} on Edge.Cuts {'is' if len(grouped) == 1 else 'are'} "
+            f"in a group (first: {grouped[0].id} in the group {group.text or group.id}): the "
+            "Delete of the PCB editor deletes the whole group, and the tool deletes no "
+            "group. Tell the user: delete the old outline in the PCB editor, or remove the "
+            "shapes from the group. The tool changed nothing."
+        )
+    unknown = [shape for shape in existing if shape.locked is None]
+    if unknown:
+        raise InputError(
+            f"KiCad gave no lock state of {_count(len(unknown), 'shape')} on Edge.Cuts "
+            f"(first: {unknown[0].id}): the tool cannot do the lock check of the PCB "
+            "editor. The tool changed nothing."
+        )
+    locked = [shape for shape in existing if shape.locked]
+    if locked and not override_locks:
+        raise InputError(
+            f"{_count(len(locked), 'shape')} on Edge.Cuts {'is' if len(locked) == 1 else 'are'} "
+            f"locked (first: {locked[0].id}): the PCB editor deletes a locked item only "
+            'with "Override locks". Tell the user: unlock the shapes, or call the tool with '
+            "override_locks. The tool changed nothing."
+        )
+    return tuple(shape.id for shape in existing)
+
+
+def _add_board_outline(
+    board_path: str,
+    outline: list[Point],
+    line_width_mm: float | None,
+    replace: bool = False,
+    override_locks: bool = False,
+) -> str:
     points = _polygon(outline)
     with open_session() as session:
         board = session.board(board_path)
@@ -1252,13 +1311,17 @@ def _add_board_outline(board_path: str, outline: list[Point], line_width_mm: flo
                 "read: the tool cannot tell if they are on Edge.Cuts. The tool changed "
                 "nothing."
             )
-        if existing:
-            # The tool deletes no items (KiCad 10.0.6 also has the limit delete_results).
+        delete: tuple[str, ...] = ()
+        if existing and not replace:
             raise InputError(
-                f"The board has {_count(len(existing), 'shape')} on Edge.Cuts. The tool adds "
-                "an outline only to a board with none. Tell the user: delete the Edge.Cuts "
-                "shapes in the PCB editor, then call the tool again. The tool changed nothing."
+                f"The board has {_count(len(existing), 'shape')} on Edge.Cuts. Without "
+                "replace, the tool adds an outline only to a board with none. Tell the user: "
+                "delete the Edge.Cuts shapes in the PCB editor, or ask if the tool must "
+                "replace them (replace deletes all Edge.Cuts shapes of the board, also the "
+                "cutouts in the board). The tool changed nothing."
             )
+        if existing:
+            delete = _old_outline(session, board, existing, override_locks)
         if line_width_mm is not None:
             width, source = _nm(line_width_mm, "line_width_mm"), "the argument line_width_mm"
         else:
@@ -1267,11 +1330,32 @@ def _add_board_outline(board_path: str, outline: list[Point], line_width_mm: flo
                 raise InputError("KiCad gave no line width for Edge.Cuts: give line_width_mm.")
             source = "the graphics defaults of the board for Edge.Cuts"
         message = f"{UNDO_PREFIX}board outline"
-        created = session.commit_items(board, [session.outline_message(points, width)], message)
+        created = session.commit_items(
+            board, [session.outline_message(points, width)], message, delete=delete
+        )
+    locked = sum(1 for shape in existing if shape.locked)
+    if delete:
+        action = (
+            f"✅ KiCad replaced the board outline: it deleted {_count(len(delete), 'shape')} "
+            f"on Edge.Cuts"
+            + (f" ({locked} locked, override_locks)" if locked else "")
+            + f" and added a polygon of {len(outline)} corners, in one undo step "
+            f'("{message}").'
+        )
+    else:
+        action = (
+            f"✅ KiCad added the board outline (a polygon of {len(outline)} corners) on "
+            f'Edge.Cuts in one undo step ("{message}").'
+        )
+    deleted = (
+        ["", "Deleted shapes (IDs): " + ", ".join(f"`{item_id}`" for item_id in delete)]
+        if delete
+        else []
+    )
     return "\n".join(
         [
-            f"✅ KiCad added the board outline (a polygon of {len(outline)} corners) on "
-            f'Edge.Cuts in one undo step ("{message}").',
+            action,
+            *deleted,
             "",
             f"Line width: {_mm(width)} mm ({source}).",
             "",
@@ -1284,18 +1368,26 @@ def _add_board_outline(board_path: str, outline: list[Point], line_width_mm: flo
 
 @mcp.tool()
 async def ipc_add_board_outline(
-    board_path: str, outline: list[Point], line_width_mm: float | None = None
+    board_path: str,
+    outline: list[Point],
+    line_width_mm: float | None = None,
+    replace: bool = False,
+    override_locks: bool = False,
 ) -> str:
     """Add the board outline: one closed polygon on Edge.Cuts of the board in the PCB
-    editor, when the board has no Edge.Cuts shapes.
+    editor. With replace, the polygon replaces all Edge.Cuts shapes of the board.
 
-    KiCad adds the outline in one undo step. A board that has Edge.Cuts shapes gives an
-    error: the tool deletes no items (KiCad 10.0.6 also gives no result of a delete,
-    limit delete_results); the user deletes the old outline in the PCB editor.
-    Footprints can have Edge.Cuts shapes too: the tool does not count them. KiCad 10.0.6
-    must have the schematic editor closed (KiCad bug #24966). An outline that crosses
-    itself, has the same point two times one after the other, or has no area gives an
-    error.
+    KiCad adds the outline in one undo step. Without replace, a board that has Edge.Cuts
+    shapes gives an error. With replace, the tool deletes all shapes of the board on
+    Edge.Cuts (the old outline, also the cutouts in the board) and adds the polygon in
+    the same undo step. Replace needs KiCad 10.0.7 or later (KiCad 10.0.6 gives no result
+    of a delete, limit delete_results). As the Delete of the PCB editor: a locked shape
+    gives an error without override_locks, and a shape in a group gives an error (the
+    editor deletes the whole group). Footprints can have Edge.Cuts shapes too: the tool
+    does not count or delete them. KiCad 10.0.6 must have the schematic editor closed
+    (KiCad bug #24966). An outline that crosses itself, has the same point two times one
+    after the other, or has no area gives an error. After an error, the tool changed
+    nothing.
 
     Args:
         board_path: The path of the .kicad_pcb file that is open in the PCB editor.
@@ -1303,12 +1395,18 @@ async def ipc_add_board_outline(
             again at the end).
         line_width_mm: The line width. Default: the graphics defaults of the board for
             Edge.Cuts.
+        replace: Delete all Edge.Cuts shapes of the board first, in the same undo step.
+            Ask the user before a replace: it also deletes the cutouts in the board.
+        override_locks: With replace, delete also a locked shape, as the PCB editor does
+            with "Override locks". With false, a locked shape gives an error.
 
     Returns:
-        Markdown: the result, the line width and its source, the new shape with its ID,
-        and the DRC warning.
+        Markdown: the result (with replace: the number and the IDs of the deleted shapes),
+        the line width and its source, the new shape with its ID, and the DRC warning.
     """
     try:
-        return await asyncio.to_thread(_add_board_outline, board_path, outline, line_width_mm)
+        return await asyncio.to_thread(
+            _add_board_outline, board_path, outline, line_width_mm, replace, override_locks
+        )
     except Exception as error:
         return error_answer(error, "Error adding the board outline")

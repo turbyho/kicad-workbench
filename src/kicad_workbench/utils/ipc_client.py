@@ -922,6 +922,25 @@ class IpcSession:
                 return layer.line_thickness.value_nm or None
         return None
 
+    def group_of_items(self, board: Board) -> dict[str, BoardItem]:
+        """Return the group of each item that is in a group of the board (GetItems of
+        KOT_PCB_GROUP, Group.items): item ID -> the group."""
+        k = self._k
+        command = k.editor_commands.GetItems()
+        command.header.document.CopyFrom(board.document)
+        command.types.append(k.object_type.KOT_PCB_GROUP)
+        answer = self.send(command, k.editor_commands.GetItemsResponse)
+        found = {}
+        for message in answer.items:
+            group = describe_item(k, message)
+            if group.problem:
+                raise IpcError(f"KiCad gave a group that the tool cannot read: {group.problem}")
+            data = k.board_types.Group()
+            message.Unpack(data)
+            for member in data.items:
+                found[member.value] = group
+        return found
+
     def edge_cuts_shapes(self, board: Board) -> tuple[list[BoardItem], int]:
         """Return the shapes of the board (not of footprints) on Edge.Cuts (GetItems), and
         the number of shapes that the tool cannot read (no layer known)."""
@@ -1043,8 +1062,47 @@ class IpcSession:
         if not self.state.rules.has_limit("commit_header"):
             command.header.document.CopyFrom(board.document)
 
-    def commit_items(self, board: Board, items: list[Any], message: str) -> list[BoardItem]:
-        """Create items in one commit: one undo step with the message.
+    def _delete_in_commit(self, board: Board, ids: list[str]) -> None:
+        """Delete items in the open commit (DeleteItems). Each item must give IDS_OK:
+        "ItemDeletionResult" for each ID (editor_commands.proto; KiCad 10.0.6 gives no
+        result, the limit delete_results, thus the callers delete only from 10.0.7).
+
+        Raises:
+            IpcError: KiCad did not delete each item.
+        """
+        k = self._k
+        commands = k.editor_commands
+        command = commands.DeleteItems()
+        command.header.document.CopyFrom(board.document)
+        for item_id in ids:
+            command.item_ids.add().value = item_id
+        answer = self.send(command, commands.DeleteItemsResponse)
+        if answer.status != k.item_request_status.Value("IRS_OK"):
+            raise IpcError(
+                f"KiCad refused the delete ({k.item_request_status.Name(answer.status)})."
+            )
+        statuses = {result.id.value: result.status for result in answer.deleted_items}
+        problems = [
+            f"{item_id}: "
+            + (
+                commands.ItemDeletionStatus.Name(statuses[item_id])
+                if item_id in statuses
+                else "no result"
+            )
+            for item_id in ids
+            if statuses.get(item_id) != commands.IDS_OK
+        ]
+        if problems:
+            raise IpcError(
+                f"KiCad deleted {len(ids) - len(problems)} of {len(ids)} items "
+                f"({'; '.join(problems)})."
+            )
+
+    def commit_items(
+        self, board: Board, items: list[Any], message: str, delete: tuple[str, ...] = ()
+    ) -> list[BoardItem]:
+        """Create items in one commit: one undo step with the message. delete: the IDs of
+        the items that the commit deletes first (DeleteItems in the same commit).
 
         BeginCommit: "Begins a staged set of changes ... will not appear in KiCad until a
         matching call to END_COMMIT" (editor_commands.proto). When a request fails, the
@@ -1053,8 +1111,9 @@ class IpcSession:
         CMA_DROP, thus the callers check the nets first.
 
         Raises:
-            IpcError: A commit is not possible now (check_commit), or KiCad refused an
-                item. The board then did not change.
+            IpcError: A commit is not possible now (check_commit), KiCad did not delete
+                an item of delete, or KiCad refused an item. The board then did not
+                change.
         """
         k = self._k
         commands = k.editor_commands
@@ -1067,6 +1126,8 @@ class IpcSession:
         self._commit_header(begin, board)
         commit = self.send(begin, commands.BeginCommitResponse)
         try:
+            if delete:
+                self._delete_in_commit(board, list(delete))
             command = commands.CreateItems()
             command.header.document.CopyFrom(board.document)
             for item in items:

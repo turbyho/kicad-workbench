@@ -150,6 +150,9 @@ class FakeKiCad:
         self.commit_headers: list[tuple[str, str | None]] = []
         self.created: list[Any] = []
         self.deleted: list[str] = []
+        # The IDs that DeleteItems does not find (IDS_NONEXISTENT), and the groups.
+        self.missing: set[str] = set()
+        self.groups: list[Any] = []
         self.create_status: int | None = None
         self.request_status = base_types_pb2.IRS_OK
         self.selected: list[str] = []
@@ -206,6 +209,8 @@ class FakeKiCad:
             response.items.extend(self.shapes)
         elif name == "GetItems" and list(command.types) == [KiCadObjectType.KOT_PCB_ZONE]:
             response.items.extend(self.zones)
+        elif name == "GetItems" and list(command.types) == [KiCadObjectType.KOT_PCB_GROUP]:
+            response.items.extend(self.groups)
         elif name == "GetItems":
             assert list(command.types) == [KiCadObjectType.KOT_PCB_FOOTPRINT]
             response.items.extend(self.footprints)
@@ -312,6 +317,9 @@ class FakeKiCad:
             for item in command.item_ids:
                 result = response.deleted_items.add()
                 result.id.value = item.value
+                if item.value in self.missing:
+                    result.status = editor_commands_pb2.IDS_NONEXISTENT
+                    continue
                 result.status = editor_commands_pb2.IDS_OK
                 self.deleted.append(item.value)
         elif name == "CreateItems":
@@ -1614,12 +1622,103 @@ def test_add_the_board_outline(kicad):
 
 
 def test_an_outline_on_a_board_with_an_outline(kicad):
-    """The tools delete no items (limit delete_results): the step is the PCB editor."""
+    """Without replace, the tool deletes no items: the step is the PCB editor, or a
+    replace that the user confirms."""
     kicad.shapes = [edge_shape("edge-1"), edge_shape("edge-2")]
     text = run(ipc.ipc_add_board_outline(str(kicad.board_path), OUTLINE))
-    assert text.startswith("❌ The board has 2 shapes on Edge.Cuts. The tool adds an outline")
-    assert "delete the Edge.Cuts shapes in the PCB editor" in text
+    assert text.startswith(
+        "❌ The board has 2 shapes on Edge.Cuts. Without replace, the tool adds an outline"
+    )
+    assert "delete the Edge.Cuts shapes in the PCB editor, or ask if the tool must" in text
     assert "BeginCommit" not in kicad.requests
+
+
+def replace_outline(kicad, **kwargs) -> str:
+    return run(ipc.ipc_add_board_outline(str(kicad.board_path), OUTLINE, replace=True, **kwargs))
+
+
+def test_replace_needs_10_0_7(kicad):
+    """KiCad 10.0.6 gives no result of a delete (limit delete_results)."""
+    kicad.shapes = [edge_shape("edge-1")]
+    text = replace_outline(kicad)
+    assert text.startswith("❌ KiCad 10.0.6 cannot replace the outline: DeleteItems gives no")
+    assert "BeginCommit" not in kicad.requests and not kicad.deleted
+
+
+def test_replace_the_outline(kicad):
+    """The delete and the new polygon in one commit (one undo step), with the header."""
+    kicad.version = "10.0.8"
+    kicad.shapes = [edge_shape("edge-1"), edge_shape("edge-2")]
+    text = replace_outline(kicad)
+    assert text.startswith(
+        "✅ KiCad replaced the board outline: it deleted 2 shapes on Edge.Cuts and added a "
+        'polygon of 4 corners, in one undo step ("kicad-workbench: board outline").'
+    )
+    assert "Deleted shapes (IDs): `edge-1`, `edge-2`" in text
+    assert kicad.deleted == ["edge-1", "edge-2"]
+    steps = [
+        r for r in kicad.requests if r in ("BeginCommit", "DeleteItems", "CreateItems", "EndCommit")
+    ]
+    assert steps == ["BeginCommit", "DeleteItems", "CreateItems", "EndCommit"]
+    assert kicad.commits == [(editor_commands_pb2.CMA_COMMIT, "kicad-workbench: board outline")]
+
+
+def test_replace_a_board_with_no_outline(kicad):
+    kicad.version = "10.0.8"
+    text = replace_outline(kicad)
+    assert text.startswith("✅ KiCad added the board outline (a polygon of 4 corners)")
+    assert "DeleteItems" not in kicad.requests
+
+
+def test_replace_a_locked_shape(kicad):
+    """The Delete of the PCB editor leaves out a locked item without "Override locks"
+    (FilterCollectorForLockedItems); DeleteItems of the API checks no lock."""
+    kicad.version = "10.0.8"
+    kicad.shapes = [edge_shape("edge-1"), edge_shape("edge-2", locked=2)]
+    text = replace_outline(kicad)
+    assert text.startswith("❌ 1 shape on Edge.Cuts is locked (first: edge-2)")
+    assert "BeginCommit" not in kicad.requests and not kicad.deleted
+    text = replace_outline(kicad, override_locks=True)
+    assert text.startswith(
+        "✅ KiCad replaced the board outline: it deleted 2 shapes on Edge.Cuts (1 locked, "
+        "override_locks)"
+    )
+
+
+def test_replace_a_shape_of_a_group(kicad):
+    """The PCB editor deletes the whole group of a shape (FilterCollectorForHierarchy)."""
+    kicad.version = "10.0.8"
+    kicad.shapes = [edge_shape("edge-1"), edge_shape("edge-2")]
+    group = board_types_pb2.Group()
+    group.id.value = "group-1"
+    group.name = "Frame"
+    group.items.add().value = "edge-2"
+    kicad.groups = [packed(group)]
+    text = replace_outline(kicad)
+    assert text.startswith(
+        "❌ 1 shape on Edge.Cuts is in a group (first: edge-2 in the group Frame)"
+    )
+    assert "BeginCommit" not in kicad.requests and not kicad.deleted
+
+
+def test_replace_with_an_unknown_lock(kicad):
+    kicad.version = "10.0.8"
+    kicad.shapes = [edge_shape("edge-1", locked=0)]
+    text = replace_outline(kicad)
+    assert text.startswith("❌ KiCad gave no lock state of 1 shape on Edge.Cuts (first: edge-1)")
+    assert "BeginCommit" not in kicad.requests
+
+
+def test_replace_with_a_shape_that_kicad_does_not_delete(kicad):
+    """Each ID must give IDS_OK: else the commit is dropped."""
+    kicad.version = "10.0.8"
+    kicad.shapes = [edge_shape("edge-1"), edge_shape("edge-2")]
+    kicad.missing = {"edge-2"}
+    text = replace_outline(kicad)
+    assert text.startswith("❌ KiCad deleted 1 of 2 items (edge-2: IDS_NONEXISTENT).")
+    assert "The tool dropped the commit" in text
+    assert kicad.commits == [(editor_commands_pb2.CMA_DROP, "")]
+    assert "CreateItems" not in kicad.requests
 
 
 def test_a_shape_that_the_tool_cannot_read(kicad):

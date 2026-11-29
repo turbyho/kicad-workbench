@@ -280,6 +280,77 @@ def _append_top_level(content: str, entry: str) -> str:
     return content[:end] + entry + "\n" + content[end:]
 
 
+# The save order of the items of a sheet (SCH_IO_KICAD_SEXPR::Format of KiCad 10.0.8:
+# a multiset by the type, KICAD_T of include/core/typeinfo.h, then by the UUID, KIID
+# operator<), by the head of the item in the file. A top-level polyline with 2 points
+# is a SCH_LINE (a graphic line), with more points a SCH_SHAPE
+# (SCH_IO_KICAD_SEXPR_PARSER::ParseSchematic).
+_SAVE_ORDER = {
+    head: rank
+    for rank, heads in enumerate(
+        (
+            ("arc", "circle", "rectangle", "bezier", "polyline+"),  # SCH_SHAPE_T
+            ("text",),  # SCH_TEXT_T
+            ("text_box",),  # SCH_TEXTBOX_T
+            ("junction",),  # SCH_JUNCTION_T
+            ("no_connect",),  # SCH_NO_CONNECT_T
+            ("bus_entry",),  # SCH_BUS_WIRE_ENTRY_T
+            ("wire", "bus", "polyline"),  # SCH_LINE_T
+            ("image",),  # SCH_BITMAP_T
+            ("table",),  # SCH_TABLE_T
+            ("label",),  # SCH_LABEL_T
+            ("global_label",),  # SCH_GLOBAL_LABEL_T
+            ("hierarchical_label",),  # SCH_HIER_LABEL_T
+            ("rule_area",),  # SCH_RULE_AREA_T
+            ("netclass_flag",),  # SCH_DIRECTIVE_LABEL_T
+            ("symbol",),  # SCH_SYMBOL_T
+            ("group",),  # SCH_GROUP_T
+            ("sheet",),  # SCH_SHEET_T
+        )
+    )
+    for head in heads
+}
+
+
+def _save_rank(node: Node) -> int | None:
+    """The rank of a top-level item in _SAVE_ORDER, or None for a header or trailer
+    item (version, lib_symbols, sheet_instances, embedded_fonts and the others)."""
+    head = node.head
+    if head == "polyline":
+        pts = node.first("pts")
+        if pts is not None and len(pts.children("xy")) > 2:
+            head = "polyline+"
+    return _SAVE_ORDER.get(head)
+
+
+def _insert_in_save_order(content: str, entry: str, head: str, item_uuid: str) -> str:
+    """Insert a top-level item (entry: its lines, each line with its tabs and "\\n") at
+    its place in the save order of KiCad (_SAVE_ORDER, then the UUID): a save in
+    KiCad then keeps the place of the item. The other items stay where they are.
+
+    The item goes before the first item that KiCad saves after it, else after the last
+    item of the sheet (before sheet_instances), else at the end of the root list.
+    """
+    root = parse(content)
+    rank = _SAVE_ORDER[head]
+    last = None
+    for node in root.children():
+        node_rank = _save_rank(node)
+        if node_rank is None:
+            continue
+        uuid_node = node.first("uuid")
+        node_uuid = uuid_node.value(0, "") if uuid_node is not None else ""
+        if node_rank > rank or (node_rank == rank and node_uuid > item_uuid):
+            start = content.rfind("\n", 0, node.start) + 1
+            return content[:start] + entry + content[start:]
+        last = node
+    if last is None:
+        return _append_top_level(content, entry)
+    end = content.find("\n", last.end)
+    end = len(content) if end < 0 else end + 1
+    return content[:end] + entry + content[end:]
+
+
 _LABEL_SHAPES = ("input", "output", "bidirectional", "tri_state", "passive")
 
 # SCH_LABEL_BASE::SetSpinStyle (KiCad 8, 9 and 10): the text of a label goes away from
@@ -939,10 +1010,11 @@ def _placed_symbol(
 
 
 def _label_position(
-    path: Path, content: str, x: float, y: float, snap_to_grid: bool
+    path: Path, content: str, x: float, y: float, snap_to_grid: bool, item: str = "label"
 ) -> tuple[Point, str, str] | str:
     """Return the position (IU) of a label at x, y, the text that tells it and the
-    note about the project settings (_grid_note), or the error.
+    note about the project settings (_grid_note), or the error. item is the name of
+    the item for the messages ("label", "no-connect flag").
 
     With snap_to_grid, the label goes to the nearest point of the connection
     grid of the project, except on a connection point of the sheet (_snapped).
@@ -956,12 +1028,12 @@ def _label_position(
         return requested, f"at {_shown(requested)}", ""
     settings = _project_settings(path)
     if isinstance(settings, _NoGrid):
-        return f"❌ Cannot add the label: {settings.reason}"
+        return f"❌ Cannot add the {item}: {settings.reason}"
     grid = settings.connection_grid
     try:
         existing = read_sheet(parse(content), settings.wire_widths).connection_points(label=True)
     except (InputError, KicadFileError) as e:
-        return f"❌ Cannot add the label: the sheet has an item that KiCad cannot read: {e}."
+        return f"❌ Cannot add the {item}: the sheet has an item that KiCad cannot read: {e}."
     point = _snapped_label(requested, grid, existing)
     text = f"at {_shown(point)}"
     if point != requested:
@@ -990,21 +1062,23 @@ def _resolve_label_target(
     x: float | None,
     y: float | None,
     snap_to_grid: bool,
+    item: str = "label",
 ) -> _LabelTarget | str:
     """Return the schematic and the place of a label, or the error.
 
-    The label goes on the pin of the reference, or at explicit x, y.
+    The label goes on the pin of the reference, or at explicit x, y. item is the name
+    of the item for the messages ("label", "no-connect flag").
     """
     content, stamp = read_for_write_stamped(path)
     if x is not None and y is not None:
-        found = _label_position(path, content, x, y, snap_to_grid)
+        found = _label_position(path, content, x, y, snap_to_grid, item)
         if isinstance(found, str):
             return found
         return _LabelTarget(content, stamp, found[0], 0, found[1], found[2])
     try:
         anchor = _pin_anchor(content, reference, pin)
     except (InputError, KicadFileError) as e:
-        return f"❌ Cannot add the label: the sheet has an item that KiCad cannot read: {e}."
+        return f"❌ Cannot add the {item}: the sheet has an item that KiCad cannot read: {e}."
     if anchor is None:
         return (
             f"❌ Pin '{pin}' not found on component '{reference}' — place the "
@@ -1776,6 +1850,102 @@ def _add_label_sync(
     if open_error:
         return open_error
     return f"✅ Label '{text}' added {where}{note}{saved}"
+
+
+def _add_no_connect_sync(
+    cancelled: threading.Event,
+    file_path: str,
+    reference: str,
+    pin: str,
+    x: float | None,
+    y: float | None,
+    snap_to_grid: bool,
+) -> str:
+    """The work of add_no_connect. The function blocks (file reads, the parse, the
+    save): the tool runs it with _run_edit."""
+    path = Path(file_path)
+    if not path.exists():
+        return f"❌ The file {file_path} does not exist."
+    target = _resolve_label_target(path, reference, pin, x, y, snap_to_grid, "no-connect flag")
+    if isinstance(target, str):
+        return target
+    content, stamp, point = target.content, target.stamp, target.point
+    try:
+        sheet = read_sheet(parse(content))
+    except (InputError, KicadFileError) as e:
+        return (
+            f"❌ Cannot add the no-connect flag: the sheet has an item that KiCad cannot read: {e}."
+        )
+    # SCH_DRAWING_TOOLS::SingleClickPlace places no flag where the sheet has one
+    # (SCH_SCREEN::GetItem with the accuracy 0), and SCHEMATIC::CleanUp removes a second
+    # flag at the same point.
+    if point in sheet.no_connects:
+        return f"❌ The sheet has a no-connect flag at {_shown(point)}. The tool changed nothing."
+    flag_uuid = str(uuid.uuid4())
+    entry = f'\t(no_connect\n\t\t(at {_xy(point)})\n\t\t(uuid "{flag_uuid}")\n\t)\n'
+    content = _insert_in_save_order(content, entry, "no_connect", flag_uuid)
+    open_error, saved = _save(cancelled, path, content, stamp)
+    if open_error:
+        return open_error
+    pin_points = {at for symbol in sheet.symbols for at in symbol.points}
+    pin_points.update(at for sheet_pins in sheet.sheet_pins for at in sheet_pins)
+    ends = {end for line in sheet.lines if not line.bus for end in (line.start, line.end)}
+    check = ""
+    if point not in pin_points and point not in ends:
+        check = (
+            "\n\n⚠️ No pin, no sheet pin and no wire end is at the point: ERC gives "
+            "no_connect_dangling for a flag that connects to no item. Run run_erc."
+        )
+    return f"✅ No-connect flag added {target.where}{target.note}{saved}{check}"
+
+
+@mcp.tool()
+@with_schematic_versions("file_path", write=True)
+async def add_no_connect(
+    file_path: str,
+    reference: str = "",
+    pin: str = "",
+    x: float | None = None,
+    y: float | None = None,
+    snap_to_grid: bool = True,
+) -> str:
+    """Add a no-connect flag (the "X" of "Place No Connect") to the schematic.
+
+    Put the flag on a pin that has no connection by intent: ERC then gives no
+    pin_not_connected for the pin. ERC gives no_connect_dangling for a flag that
+    connects to no item, and no_connect_connected for a flag on a pin of a net with
+    other pins: the answer tells when no pin and no wire end is at the point. The
+    sheet cannot have two flags at one point: the tool then changes nothing (KiCad
+    places no second flag there). A flag has no effect on the junctions. The tool finds
+    the symbol by the Reference field in the file, as add_global_label.
+
+    KiCad must not have the schematic open: the tool refuses the write (the lock file
+    of KiCad). The tool also refuses the write when the file changed after the tool read
+    it. A schematic of an older file version than the installed KiCad writes is an
+    error: the user converts it in KiCad first (the output gives the step).
+
+    Args:
+        file_path: The .kicad_sch file.
+        reference: The reference of the component, for example "U1". The flag goes on
+            the connection point of the pin.
+        pin: The pin number.
+        x, y: Optional position in mm. With x and y, the tool does not use the
+            reference and the pin.
+        snap_to_grid: Only for x and y. True: move the flag to the nearest point of the
+            connection grid of the project (default 1.27 mm), except on a connection
+            point of the sheet (a pin, a wire, a label), as the editor does.
+
+    Returns:
+        The position of the flag, and a warning when no pin and no wire end is there.
+    """
+    if (x is None) != (y is None):
+        return "❌ Give x and y together, or the reference and the pin."
+    if x is None and not (reference and pin):
+        return "❌ Give the reference and the pin of the flag, or x and y."
+    try:
+        return await _run_edit(_add_no_connect_sync, file_path, reference, pin, x, y, snap_to_grid)
+    except Exception as e:
+        return error_answer(e, "Error adding the no-connect flag")
 
 
 @mcp.tool()

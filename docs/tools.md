@@ -1,6 +1,6 @@
 # Tools
 
-The server has 77 tools. Each tool returns Markdown text (the image tools also return
+The server has 78 tools. Each tool returns Markdown text (the image tools also return
 PNG images). An error starts with "❌", a warning with "⚠️". An error that the tool
 does not expect (a defect of the tool) also gives the traceback. The agent selects
 the tools: this list tells you what the agent can do, and with which limits.
@@ -184,6 +184,7 @@ KiCad. `create_kicad_project` makes new files. See [editing.md](editing.md).
 | `add_component_from_library(file_path, library_name, symbol_name, reference, value, footprint?, x?, y?, unit?, sheet_path?, snap_to_grid?)` | Places a symbol of a library, as the schematic editor places it |
 | `add_wire(file_path, points, snap_to_grid?)` | A wire through two or more points, with the junctions and the wire changes of the schematic editor |
 | `add_label(file_path, text, x, y, orientation?, snap_to_grid?)` | A local label |
+| `add_no_connect(file_path, reference?, pin?, x?, y?, snap_to_grid?)` | A no-connect flag on a pin of a component, or at x and y, in the save order of KiCad. No second flag at one point; a warning when no pin and no wire end is at the point (ERC: `no_connect_dangling`) |
 | `add_global_label(file_path, reference, pin, label_name, shape?, x?, y?, snap_to_grid?)` | A global label on a pin of a component |
 | `add_hierarchical_label(file_path, reference, pin, label_name?, shape?, x?, y?, snap_to_grid?)` | A hierarchical label on a pin of a component |
 | `set_symbol_fields(schematic_path, changes)` | Writes fields of placed symbols, as KiCad writes them: each unit of a reference, a new field hidden, the fields of a variant of KiCad 10. It checks all changes and files first |

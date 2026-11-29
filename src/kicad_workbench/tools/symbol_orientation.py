@@ -16,6 +16,7 @@ After the dialog, EditProperties autoplaces the fields when the setting
 import asyncio
 import os
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import InputError
@@ -36,7 +37,7 @@ from ..parsers.sch_geometry import (
     symbol_unit,
     transform_coordinate,
 )
-from ..parsers.sch_instances import PlacedInstance, placed_instances
+from ..parsers.sch_instances import PlacedInstance, SchematicFile, placed_instances
 from ..parsers.sch_junctions import UnknownJunctionError, change_symbol, junction_symbol, read_sheet
 from ..parsers.sexpr import Node, edited, parse
 from ..parsers.symbol_info import letter_reference
@@ -105,7 +106,7 @@ def oriented_symbol(symbol: Node, old: Placement, new: Placement) -> str:
     return edited(symbol, edits)
 
 
-def _find(instances: list[PlacedInstance], reference: str, unit: int) -> PlacedInstance:
+def find_placed(instances: list[PlacedInstance], reference: str, unit: int) -> PlacedInstance:
     """Return the placed symbol of the reference and the unit (0: the only unit).
 
     Raises:
@@ -148,17 +149,32 @@ def _symbol_index(root: Node, symbol: Node) -> int:
     raise InputError("the symbol has no definition in lib_symbols")
 
 
-def _set_orientation_sync(
-    cancelled: threading.Event,
-    path: Path,
-    reference: str,
-    angle: int,
-    mirror: str,
-    unit: int,
-    kicad: str,
-) -> str:
-    """The work of set_symbol_orientation. The function blocks (file reads, the parse, the
-    save): the tool runs it off the event loop."""
+@dataclass(frozen=True)
+class PlacedForEdit:
+    """A placed symbol of a project that a tool changes (placed_for_edit)."""
+
+    project: Path
+    instance: PlacedInstance
+    screen: SchematicFile
+    name: str  # the reference
+    unit_text: str  # the letters of the unit of a package with more units, else ""
+    others: list[str]  # the other references of the symbol (a shared sheet)
+
+
+def placed_for_edit(
+    path: Path, reference: str, unit: int, kicad: str, what: str
+) -> PlacedForEdit | str:
+    """Find a placed symbol of the project of a schematic for a change: the references of
+    the schematic editor (placed_instances, "gui"), one unit (find_placed).
+
+    Returns:
+        The symbol, or the error ("❌ ..."): the root is not known, the sheet hierarchy
+        cannot be read, the file has more than one screen, or it is a file of KiCad 8 or
+        9 (what: the change for the message, for example "the orientation").
+
+    Raises:
+        InputError: No such reference or unit, or a duplicate reference.
+    """
     try:
         project = schematic_project_file(path)
     except AmbiguousRootError as e:
@@ -170,9 +186,8 @@ def _set_orientation_sync(
             "reference of a symbol: " + " ".join(problems) + " Correct it in KiCad first."
         )
     files, shared = screens_of_files(list(screens.values()))
-    instance = _find(instances, reference, unit)
+    instance = find_placed(instances, reference, unit)
     name = instance.reference
-    unit_text = letter_reference(instance.unit) if instance.unit_count > 1 else ""
     if instance.screen.key in shared:
         return (
             f"❌ KiCad loads the file {instance.file} of {name} under more than one name: "
@@ -181,23 +196,59 @@ def _set_orientation_sync(
             "the file one name in all sheets."
         )
     screen = files[instance.file]
-    version = screen.version
-    if release_of_schematic(version).series < 10:
+    if release_of_schematic(screen.version).series < 10:
         return (
             f"❌ The file {instance.file} is a schematic of KiCad 8 or 9: the tool changes "
-            "the orientation only in a file of KiCad 10 or later."
+            f"{what} only in a file of KiCad 10 or later."
         )
+    if instance.symbol.first("uuid") is None:
+        return f"❌ {name} has no UUID: save the schematic in KiCad first."
+    return PlacedForEdit(
+        project,
+        instance,
+        screen,
+        name,
+        letter_reference(instance.unit) if instance.unit_count > 1 else "",
+        sorted({i.reference for i in instances if i.key == instance.key} - {name}),
+    )
+
+
+def shared_note(found: PlacedForEdit, what: str) -> str:
+    """The note about the other references of a symbol in a shared sheet, or ""."""
+    if not found.others:
+        return ""
+    return (
+        "\n**Note:** the symbol is in a sheet that the hierarchy uses more than one "
+        f"time: {', '.join(found.others)} get the same {what} (KiCad keeps one symbol "
+        "for all its references).\n"
+    )
+
+
+def _set_orientation_sync(
+    cancelled: threading.Event,
+    path: Path,
+    reference: str,
+    angle: int,
+    mirror: str,
+    unit: int,
+    kicad: str,
+) -> str:
+    """The work of set_symbol_orientation. The function blocks (file reads, the parse, the
+    save): the tool runs it off the event loop."""
+    found = placed_for_edit(path, reference, unit, kicad, "the orientation")
+    if isinstance(found, str):
+        return found
+    project, instance, screen = found.project, found.instance, found.screen
+    name, unit_text = found.name, found.unit_text
+    version = screen.version
     root, symbol = screen.root, instance.symbol
     content = root.source
     # The definition as read_sheet finds it (definitions of lib_symbols).
     definition = definitions(root).get(definition_key(symbol))
     if definition is None:
         return f"❌ {name} has no definition in the lib_symbols of {instance.file}."
-    if symbol.first("uuid") is None:
-        return f"❌ {name} has no UUID: save the schematic in KiCad first."
     old = placement(symbol)
     new = Placement(old.x, old.y, angle, mirror)
-    others = sorted({i.reference for i in instances if i.key == instance.key} - {name})
     if symbol_transform(old) == symbol_transform(new):
         return (
             f"✅ No change: {name}{unit_text} has the orientation "
@@ -222,7 +273,7 @@ def _set_orientation_sync(
     content = _apply_sheet(content, sheet, version)
     uuid_text = symbol.first("uuid").value(0)
     for node in placed_symbols(parse(content)):
-        if (found := node.first("uuid")) is not None and found.value(0) == uuid_text:
+        if (node_uuid := node.first("uuid")) is not None and node_uuid.value(0) == uuid_text:
             content = (
                 content[: node.start] + _relayout(content, node, new_text) + content[node.end :]
             )
@@ -299,12 +350,7 @@ def _set_orientation_sync(
             "default) places them again; the tool keeps their offsets to the symbol, as "
             'KiCad with that setting off. To place them, use "Autoplace Fields" in KiCad.\n'
         )
-    if others:
-        text += (
-            f"\n**Note:** the symbol is in a sheet that the hierarchy uses more than one "
-            f"time: {', '.join(others)} get the same orientation (KiCad keeps one symbol "
-            "for all its references).\n"
-        )
+    text += shared_note(found, "orientation")
     return text + _grid_note(settings) + saved
 
 

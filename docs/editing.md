@@ -76,6 +76,21 @@ the library orientation, not a step from the current orientation.
   for all its references. KiCad autoplaces autoplaced fields after the dialog when its
   setting is on; the tool keeps the offsets and tells it.
 
+## The placement of the fields
+
+`set_symbol_field_placement` sets the fields of one unit of a placed symbol as KiCad
+draws them: the text position on the sheet (as a move of the field), the direction of
+the drawn text, the justification as KiCad shows it (as the Symbol Properties dialog
+and the Properties panel), the visibility and the display of the field name.
+
+- On a symbol at 90 or 270 degrees KiCad draws a field text turned by 90 degrees, and
+  on a rotated or mirrored symbol it changes the side of the justification. The tool
+  writes the file values that give the requested drawing; the file can thus have an
+  other angle and justification. `spike/kicad-versions/field_placement_check.py`
+  compares the result with the SVG of kicad-cli.
+- A change of the position, the orientation or the justification removes the
+  autoplace of the fields of the symbol, as a move of a field in KiCad.
+
 ## The connection grid
 
 The connection grid is `schematic.connection_grid_size` of the project file (default

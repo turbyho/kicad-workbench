@@ -25,8 +25,8 @@ mcp = FastMCP(
       and footprints.
     - BOM: the BOM of kicad-cli, and the check of the confirmed MPNs.
     - Edits: symbols, wires, labels, no-connect flags, the fields, the attributes, the
-      footprints and the orientation of placed symbols, the update of placed symbols
-      from the libraries, new projects and boards.
+      footprints, the orientation and the placement of the fields of placed symbols,
+      the update of placed symbols from the libraries, new projects and boards.
     - Exports: SVG, 3D view, STEP, Gerber.
 
     An error starts with "❌", a warning with "⚠️". When a tool gives a step for the
@@ -64,6 +64,7 @@ mcp.add_middleware(BackgroundJobs())
 from .tools import (  # noqa: F401, E402
     bom,
     field_check,
+    field_placement,
     footprint_assignment,
     hierarchical_analysis,
     ipc,

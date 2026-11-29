@@ -124,7 +124,7 @@ def _child_symbol(parent: Node, name: str) -> Node | None:
 _HEADER_HEADS = ("version", "generator", "generator_version", "uuid", "paper", "title_block")
 
 
-def _insert_symbol_into_lib_symbols(content: str, symbol_text: str) -> str:
+def _insert_symbol_into_lib_symbols(content: str, symbol_text: str, version: int) -> str:
     """Insert a symbol definition into the lib_symbols section of a schematic.
 
     KiCad writes the section in each file, also when it is empty, after the
@@ -133,11 +133,21 @@ def _insert_symbol_into_lib_symbols(content: str, symbol_text: str) -> str:
     with no section gets it after the header items at the start of the file.
     The parser of KiCad reads the section at each place. The caller has checked
     the head "kicad_sch" (writable_schematic_version).
+
+    In a file of KiCad 10 the symbol goes to its place in the order of the names:
+    SCH_IO_KICAD_SEXPR::Format of KiCad 10.0.8 saves the section from the map of the
+    library symbols by name (SCH_SCREEN::GetLibSymbols). A file of KiCad 8 or 9 gets it
+    at the end of the section, as before (no check of the save of these releases).
     """
     root = parse(content)
     section = root.first("lib_symbols")
     if section is not None:
         symbols = section.children()
+        name = parse(symbol_text).value(0, "")
+        after = next((s for s in symbols if s.value(0, "") > name), None)
+        if after is not None and release_of_schematic(version).series >= 10:
+            line_start = content.rfind("\n", 0, after.start) + 1
+            return content[:line_start] + symbol_text + "\n" + content[line_start:]
         if symbols:
             last = symbols[-1].end
             return content[:last] + "\n" + symbol_text + content[last:]
@@ -994,9 +1004,38 @@ def _placed_property(field: PlacedField, x: float, y: float, text: str | None) -
 
 
 # The flags of a placed symbol, and their values when the library symbol has
-# no such flag (the defaults of LIB_SYMBOL). KiCad 10 also writes
-# in_pos_files: it is written only when the definition has it.
+# no such flag (the defaults of LIB_SYMBOL). A file of KiCad 10 also gets in_pos_files
+# (saveSymbol of KiCad 10.0.8 writes it always); a file of KiCad 8 or 9 gets it only when
+# the definition has it.
 _PLACED_FLAGS = (("exclude_from_sim", "no"), ("in_bom", "yes"), ("on_board", "yes"))
+
+
+# The attributes of a property of a placed symbol in the order of
+# SCH_IO_KICAD_SEXPR::saveField of KiCad 10.0.8: (at ...), (hide yes) only for a hidden
+# field, (show_name ...) and (do_not_autoplace ...) always, then (effects ...).
+_FIELD_ORDER = ("at", "hide", "show_name", "do_not_autoplace", "effects")
+
+
+def _kicad_10_property(text: str) -> str:
+    """The (property ...) of a placed symbol of a KiCad 10 file in the order of saveField:
+    its tokens, then _FIELD_ORDER, then the other lists. A field with no show_name or
+    do_not_autoplace gets "no" (saveField writes the two always), and (hide no) goes
+    (saveField writes hide only for a hidden field)."""
+    node = parse(text)
+    atoms = [item.text for item in node.items if not isinstance(item, Node)]
+    lists = {child.head: child for child in node.children()}
+    parts = list(atoms)
+    for head in _FIELD_ORDER:
+        child = lists.get(head)
+        if head == "hide":
+            if child is not None and child.value(0, "yes") == "yes":
+                parts.append("(hide yes)")
+        elif head in ("show_name", "do_not_autoplace"):
+            parts.append(f"({head} {child.value(0, 'no') if child is not None else 'no'})")
+        elif child is not None:
+            parts.append(text[child.start : child.end])
+    parts += [text[c.start : c.end] for c in node.children() if c.head not in _FIELD_ORDER]
+    return "(" + " ".join(parts) + ")"
 
 
 def _placed_symbol(
@@ -1009,17 +1048,51 @@ def _placed_symbol(
     unit: int,
     pins: list[str],
     instance: tuple[str, str],
+    version: int,
 ) -> str:
     """Return the (symbol ...) of a placed symbol, as KiCad places a library symbol.
 
     The SCH_SYMBOL constructor copies the fields (UpdateFields) and the flags
     of the definition. The instance holds the reference of the sheet path.
 
+    A file of KiCad 10 gets the symbol of saveSymbol of KiCad 10.0.8: (unit ...),
+    (body_style 1) (the tool places the first body style), the five flags (also
+    in_pos_files and dnp), (uuid ...), the properties in the order of saveField
+    (_kicad_10_property), the pins and the instances; insert it with
+    _insert_in_save_order (the layout and the place of KiCad). A file of KiCad 8 or 9
+    gets the text of before (no check of the save of these releases).
+
     Args:
         texts: The new text of a field by name. None keeps the library text.
         pins: The pin numbers (lib_symbols.symbol_pins).
         instance: (project name, sheet UUID path).
+        version: The file version of the schematic.
     """
+    if release_of_schematic(version).series >= 10:
+        flags = [
+            f"({head} {nodes[-1].value(0, default) if nodes else default})"
+            for head, default in (*_PLACED_FLAGS, ("in_pos_files", "yes"))
+            for nodes in [definition.children(head)]
+        ]
+        properties = [
+            _kicad_10_property(_placed_property(field, x, y, texts.get(field.name)))
+            for field in fields
+        ]
+        project, sheet = instance
+        return " ".join(
+            [
+                f"(symbol (lib_id {quote(lib_id)}) (at {_mm(x)} {_mm(y)} 0) (unit {unit})",
+                "(body_style 1)",
+                *flags,
+                "(dnp no)",
+                f'(uuid "{uuid.uuid4()}")',
+                *properties,
+                *(f'(pin {quote(pin)} (uuid "{uuid.uuid4()}"))' for pin in pins),
+                f"(instances (project {quote(project)} (path {quote(sheet)} "
+                f"(reference {quote(texts['Reference'])}) (unit {unit}))))",
+                ")",
+            ]
+        )
     flags = []
     for head, default in _PLACED_FLAGS:
         nodes = definition.children(head)
@@ -1388,7 +1461,7 @@ def _add_component_from_library_sync(
         if isinstance(found, str):
             return found
         symbol_block, library_path, problems = found
-        content = _insert_symbol_into_lib_symbols(content, symbol_block)
+        content = _insert_symbol_into_lib_symbols(content, symbol_block, version)
         definition = f"inserted into lib_symbols from {library_path}"
         if problems:
             # KiCad uses no row of these tables, as the tool, and shows the problems.
@@ -1454,6 +1527,7 @@ def _add_component_from_library_sync(
             unit,
             pins,
             (project.stem, sheet.path),
+            version,
         )
     except (KicadFileError, InputError) as e:
         return f"❌ Cannot add component {lib_id}: {e}"
@@ -1468,7 +1542,10 @@ def _add_component_from_library_sync(
     except UnknownJunctionError as e:
         return f"❌ Cannot add component {lib_id}: {e}"
     content = _apply_sheet(content, items, version)
-    content = _append_top_level(content, "\n" + component_entry)
+    if release_of_schematic(version).series >= 10:
+        content = _insert_in_save_order(content, component_entry, version)
+    else:
+        content = _append_top_level(content, "\n" + component_entry)
 
     off_grid, off_grid_nc = [], []
     for pin in unit_pins:

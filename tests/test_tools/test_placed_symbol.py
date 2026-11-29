@@ -142,12 +142,15 @@ class TestFields:
 
 class TestFlags:
     def test_flags_of_the_library(self, tmp_path, lib):
+        """saveSymbol of KiCad 10.0.8 writes the five flags always (in_pos_files "yes"
+        when the library symbol has no such flag)."""
         sch = write_schematic(tmp_path, 20260306)
         assert "✅" in add(sch)
         assert flags(placed(sch)[0]) == {
             "exclude_from_sim": "yes",
             "in_bom": "no",
             "on_board": "yes",
+            "in_pos_files": "yes",
             "dnp": "no",
         }
 

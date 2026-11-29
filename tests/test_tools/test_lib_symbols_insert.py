@@ -32,7 +32,7 @@ def test_file_with_the_header_of_kicad():
         '\t(wire (pts (xy 0 0) (xy 1 0)) (uuid "w1"))\n'
         ")\n"
     )
-    result = _insert_symbol_into_lib_symbols(content, DEFINITION)
+    result = _insert_symbol_into_lib_symbols(content, DEFINITION, 20260306)
     assert heads(result) == [
         "version",
         "generator",
@@ -49,26 +49,44 @@ def test_file_with_the_header_of_kicad():
 
 def test_file_in_one_line():
     content = '(kicad_sch (version 20260306) (uuid "a0") (paper "A4") (wire (uuid "w1")))'
-    result = _insert_symbol_into_lib_symbols(content, DEFINITION)
+    result = _insert_symbol_into_lib_symbols(content, DEFINITION, 20260306)
     assert heads(result) == ["version", "uuid", "paper", "lib_symbols", "wire"]
 
 
 def test_item_before_the_header():
     # The section goes after the header items at the start of the file only.
     content = '(kicad_sch (version 20260306) (wire (uuid "w1")) (uuid "a0"))'
-    result = _insert_symbol_into_lib_symbols(content, DEFINITION)
+    result = _insert_symbol_into_lib_symbols(content, DEFINITION, 20260306)
     assert heads(result) == ["version", "lib_symbols", "wire", "uuid"]
 
 
 def test_file_with_no_items():
-    result = _insert_symbol_into_lib_symbols("(kicad_sch)", DEFINITION)
+    result = _insert_symbol_into_lib_symbols("(kicad_sch)", DEFINITION, 20260306)
     assert heads(result) == ["lib_symbols"]
+
+
+def test_the_order_of_the_names_in_a_file_of_kicad_10():
+    """SCH_IO_KICAD_SEXPR::Format of KiCad 10.0.8 saves the section in the order of the
+    names (the map of SCH_SCREEN::GetLibSymbols): the new symbol goes before the first
+    name after it. A file of KiCad 9 gets it at the end, as before."""
+    content = (
+        '(kicad_sch (version 20260306)\n\t(lib_symbols\n\t\t(symbol "Lib:A")\n'
+        '\t\t(symbol "Lib:Z")\n\t)\n)\n'
+    )
+    result = _insert_symbol_into_lib_symbols(content, DEFINITION, 20260306)
+    names = [s.value(0) for s in parse(result).first("lib_symbols").children()]
+    assert names == ["Lib:A", "Lib:X", "Lib:Z"]
+    assert f'\t\t(symbol "Lib:A")\n{DEFINITION}\n\t\t(symbol "Lib:Z")' in result
+    old = content.replace("20260306", "20250114")
+    result = _insert_symbol_into_lib_symbols(old, DEFINITION, 20250114)
+    names = [s.value(0) for s in parse(result).first("lib_symbols").children()]
+    assert names == ["Lib:A", "Lib:Z", "Lib:X"]
 
 
 def test_existing_section():
     # The new symbol goes after the last symbol, on its own lines (the format of KiCad).
     content = '(kicad_sch (version 20260306)\n\t(lib_symbols\n\t\t(symbol "Lib:A")\n\t)\n)\n'
-    result = _insert_symbol_into_lib_symbols(content, DEFINITION)
+    result = _insert_symbol_into_lib_symbols(content, DEFINITION, 20260306)
     assert result == (
         '(kicad_sch (version 20260306)\n\t(lib_symbols\n\t\t(symbol "Lib:A")\n'
         f"{DEFINITION}\n\t)\n)\n"
@@ -78,7 +96,7 @@ def test_existing_section():
 def test_empty_section():
     # KiCad writes "(lib_symbols)" for no symbols, and the ")" on its own line else.
     content = "(kicad_sch (version 20260306)\n\t(lib_symbols)\n)\n"
-    result = _insert_symbol_into_lib_symbols(content, DEFINITION)
+    result = _insert_symbol_into_lib_symbols(content, DEFINITION, 20260306)
     assert result == f"(kicad_sch (version 20260306)\n\t(lib_symbols\n{DEFINITION}\n\t)\n)\n"
 
 

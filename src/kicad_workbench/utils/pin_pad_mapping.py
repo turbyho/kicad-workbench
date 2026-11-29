@@ -77,12 +77,71 @@ def stacked_text(number: str) -> bool:
     return number.startswith("[") and number.endswith("]")
 
 
-def expand_stacked(number: str) -> tuple[list[str], bool]:
-    """Expand a pin number as ExpandStackedPinNotation of KiCad 10.0 does.
+# The characters that the stacked pin notation of branch master escapes with "\\"
+# (EscapeStackedPinItem, UnescapeStackedPinItem of common/string_utils.cpp, the file
+# version 20260622 "Escaped special characters in stacked pin notation").
+_STACKED_SPECIAL = "[],-\\"
+
+
+def _split_escaped(text: str) -> list[str]:
+    """Split the inner text of a stacked notation of branch master at each comma with
+    no escape. Each part keeps its escapes."""
+    parts, start, index = [], 0, 0
+    while index < len(text):
+        if text[index] == "\\" and index + 1 < len(text) and text[index + 1] in _STACKED_SPECIAL:
+            index += 2
+            continue
+        if text[index] == ",":
+            parts.append(text[start:index])
+            start = index + 1
+        index += 1
+    parts.append(text[start:])
+    return parts
+
+
+def _first_dash(text: str) -> int:
+    """The index of the first dash with no escape of a part, or -1."""
+    index = 0
+    while index < len(text):
+        if text[index] == "\\" and index + 1 < len(text) and text[index + 1] in _STACKED_SPECIAL:
+            index += 2
+            continue
+        if text[index] == "-":
+            return index
+        index += 1
+    return -1
+
+
+def _unescape(text: str) -> str:
+    """UnescapeStackedPinItem: a "\\" before a special character gives that character;
+    an other "\\" stays."""
+    out, index = [], 0
+    while index < len(text):
+        if text[index] == "\\" and index + 1 < len(text) and text[index + 1] in _STACKED_SPECIAL:
+            out.append(text[index + 1])
+            index += 2
+            continue
+        out.append(text[index])
+        index += 1
+    return "".join(out)
+
+
+def expand_stacked(number: str, master: bool = False) -> tuple[list[str], bool]:
+    """Expand a pin number as ExpandStackedPinNotation of KiCad 10.0 does, or (master)
+    of branch master (series 11).
 
     "[1-3,A5]" gives "1", "2", "3" and "A5". A range has the same prefix at
     its two ends, and its numbers have no leading zeros ("[A01-A03]" gives
     "A1" to "A3"). A number with no brackets is one number.
+
+    Branch master (common/string_utils.cpp of 84c039eba9): a "\\" before "[", "]",
+    ",", "-" or "\\" is an escape. The text splits only at a comma with no escape; a
+    part is a range at its first dash with no escape. A part with no range is the part
+    with no escapes; the two ends of a range lose their escapes, then their blanks.
+    Measured with the nightly build 10.99.0-7054 (the XML netlist): "[A\\,B,3]" gives
+    "A,B" and "3" (KiCad 10.0.8: "A\\", "B" and "3"); "[X\\-1,Y\\Z]" gives "X-1" and
+    "Y\\Z" (KiCad 10.0.8: one number, not valid). The count limit of master
+    (CountStackedPinNotation: INT_MAX numbers) is above MAX_STACKED.
 
     Returns:
         (the numbers, False if the notation is not valid). For a notation
@@ -97,16 +156,20 @@ def expand_stacked(number: str) -> tuple[list[str], bool]:
     # not valid, also after a range.
     # (a number, None) or (a prefix, (the first value, the last value))
     items: list[tuple[str, tuple[int, int] | None]] = []
-    for part in number[1:-1].split(","):
+    inner = number[1:-1]
+    for part in _split_escaped(inner) if master else inner.split(","):
         part = part.strip(_SPACES)
         if not part:
             continue
-        dash = part.find("-")
+        dash = _first_dash(part) if master else part.find("-")
         if dash < 0:
-            items.append((part, None))
+            items.append((_unescape(part) if master else part, None))
             continue
-        prefix, first = _alphanumeric(part[:dash].strip(_SPACES))
-        end_prefix, last = _alphanumeric(part[dash + 1 :].strip(_SPACES))
+        start, end = part[:dash], part[dash + 1 :]
+        if master:
+            start, end = _unescape(start), _unescape(end)
+        prefix, first = _alphanumeric(start.strip(_SPACES))
+        end_prefix, last = _alphanumeric(end.strip(_SPACES))
         if prefix != end_prefix or first == -1 or last == -1 or first > last:
             return [number], False
         items.append((prefix, (first, last)))

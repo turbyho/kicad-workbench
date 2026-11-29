@@ -65,6 +65,28 @@ class TestExpandStacked:
         assert expand_stacked("1") == (["1"], True)
         assert expand_stacked("[1-2]") == (["1", "2"], True)
 
+    @pytest.mark.parametrize(
+        "number, kicad_10, master",
+        [
+            # Measured with the nightly build 10.99.0-7054 and KiCad 10.0.8 (the XML
+            # netlist).
+            (r"[A\,B,3]", (["A\\", "B", "3"], True), (["A,B", "3"], True)),
+            (r"[X\-1,Y\Z]", ([r"[X\-1,Y\Z]"], False), (["X-1", r"Y\Z"], True)),
+            # The same in the two versions.
+            ("[1-3,A5]", (["1", "2", "3", "A5"], True), (["1", "2", "3", "A5"], True)),
+            ("[ 1 - 3 ]", (["1", "2", "3"], True), (["1", "2", "3"], True)),
+            ("[]", (["[]"], False), (["[]"], False)),
+            # An escaped backslash, and the escape of a dash in a range end.
+            (r"[A\\,B]", ([r"A\\", "B"], True), (["A\\", "B"], True)),
+            (r"[A1\-A3]", ([r"[A1\-A3]"], False), (["A1-A3"], True)),
+        ],
+    )
+    def test_escapes_of_branch_master(self, number, kicad_10, master):
+        """Series 11 (branch master): escapes in the stacked notation (version 20260622,
+        UnescapeStackedPinItem); KiCad 10.0 has no escapes."""
+        assert expand_stacked(number) == kicad_10
+        assert expand_stacked(number, master=True) == master
+
     def test_number_larger_than_long(self, long32):
         # wxString::ToLong gives LONG_MAX for a number that is too large (Windows:
         # a long has 32 bits).

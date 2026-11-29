@@ -94,6 +94,21 @@ class TestStandardKicadCli:
         found = kicad_version.standard_kicad_cli("win32")
         assert found == kicad / "9.0" / "bin" / "kicad-cli.exe"
 
+    def test_windows_release_before_nightly(self, monkeypatch, tmp_path):
+        """A release before a nightly build (user decision 2026-11-29); the nightly
+        build only when no release is installed."""
+        kicad = tmp_path / "KiCad"
+        for version in ("9.0", "10.0", "10.99"):
+            (kicad / version / "bin").mkdir(parents=True)
+            (kicad / version / "bin" / "kicad-cli.exe").write_bytes(b"")
+        monkeypatch.setenv("ProgramFiles", str(tmp_path))
+        assert kicad_version.standard_kicad_cli("win32") == kicad / "10.0" / "bin" / "kicad-cli.exe"
+        for version in ("9.0", "10.0"):
+            (kicad / version / "bin" / "kicad-cli.exe").unlink()
+        assert (
+            kicad_version.standard_kicad_cli("win32") == kicad / "10.99" / "bin" / "kicad-cli.exe"
+        )
+
     def test_windows_with_no_kicad_folder(self, monkeypatch, tmp_path):
         monkeypatch.setenv("ProgramFiles", str(tmp_path))
         assert kicad_version.standard_kicad_cli("win32") is None
@@ -179,9 +194,7 @@ class TestRunKicadCli:
         result = asyncio.run(run_kicad_cli(["-c", "import sys; sys.exit(3)"], timeout=30))
         assert result.returncode == 3
 
-    @pytest.mark.skipif(
-        not Path("C:/Program Files/KiCad").is_dir(), reason="KiCad not installed"
-    )
+    @pytest.mark.skipif(not Path("C:/Program Files/KiCad").is_dir(), reason="KiCad not installed")
     def test_real_kicad_cli_version(self):
         """On this machine the wrapper must find and run the real kicad-cli."""
         result = run_kicad_cli_sync(["version"], timeout=30)
@@ -435,13 +448,13 @@ NO_SERIES = "is not a build of a series that the server has rules for."
         ("", "KiCad is not installed"),
         ("unknown", "The version 'unknown' of kicad-cli has no major number."),
         ("7.0.11", "KiCad 7.0.11 is older than KiCad 8, the minimum of this server."),
-        ("11.0.0", f"KiCad 11.0.0 {NO_SERIES}"),
         ("10.1.0", f"KiCad 10.1.0 {NO_SERIES}"),
         ("12.0.0", f"KiCad 12.0.0 {NO_SERIES}"),
         ("9.99.0", f"KiCad 9.99.0 {NO_SERIES}"),
         ("11.99.0-12-gabc", f"KiCad 11.99.0-12-gabc {NO_SERIES}"),
         ("10.0.0-rc2", f"KiCad 10.0.0-rc2 {NO_SERIES}"),
-        ("11.0.0-rc1", f"KiCad 11.0.0-rc1 {NO_SERIES}"),
+        ("12.0.0-rc1", f"KiCad 12.0.0-rc1 {NO_SERIES}"),
+        ("8.99.0", f"KiCad 8.99.0 {NO_SERIES}"),
     ],
 )
 def test_installed_kicad_problem(monkeypatch, version, start):
@@ -467,11 +480,16 @@ def test_installed_kicad_problem(monkeypatch, version, start):
         "10.0.7-unknown",
         "10.99.0",
         "10.99.0-1234-gabc",
+        "11.0.0-rc1",
+        "11.0.0",
+        "11.0.2",
     ],
 )
 def test_each_build_of_a_known_series(version):
     """Each build of a known series gets the rules of its series: a later patch release,
-    a release candidate, a development build and a nightly build of series 11."""
+    a release candidate, a development build, and each build of series 11 (a nightly
+    build 10.99, a release candidate 11.0.0-rcN, a build 11.0.x: user decision
+    2026-11-29, X.99 is series X + 1)."""
     assert kicad_cli.installed_kicad_problem(version) is None
 
 

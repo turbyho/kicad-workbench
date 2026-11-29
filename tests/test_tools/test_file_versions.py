@@ -111,7 +111,11 @@ async def test_tool_output_starts_with_the_warning(tmp_path, monkeypatch):
     ("kicad", "newer", "step"),
     [
         ("9.0.9", "20260306", "install KiCad 10.0 or later"),
-        ("10.0.6", "20261025", "in the KiCad that saved the files. Then do the work"),
+        (
+            "10.0.6",
+            "20261025",
+            "install KiCad 11 (a nightly build 10.99 or a release candidate 11.0.0-rcN) or later",
+        ),
     ],
 )
 def test_newer_file_is_an_error(tmp_path, monkeypatch, kicad, newer, step):
@@ -126,7 +130,6 @@ def test_newer_file_is_an_error(tmp_path, monkeypatch, kicad, newer, step):
     assert f"KiCad {kicad} cannot open them" in message and step in message
     project = folder / "root.kicad_pro"
     assert f"Tell the user: open the project {project} in the KiCad that saved" in message
-    assert ("install" in message) == (kicad == "9.0.9")
 
 
 def test_newer_schematic_with_no_project_file(tmp_path, monkeypatch):
@@ -215,15 +218,18 @@ def test_kicad_9_loads_no_top_level_sheets_of_kicad_10(tmp_path, monkeypatch):
 
 
 def test_nightly_build(tmp_path, monkeypatch):
-    """A nightly build after KiCad 10.0 writes a newer version than 20260306: a file of
-    20260306 or older is older, a newer file can be older or newer."""
+    """A build of series 11 before its release (a nightly build 10.99) writes the version
+    of branch master that the server knows (20261123) or a newer one: an older file is
+    older, a file of that version is a file of the installed KiCad, a newer file can be
+    older or newer."""
     folder = hier(tmp_path)
     root, child = folder / "root.kicad_sch", folder / "child.kicad_sch"
     installed(monkeypatch, "10.99.0")
     warning = check(root).warning
     assert (
-        "have an older file version than KiCad 10.99.0 writes (a nightly build: a newer "
-        "version than 20260306 of KiCad 10.0)." in warning
+        "have an older file version than KiCad 10.99.0 writes (a build of series 11 before "
+        "its release: 20261123, the version of branch master that the server knows, or a "
+        "newer one)." in warning
     )
     set_version(root, "20231120", "20260306")
     with pytest.raises(
@@ -231,17 +237,18 @@ def test_nightly_build(tmp_path, monkeypatch):
         match=f"{re.escape(str(child))} \\(version 20231120\\), the tool|{re.escape(str(root))}",
     ):
         check(root, write=True)
-    set_version(child, "20231120", "20261025")
-    with pytest.raises(Error) as error:
-        check(root, write=True)
-    assert str(error.value).startswith(f"The schematic files {root} (version 20260306) have")
-    set_version(root, "20260306", "20261025")
+    set_version(root, "20260306", "20261123")
+    set_version(child, "20231120", "20261123")
+    assert check(root, write=True).warning == ""
+    set_version(root, "20261123", "20261201")
+    set_version(child, "20261123", "20261201")
     warning = check(root, write=True).warning
     assert warning == (
-        "⚠️ KiCad 10.99.0 is a nightly build: the server does not know the file version "
-        f"that it writes. Thus it cannot tell if the file version of the schematic files "
-        f"{root} (version 20261025), {child} (version 20261025) is older or newer. Each of "
-        "these versions is newer than KiCad 10.0 writes (20260306)."
+        "⚠️ KiCad 10.99.0 is a build of series 11 before its release: the server knows the "
+        "file versions of branch master of the KiCad source up to 20261123, and a newer "
+        "build can write a newer version. Thus it cannot tell if the file version of the "
+        f"schematic files {root} (version 20261201), {child} (version 20261201) is older "
+        "or newer than the version of the installed KiCad."
     )
 
 
@@ -338,7 +345,14 @@ def test_an_older_board_gives_a_warning_for_a_read(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     ("kicad", "version", "install"),
-    [("8.0.9", 20241229, "install KiCad 9.0 or later"), ("10.0.6", 20261031, None)],
+    [
+        ("8.0.9", 20241229, "install KiCad 9.0 or later"),
+        (
+            "10.0.6",
+            20261031,
+            "install KiCad 11 (a nightly build 10.99 or a release candidate 11.0.0-rcN) or later",
+        ),
+    ],
 )
 def test_a_newer_board_is_an_error(tmp_path, monkeypatch, kicad, version, install):
     path = board(tmp_path, version)
@@ -361,14 +375,20 @@ def test_a_current_board_and_no_board(tmp_path, monkeypatch):
 
 
 def test_a_board_of_a_nightly_build(tmp_path, monkeypatch):
+    """Series 11: the board version of branch master (20261031) is the version of the
+    installed KiCad; a newer board can be older or newer."""
     installed(monkeypatch, "10.99.0")
     path = board(tmp_path, 20260206)
     assert "an older file version than KiCad 10.99.0 writes" in check_board(path).warning
     path.write_text(
         path.read_text(encoding="utf-8").replace("20260206", "20261031", 1), encoding="utf-8"
     )
+    assert check_board(path, write=True).warning == ""
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("20261031", "20261101", 1), encoding="utf-8"
+    )
     assert check_board(path, write=True).warning.startswith(
-        "⚠️ KiCad 10.99.0 is a nightly build: the server does not know the file version"
+        "⚠️ KiCad 10.99.0 is a build of series 11 before its release: the server knows"
     )
 
 

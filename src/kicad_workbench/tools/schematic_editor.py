@@ -659,10 +659,13 @@ def _new_connections(moves: list[tuple[Point, Point]], existing: ConnectionPoint
 
 
 def _junction_rules(version: int) -> int:
-    """Return the KiCad version (8, 9 or 10) whose junction rules a file version uses.
+    """Return the KiCad series (8 to 11) whose junction rules a file version uses.
 
-    A file of a nightly build gets the release before the build, as for the
-    other rules of the file version (release_of_schematic).
+    The series of the newest release whose schematic version is not newer than the
+    file (release_of_schematic): a file of branch master (series 11) gets 11, and a
+    file between two release versions gets the release before it. The junction rules
+    (sch_junctions) compare the series with >= and <=: series 11 has the rules of 10
+    (step 4.5 of "KiCad series: plan" compares them with master).
     """
     return int(release_of_schematic(version).name.split(".")[0])
 

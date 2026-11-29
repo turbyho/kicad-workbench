@@ -26,8 +26,9 @@ from ..parsers.kicad_versions import (
     KICAD8,
     KICAD9,
     KICAD10,
+    KICAD11,
+    RELEASES,
     KicadFileError,
-    is_nightly,
     kicad_release,
     version_numbers,
     version_triple,
@@ -449,13 +450,14 @@ def _field_rules(kicad: str) -> int:
     release = kicad_release(kicad)
     if release in (KICAD8, KICAD9):
         return 9
-    # The nightly builds 10.99 (branch master) read the fields as KiCad 10
-    # (kicad_fields; the server knows the rules of master of 2026-11-02).
-    if release is KICAD10 or is_nightly(kicad):
+    # Series 11 (branch master) reads the fields as KiCad 10 (kicad_fields; the server
+    # knows the rules of master of 2026-11-02).
+    if release in (KICAD10, KICAD11):
         return 10
     raise InputError(
-        f"The installed KiCad is {kicad}. This server knows the rules of KiCad 8.0, 9.0 "
-        "and 10.0, and of the nightly builds 10.99."
+        f"The installed KiCad is {kicad}. This server knows the rules of KiCad "
+        + ", ".join(r.builds for r in RELEASES)
+        + "."
     )
 
 
@@ -1118,7 +1120,7 @@ def _stacked_rules(kicad: str, unsure: list[str]) -> bool:
             in a different way.
 
     Raises:
-        InputError: The installed KiCad is a nightly build, and unsure is not
+        InputError: The installed KiCad is a build of series 11, and unsure is not
             empty.
     """
     release = kicad_release(kicad)
@@ -1126,15 +1128,16 @@ def _stacked_rules(kicad: str, unsure: list[str]) -> bool:
         return True
     if release in (KICAD8, KICAD9):
         return False
-    # _field_rules accepts only the nightly builds 10.99 as an other version.
-    # Branch master of 2026-11-04 adds escapes to the stacked notation
-    # (UnescapeStackedPinItem), and a nightly build can have an older or a
-    # newer rule. A pin number with no bracket is one number in each version.
+    # _field_rules accepts only series 11 as an other version. Branch master of
+    # 2026-11-04 adds escapes to the stacked notation (UnescapeStackedPinItem): step 4 of
+    # "KiCad series: plan". A pin number with no bracket is one number in each version.
     if unsure:
         raise InputError(
-            f"The installed KiCad is the nightly build {kicad}. Its rules for stacked pin "
-            "numbers are not the rules of KiCad 10.0, thus the server cannot check the pin "
-            "numbers " + ", ".join(f'"{number}"' for number in dict.fromkeys(unsure)) + "."
+            f"The installed KiCad is {kicad}, a build of series 11. The server has no rules "
+            "of series 11 for stacked pin numbers (they are not the rules of KiCad 10.0), "
+            "thus it cannot check the pin numbers "
+            + ", ".join(f'"{number}"' for number in dict.fromkeys(unsure))
+            + "."
         )
     return False
 

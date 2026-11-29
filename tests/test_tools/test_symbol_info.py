@@ -371,7 +371,7 @@ class TestTool:
         ), out
         assert "\n\n# Library symbol Device:R" in out
 
-    @pytest.mark.parametrize("version", ["9.99.0", "11.0.0", "10.1.0"])
+    @pytest.mark.parametrize("version", ["9.99.0", "12.0.0", "10.1.0"])
     async def test_installed_kicad_without_rules(self, tables, monkeypatch, version):
         set_version(monkeypatch, version)
         out = await library_tools.get_library_symbol("Device:R")

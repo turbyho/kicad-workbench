@@ -33,7 +33,6 @@ from pathlib import Path
 from ..errors import InputError, WorkbenchError
 from ..parsers.kicad_versions import (
     KICAD10,
-    NIGHTLY,
     RELEASES,
     kicad_release,
     kicad_series,
@@ -138,8 +137,8 @@ def installed_kicad_problem(kicad: str | None) -> str | None:
     - A version with no major number.
     - A KiCad before KiCad 8, the minimum.
     - A build of a series that the server does not know (kicad_versions.kicad_series,
-      for example 12.0 or the nightly build 11.99), and a release candidate of the
-      first release of a series (10.0.0-rc1: a build before the release).
+      for example 12.0 or the nightly build 11.99), and a build before the release of a
+      released series (10.0.0-rc1, 9.99.x).
 
     Each build of a known series gets the rules of its series (user decision
     2026-11-28): a later patch release, a release candidate and a development build
@@ -156,13 +155,13 @@ def installed_kicad_problem(kicad: str | None) -> str | None:
             f"Tell the user: {INSTALL_KICAD}."
         )
     if kicad_series(kicad) is None:
-        known = ", ".join(f"{release.name}.x" for release in RELEASES)
-        nightly = ".".join(map(str, NIGHTLY))
+        known = ", ".join(release.builds for release in RELEASES)
         return (
             f"KiCad {kicad} is not a build of a series that the server has rules for. The "
-            f"server knows KiCad {known} (not the release candidates of x.0.0) and the "
-            f"nightly builds {nightly}.x. Tell the user: look for a newer release of "
-            "kicad-workbench, or use a KiCad that the server knows."
+            f"server knows KiCad {known} (not the builds before the release of a released "
+            "series: the release candidates x.0.0-rcN and the nightly builds). Tell the "
+            "user: look for a newer release of kicad-workbench, or use a KiCad that the "
+            "server knows."
         )
     return None
 

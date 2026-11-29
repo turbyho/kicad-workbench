@@ -75,8 +75,8 @@ class Written:
     """The schematic version that the installed KiCad writes."""
 
     version: int
-    # True: the version of a release. False: a nightly build after the newest release
-    # (release, version): it writes a newer version; its exact version is not known.
+    # True: the version of a release. False: a build of a series before its release: it
+    # writes the version of branch master that the server knows, or a newer one.
     exact: bool
     release: Release
 
@@ -135,19 +135,16 @@ def _written_version(kicad: str, kind: str = "schematic") -> Written:
     (SEXPR_SCHEMATIC_FILE_VERSION of eeschema/sch_file_versions.h: 20231120 in 8.0.0 to
     8.0.9, 20250114 in 9.0.0 to 9.0.9, 20260306 in 10.0.0 to 10.0.8) and one board
     version (SEXPR_BOARD_FILE_VERSION of pcb_io_kicad_sexpr.h: 20240108 in 8.0.0 to
-    8.0.9, 20241229 in 9.0.0 to 9.0.9, 20260206 in 10.0.0 to 10.0.8). The server has
-    rules of a nightly build only for the nightly builds after the newest release
-    (10.99, branch master): such a build writes a newer version than that release.
+    8.0.9, 20241229 in 9.0.0 to 9.0.9, 20260206 in 10.0.0 to 10.0.8). A series before
+    its release (series 11) has the versions of branch master (Release.released).
     """
     if problem := installed_kicad_problem(kicad):
         raise FileVersionError(problem)
     release = kicad_release(kicad)
-    if release is not None:
-        return Written(getattr(release, kind), True, release)
-    # A nightly build of series 11 (installed_kicad_problem): it writes a newer version
-    # than the newest release.
-    newest = RELEASES[-1]
-    return Written(getattr(newest, kind), False, newest)
+    # A build of a series before its release (series 11: the nightly builds 10.99.x and
+    # the release candidates) writes the version of branch master that the server knows,
+    # or a newer one.
+    return Written(getattr(release, kind), release.released, release)
 
 
 def _project_of(path: Path) -> Path | None:
@@ -210,8 +207,9 @@ def _written_text(kicad: str, written: Written) -> str:
     if written.exact:
         return f"KiCad {kicad} writes ({written.version})"
     return (
-        f"KiCad {kicad} writes (a nightly build: a newer version than {written.version} "
-        f"of KiCad {written.release.name})"
+        f"KiCad {kicad} writes (a build of series {written.release.series} before its "
+        f"release: {written.version}, the version of branch master that the server knows, "
+        "or a newer one)"
     )
 
 
@@ -231,7 +229,7 @@ def _newer_error(
         places.append(str(loaded.alone))
     step = f"open {' and '.join(places)} in the KiCad that saved the files"
     if release is not None:
-        step += f", or install KiCad {release.name} or later"
+        step += f", or install {release.title} or later"
     return (
         f"The schematic files {_files_text(newer)} have a newer file version than "
         f"{_written_text(kicad, written)}: KiCad {kicad} cannot open them. Tell the user: "
@@ -292,24 +290,25 @@ def _split(
     versions: list[tuple[Path, int]], written: Written
 ) -> tuple[list[tuple[Path, int]], list[tuple[Path, int]], list[tuple[Path, int]]]:
     """Return the newer, the older and the files of an unknown order of a list of
-    (file, version). A nightly build writes a newer version than its release
-    (written.version): a file of that version or older is older; a newer file can be
-    older or newer."""
+    (file, version). A build of a series before its release writes the version of
+    branch master that the server knows (written.version) or a newer one: an older file
+    is older; a newer file can be older or newer."""
     if written.exact:
         newer = [(file, v) for file, v in versions if v > written.version]
         old = [(file, v) for file, v in versions if v < written.version]
         return newer, old, []
-    old = [(file, v) for file, v in versions if v <= written.version]
+    old = [(file, v) for file, v in versions if v < written.version]
     unknown = [(file, v) for file, v in versions if v > written.version]
     return [], old, unknown
 
 
 def _unknown_warning(kicad: str, what: str, files: list[tuple[Path, int]], written: Written) -> str:
     return (
-        f"⚠️ KiCad {kicad} is a nightly build: the server does not know the file version "
-        f"that it writes. Thus it cannot tell if the file version of {what} "
-        f"{_files_text(files)} is older or newer. Each of these versions is newer than "
-        f"KiCad {written.release.name} writes ({written.version})."
+        f"⚠️ KiCad {kicad} is a build of series {written.release.series} before its "
+        "release: the server knows the file versions of branch master of the KiCad source "
+        f"up to {written.version}, and a newer build can write a newer version. Thus it "
+        f"cannot tell if the file version of {what} {_files_text(files)} is older or "
+        "newer than the version of the installed KiCad."
     )
 
 
@@ -496,7 +495,7 @@ def check_board_file_version(path: Path, write: bool) -> FileVersions:
         release = next((r for r in RELEASES if r.board >= version), None)
         step = "open the board in the KiCad that saved it"
         if release is not None:
-            step += f", or install KiCad {release.name} or later"
+            step += f", or install {release.title} or later"
         raise FileVersionError(
             f"The board {_files_text(newer)} has a newer file version than "
             f"{_written_text(kicad, written)}: KiCad {kicad} cannot open it. Tell the user: "
@@ -558,7 +557,7 @@ def _newer_library_error(
     release = next((r for r in RELEASES if getattr(r, attribute) >= newest), None)
     step = "use the library in the KiCad that saved it"
     if release is not None:
-        step += f", or install KiCad {release.name} or later"
+        step += f", or install {release.title} or later"
     return (
         f"The {name} {library} has the files {_files_text(newer)}, of a newer file version "
         f"than {_written_text(kicad, written)}: KiCad {kicad} cannot read them. Tell the "

@@ -24,12 +24,21 @@ def _parse_version(version_str: str) -> tuple[int, ...]:
         return (0,)
 
 
+def _folder_order(name: str) -> tuple[bool, tuple[int, ...]]:
+    """The sort key of a version folder of Windows: a release before a nightly build
+    (X.99, user decision 2026-11-29: the nightly build only when no release is
+    installed, or through KICAD_CLI), then the version."""
+    version = _parse_version(name)
+    return (len(version) < 2 or version[1] != 99, version)
+
+
 def standard_kicad_cli(platform: str | None = None) -> Path | None:
     """Return the kicad-cli of the standard install folder of KiCad, or None.
 
     - Windows: "bin/kicad-cli.exe" of the newest version folder in
-      windows_kicad_folder that has it. A version folder with no kicad-cli (a
-      removed or a partial installation) does not count.
+      windows_kicad_folder that has it, a release before a nightly build (a folder
+      X.99). A version folder with no kicad-cli (a removed or a partial installation)
+      does not count.
     - macOS: "Contents/MacOS/kicad-cli" of "/Applications/KiCad/KiCad.app".
     - Linux: none. The package of the distribution puts kicad-cli into PATH.
 
@@ -41,7 +50,7 @@ def standard_kicad_cli(platform: str | None = None) -> Path | None:
         try:
             folders = sorted(
                 (d for d in windows_kicad_folder().iterdir() if d.is_dir()),
-                key=lambda d: _parse_version(d.name),
+                key=lambda d: _folder_order(d.name),
                 reverse=True,
             )
         except OSError:

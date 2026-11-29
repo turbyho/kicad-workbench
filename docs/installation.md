@@ -12,11 +12,15 @@
   also when the server process can import `pcbnew`. When kicad-cli is there but does
   not give its version, the error gives the reason. A
   KiCad before KiCad 8 and a KiCad series that the server has no rules for (for
-  example a later major version, or a nightly build other than 10.99) give an error.
-  The server supports each build of a series that it knows (8.0.x, 9.0.x, 10.0.x and
-  the nightly builds 10.99): a newer patch release (for example 10.0.9), a release
-  candidate and a development build of a release branch get the rules of their
-  series, with no warning. The server reads the full version from
+  example 12.0, or the nightly builds 11.99) give an error. A series is one major
+  version, and a nightly build X.99 is a build of series X + 1. The server supports
+  each build of a series that it knows: 8.0.x, 9.0.x, 10.0.x, and series 11 (the
+  nightly builds 10.99, the release candidates 11.0.0-rcN and the builds 11.0.x). A
+  newer patch release (for example 10.0.9), a release candidate and a development
+  build of a release branch get the rules of their series, with no warning. Before
+  the release of KiCad 11, series 11 has the rules of branch master of the KiCad
+  source; some tools still refuse it. A build before the release of a released series
+  (for example 10.0.0-rc1, or a nightly build 9.99) gives an error. The server reads the full version from
   `kicad-cli version --format about`: `kicad-cli version` gives only the numbers.
   Only the tools of the parts registry and the tools that read a netlist file work
   with no KiCad.

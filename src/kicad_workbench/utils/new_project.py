@@ -100,8 +100,9 @@ def rules(kicad_version: str | None) -> Rules:
     # Each rule applies from its patch release to the later ones (Rules).
     triple = version_triple(kicad_version)
     release = kicad_release(kicad_version)
-    if triple is None or release is None or triple < (8, 0, 0):
-        known = ", ".join(f"{r.name}.x" for r in RELEASES)
+    # Series 11 before its release: step 4 of "KiCad series: plan" (plans/roadmap.md).
+    if triple is None or release is None or not release.released or triple < (8, 0, 0):
+        known = ", ".join(f"{r.name}.x" for r in RELEASES if r.released)
         raise NewProjectError(
             f"The server has no rules for a new project of KiCad {kicad_version}: it has the "
             f"rules of the KiCad releases {known}, from the KiCad source. Create the "

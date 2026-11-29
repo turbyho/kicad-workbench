@@ -7,8 +7,9 @@ a schematic file of an older version than the installed KiCad is an error for an
 tool: KiCad saves an edit of the file in its own version, thus the user converts the
 files in KiCad first (see the README, "File versions"). A file of a newer version is
 an error too. Thus the file that an edit tool writes has the version of the installed
-KiCad. With a nightly build (10.99), the server does not know the version that the
-build writes: a file of a version after the newest release gives a warning, and the
+KiCad. Before the release of KiCad 11, a build of series 11 (a nightly build 10.99, a
+release candidate) writes the versions of branch master that the server knows, or a
+newer one: a file of a newer version than the server knows gives a warning, and the
 tool writes it in its file version. Use the schematic editor of
 KiCad for the design work, and the edit tools for well-defined changes: a symbol from
 a library, a wire, a label, the fields of a symbol.

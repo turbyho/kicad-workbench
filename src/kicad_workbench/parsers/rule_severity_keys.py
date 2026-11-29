@@ -435,7 +435,8 @@ def severity_keys(kind: str, version: str) -> SeverityKeys | None:
     severities of an installed KiCad, or None when the server does not know them
     (a nightly build). The keys of a patch release apply to the later ones too."""
     release = kicad_release(version)
-    if release is None:
+    # Series 11 before its release: step 4 of "KiCad series: plan" (plans/roadmap.md).
+    if release is None or not release.released:
         return None
     major = release.name.split(".")[0]
     label = major

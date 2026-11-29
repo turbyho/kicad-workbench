@@ -188,15 +188,19 @@ class TestErcUnits:
         units = erc_report_units({"kicad_version": version, "coordinate_units": "mm"})
         assert (units.value_rules, units.positions, units.note) == (rules, True, None)
 
-    @pytest.mark.parametrize("version", ["11.0.0", "", "x"])
+    @pytest.mark.parametrize("version", ["12.0.0", "", "x"])
     def test_versions_with_no_rules(self, version):
         units = erc_report_units({"kicad_version": version, "coordinate_units": "mm"})
         assert (units.pcb_scale, units.positions) == (False, False)
         assert "The server has no rules for the ERC JSON report of KiCad" in units.note
 
-    def test_nightly_build(self):
-        units = erc_report_units({"kicad_version": "10.99.0-123-gabc", "coordinate_units": "mm"})
+    @pytest.mark.parametrize("version", ["10.99.0-123-gabc", "11.0.0"])
+    def test_series_11(self, version):
+        """Series 11 before its release (a nightly build, a release candidate: the report
+        gives only 11.0.0): the rule of branch master."""
+        units = erc_report_units({"kicad_version": version, "coordinate_units": "mm"})
         assert (units.pcb_scale, units.value_rules) == (False, None)
+        assert "a build of series 11 before its release" in units.note
         assert "rule of branch master" in units.note
 
     def test_report_not_in_mm(self):

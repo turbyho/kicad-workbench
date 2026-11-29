@@ -19,7 +19,6 @@ from ..errors import InputError
 from ..models.types import DRCError, DRCItem, ERCError, ERCItem
 from ..utils.kicad_text import KiCadEncodingError, read_as_kicad
 from .kicad_versions import (
-    is_nightly,
     kicad_release,
     version_triple,
 )
@@ -123,14 +122,16 @@ def erc_report_units(report: dict[str, Any]) -> ErcUnits:
     numbers = version_triple(version)
     if numbers is None:
         return ErcUnits(positions=False, note=_NO_RULES.format(version=version or "(no version)"))
-    if kicad_release(version) is None:
-        if is_nightly(version):
-            return ErcUnits(
-                note=f"KiCad {version} is a nightly build: the server reads its ERC report with "
-                "the rule of branch master (the values are in mm). A nightly build before the "
-                "correction of KiCad (2026-09) writes them 100 times too small.",
-            )
+    release = kicad_release(version)
+    if release is None:
         return ErcUnits(positions=False, note=_NO_RULES.format(version=version))
+    if not release.released:
+        return ErcUnits(
+            note=f"KiCad {version} is a build of series {release.series} before its release: "
+            "the server reads its ERC report with the rule of branch master (the values are "
+            "in mm). A nightly build before the correction of KiCad (2026-09) writes them "
+            "100 times too small.",
+        )
     # The version of a report has only the numbers (GetMajorMinorPatchVersion).
     major, _minor, patch = numbers
     return _erc_units(version, major, patch)

@@ -21,22 +21,58 @@ from .sub_symbols import sub_symbols
 
 @dataclass(frozen=True)
 class Release:
-    """The file versions that one KiCad release writes (each build of its series)."""
+    """The file versions that one KiCad release writes (each build of its series).
+
+    released is False for a series before its first release: its nightly builds
+    (X.99 of the series before) and its release candidates have the rules and the file
+    versions of branch master of the KiCad source, of the date of the entry.
+    """
 
     name: str
     schematic: int
     symbol_library: int
     board: int
+    released: bool = True
+
+    @property
+    def series(self) -> int:
+        """The series of the release: its major version."""
+        return int(self.name.split(".")[0])
+
+    @property
+    def title(self) -> str:
+        """The release in a text for the user: "KiCad 10.0", or for a series before its
+        release "KiCad 11 (a nightly build 10.99 or a release candidate 11.0.0-rcN)"."""
+        if self.released:
+            return f"KiCad {self.name}"
+        return (
+            f"KiCad {self.series} (a nightly build {self.series - 1}.99 or a release "
+            f"candidate {self.name}.0-rcN)"
+        )
+
+    @property
+    def builds(self) -> str:
+        """The builds of the series, for a list of the known versions: "10.0.x", or
+        "11 (10.99.x, 11.0.x)" for a series before its release."""
+        if self.released:
+            return f"{self.name}.x"
+        return f"{self.series} ({self.series - 1}.99.x, {self.name}.x)"
 
 
 RELEASES = (
     Release("8.0", 20231120, 20231120, 20240108),
     Release("9.0", 20250114, 20241209, 20241229),
     Release("10.0", 20260306, 20251024, 20260206),
+    # Series 11 before its release: SEXPR_SCHEMATIC_FILE_VERSION and
+    # SEXPR_SYMBOL_LIB_FILE_VERSION (eeschema/sch_file_versions.h) and
+    # SEXPR_BOARD_FILE_VERSION (pcb_io_kicad_sexpr.h) of branch master, 84c039eba9
+    # (2026-11-28).
+    Release("11.0", 20261123, 20261123, 20261031, released=False),
 )
-KICAD8, KICAD9, KICAD10 = RELEASES
-# The nightly builds of the next series (KiCad 11, branch master): 10.99.x (user
-# decision 2026-11-28, plans/roadmap.md "Decisions", "KiCad series").
+KICAD8, KICAD9, KICAD10, KICAD11 = RELEASES
+# The nightly builds of the next series: X.99 is a build of series X + 1 (user
+# decisions 2026-11-28 and 2026-11-29, plans/roadmap.md "Decisions", "KiCad series").
+# Today 10.99.x, the nightly builds of KiCad 11 (branch master).
 NIGHTLY = (10, 99)
 # A release candidate of the first release of a series: "<major>.0.0-rcN" (the tags
 # 10.0.0-rc1 and 10.0.0-rc2 of KiCad; KICAD_SEMANTIC_VERSION of
@@ -79,47 +115,57 @@ def version_triple(version: str) -> tuple[int, int, int] | None:
 
 def is_first_release_candidate(version: str) -> bool:
     """True for a release candidate of the first release of a series, for example
-    "11.0.0-rc1" (_FIRST_RELEASE_CANDIDATE): a build before the release."""
+    "11.0.0-rc1" (_FIRST_RELEASE_CANDIDATE)."""
     return _FIRST_RELEASE_CANDIDATE.match(version) is not None
 
 
 def is_nightly(version: str) -> bool:
-    """True for a nightly build of series 11 (NIGHTLY, 10.99.x). The server uses the
-    rules of branch master for it."""
-    return version_numbers(version) == NIGHTLY
+    """True for a nightly build (X.99.x, a build of series X + 1), for example
+    "10.99.0-7054-gb039616b8d"."""
+    numbers = version_numbers(version)
+    return numbers is not None and numbers[1] == 99
 
 
 def kicad_series(version: str) -> int | None:
     """Return the series (the major version of KiCad) of a build, or None when the
     server does not know the series or the build.
 
-    A series is one major version: series 10 is each build 10.0.x (each patch release,
-    a release candidate of a patch release, a development build of the branch). Series
-    11 is each nightly build 10.99.x. The server has no rules yet for the release
-    candidates 11.0.0-rcN and the builds 11.0.x (plans/roadmap.md, "KiCad series:
-    plan", step 4). A release candidate of the first release of a series (10.0.0-rc1)
-    is a build before that release, with an other file version: the server has no
-    rules for it. The server uses the rules of the series of the build.
+    A series is one major version, and X.99 is series X + 1 (user decisions 2026-11-28
+    and 2026-11-29): series 10 is each build 10.0.x (each patch release, a release
+    candidate of a patch release, a development build of the branch); series 11 is each
+    nightly build 10.99.x, each release candidate 11.0.0-rcN and each build 11.0.x. The
+    server uses the rules of the series of the build, and it does not tell one build of
+    a series from an other except by the rules "from build X".
+
+    A build before the release of a released series (a nightly build 9.99.x, a release
+    candidate of the first release, 10.0.0-rc1) has other file versions (the tags
+    10.0.0-rc1 and 10.0.0-rc2 write the schematic version 20260101, the tag 10.0.0
+    writes 20260306): the server has no rules for it. Before the release of a series
+    (Release.released), its nightly builds and release candidates have the rules of the
+    series (branch master).
     """
-    if kicad_release(version) is not None:
-        return version_numbers(version)[0]
-    if is_nightly(version):
-        return NIGHTLY[0] + 1
-    return None
+    release = kicad_release(version)
+    return release.series if release is not None else None
 
 
 def kicad_release(version: str) -> Release | None:
-    """Return the release of an installed KiCad version, for example "10.0.6".
+    """Return the release (the series entry of RELEASES) of an installed KiCad version,
+    for example KICAD10 for "10.0.6" and KICAD11 for "10.99.0-7054-gb039616b8d".
 
     Returns:
-        The release, or None for a nightly build (for example "10.99.0") or a
-        version that is not in RELEASES.
+        The release, or None for a version of a series that is not in RELEASES, a
+        version that is not X.0.x or X.99.x, and a build before the release of a
+        released series (kicad_series).
     """
     numbers = version_numbers(version)
-    if numbers is None or is_first_release_candidate(version):
+    if numbers is None or numbers[1] not in (0, 99):
         return None
-    name = f"{numbers[0]}.{numbers[1]}"
-    return next((release for release in RELEASES if release.name == name), None)
+    series = numbers[0] + 1 if numbers[1] == 99 else numbers[0]
+    release = next((release for release in RELEASES if release.series == series), None)
+    before = numbers[1] == 99 or is_first_release_candidate(version)
+    if release is not None and release.released and before:
+        return None
+    return release
 
 
 def _version_text(text: str | None) -> int | None:
@@ -256,11 +302,12 @@ def release_of_schematic(version: int) -> Release:
 
 
 def release_of_symbol_library(version: int) -> Release:
-    """Return the oldest release that writes a symbol library version or a newer one."""
+    """Return the oldest release that writes a symbol library version or a newer one,
+    or the newest release for a newer version."""
     for release in RELEASES:
         if version <= release.symbol_library:
             return release
-    return KICAD10
+    return RELEASES[-1]
 
 
 def _has_empty_text_marker(symbol: Node) -> bool:

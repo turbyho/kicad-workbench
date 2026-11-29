@@ -484,10 +484,20 @@ class TestTableGrammarOfKicad10:
             read(tmp_path, b"\n", MASTER)
 
     def test_version_with_no_rules(self, tmp_path):
-        with pytest.raises(
-            LibraryTableError, match="no rules for the library tables of KiCad 11.0"
-        ):
-            read(tmp_path, WRITTEN, (11, 0))
+        for kicad in ((12, 0), (11, 99)):
+            with pytest.raises(
+                LibraryTableError,
+                match=f"no rules for the library tables of KiCad {kicad[0]}.{kicad[1]}",
+            ):
+                read(tmp_path, WRITTEN, kicad)
+
+    def test_each_build_of_series_11(self, tmp_path):
+        """10.99 and 11.0 are series 11 (X.99 is series X + 1): the grammar of master.
+        Master reads only an empty file as a table with no rows, 10.0 also 1 byte."""
+        assert read(tmp_path, b"\n", (10, 0)) == []
+        for kicad in (MASTER, (11, 0)):
+            with pytest.raises(LibraryTableError, match="An unexpected error"):
+                read(tmp_path, b"\n", kicad)
 
     def test_table_of_an_other_kind(self, tmp_path):
         with pytest.raises(LibraryTableError, match="is a 'fp_lib_table' table"):

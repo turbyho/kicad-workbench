@@ -357,27 +357,30 @@ def _expand_once(text: str, env: KicadEnvironment, project: dict[str, str]) -> s
 def read_table(path: Path, kind: str, kicad: tuple[int, int]) -> list[dict]:
     """Read the rows of one library table file as the installed KiCad reads it.
 
-    KiCad 10.0 and the nightly builds 10.99 read a table with a PEGTL grammar
-    (LIBRARY_TABLE_PARSER, see _parse_table). KiCad 8 and 9 keep the reader of this
-    server from before this rule (_read_table_before_10).
+    KiCad 10.0 and series 11 (the nightly builds 10.99 and the builds 11.0 before the
+    release, branch master) read a table with a PEGTL grammar (LIBRARY_TABLE_PARSER, see
+    _parse_table). KiCad 8 and 9 keep the reader of this server from before this rule
+    (_read_table_before_10).
 
     Args:
         path: The table file.
         kind: "symbol", "footprint" or "design_block".
         kicad: The major and minor version of the installed KiCad, for example
-            (10, 0). (10, 99) is a nightly build of branch master.
+            (10, 0). (10, 99) is a nightly build of series 11 (branch master).
 
     Raises:
         LibraryTableError: The file cannot be read, it is not a table of the kind, or
             the server has no rules for the KiCad version.
     """
-    if kicad[0] < 10:
+    # X.99 is a build of series X + 1 (kicad_versions.kicad_series).
+    series = kicad[0] + 1 if kicad[1] == 99 else kicad[0]
+    if series < 10:
         return _read_table_before_10(path, kind)
-    if kicad[0] > 10:
+    if series > 11:
         raise LibraryTableError(
             f"The server has no rules for the library tables of KiCad {kicad[0]}.{kicad[1]}."
         )
-    master = kicad[1] >= 99
+    master = series == 11
     try:
         data = path.read_bytes()
     except OSError as e:

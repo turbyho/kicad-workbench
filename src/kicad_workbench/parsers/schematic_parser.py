@@ -20,9 +20,9 @@ from .kicad_fields import (
 )
 from .kicad_versions import (
     KICAD10,
+    KICAD11,
     KicadFileError,
     file_text,
-    is_nightly,
     kicad_release,
     version_numbers,
     version_triple,
@@ -289,9 +289,12 @@ def _kicad_rules(kicad: str | None) -> tuple[int, str] | None:
     numbers = version_triple(kicad) if kicad else None
     if numbers is None:
         return None
-    if kicad_release(kicad) is None:
-        # A nightly build of branch master (10.99): the rules of master.
-        return (10, "library") if is_nightly(kicad) else None
+    release = kicad_release(kicad)
+    if release is None:
+        return None
+    if release is KICAD11:
+        # Series 11 before its release (branch master): the rules of master.
+        return (10, "library")
     major, _minor, patch = numbers
     if major == 8 or (major == 9 and patch <= 2):
         return major, "keep"

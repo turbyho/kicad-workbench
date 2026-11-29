@@ -49,6 +49,7 @@ from ..parsers.sch_geometry import (
     placed_pins,
     placed_symbols,
     placement,
+    saved_orientation,
     symbol_orientation,
     symbol_unit,
     to_mm,
@@ -882,9 +883,9 @@ def _symbol_position(requested: Placement, pins: list[LibraryPin], grid: int) ->
     the pins without the type no_connect decide (KiCad 9 and later do not
     check these pins). Else, and for a symbol with no pins, the position of
     the symbol goes on the grid on that axis, as in the symbol placement of
-    KiCad.
+    KiCad. The offsets of the pins turn with the angle and the mirror of the symbol.
     """
-    origin = Placement(0, 0)
+    origin = Placement(0, 0, requested.angle, requested.mirror)
     offsets = [(pin, origin.sheet_position(pin)) for pin in pins]
     connected = [(pin, offset) for pin, offset in offsets if pin.type != "no_connect"]
     position = []
@@ -896,7 +897,7 @@ def _symbol_position(requested: Placement, pins: list[LibraryPin], grid: int) ->
                 remainder = found.pop()
                 break
         position.append(align(value, grid, remainder))
-    return Placement(position[0], position[1])
+    return Placement(position[0], position[1], requested.angle, requested.mirror)
 
 
 def _off_grid_text(items: list[str], settings: SchematicSettings, installed: Severity) -> str:
@@ -961,12 +962,17 @@ def _grid_note(settings: SchematicSettings | _NoGrid) -> str:
 _SHOWN_FIELDS = ("Reference", "Value")
 
 
-def _placed_property(field: PlacedField, x: float, y: float, text: str | None) -> str:
-    """Return the (property ...) of a placed symbol at (x, y).
+def _placed_property(field: PlacedField, where: Placement, text: str | None) -> str:
+    """Return the (property ...) of a placed symbol at a placement.
 
     KiCad copies the field of the definition and puts it at the position of
     the symbol plus the position in the library (SCH_SYMBOL::UpdateFields).
-    The library has its Y axis up, the sheet down.
+    The library has its Y axis up, the sheet down. The saver writes the position of
+    SCH_FIELD::GetPosition: the offset turns with the rotation and the mirror of the
+    symbol (Placement.sheet_point). The angle and the justification of the text stay
+    as in the library: KiCad draws the text of a field of a symbol at 90 or 270 degrees
+    turned by 90 degrees (SCH_FIELD::GetDrawRotation), and justifies it for the
+    transform of the symbol.
 
     Args:
         text: The new text. None keeps the text of the definition.
@@ -981,7 +987,8 @@ def _placed_property(field: PlacedField, x: float, y: float, text: str | None) -
         # A field with the default values of LIB_SYMBOL (the text size of
         # EDA_TEXT is the default of the parser).
         hide = "" if field.name in _SHOWN_FIELDS else " (effects (hide yes))"
-        return f"(property {quote(field.name)} {quote(text or '')} (at {_mm(x)} {_mm(y)} 0){hide})"
+        at = _xy(where.sheet_point(0, 0))
+        return f"(property {quote(field.name)} {quote(text or '')} (at {at} 0){hide})"
     atoms = property_atoms(node)
     edits: list[tuple[int, int, str]] = []
     if atoms[0].value != field.name:
@@ -994,7 +1001,7 @@ def _placed_property(field: PlacedField, x: float, y: float, text: str | None) -
     at = node.first("at")
     lx, ly = (at.number(0, 0.0), at.number(1, 0.0)) if at else (0.0, 0.0)
     angle = at.value(2, "0") if at else "0"
-    new_at = f"(at {_mm(x + lx)} {_mm(y - ly)} {angle})"
+    new_at = f"(at {_xy(where.sheet_point(lx, ly))} {angle})"
     if at is not None:
         edits.append((at.start, at.end, new_at))
     else:
@@ -1043,8 +1050,7 @@ def _placed_symbol(
     fields: list[PlacedField],
     lib_id: str,
     texts: dict[str, str | None],
-    x: float,
-    y: float,
+    where: Placement,
     unit: int,
     pins: list[str],
     instance: tuple[str, str],
@@ -1055,7 +1061,8 @@ def _placed_symbol(
     The SCH_SYMBOL constructor copies the fields (UpdateFields) and the flags
     of the definition. The instance holds the reference of the sheet path.
 
-    A file of KiCad 10 gets the symbol of saveSymbol of KiCad 10.0.8: (unit ...),
+    A file of KiCad 10 gets the symbol of saveSymbol of KiCad 10.0.8: (at x y angle) and
+    (mirror ...) of the saved form of the orientation (saved_orientation), (unit ...),
     (body_style 1) (the tool places the first body style), the five flags (also
     in_pos_files and dnp), (uuid ...), the properties in the order of saveField
     (_kicad_10_property), the pins and the instances; insert it with
@@ -1064,6 +1071,8 @@ def _placed_symbol(
 
     Args:
         texts: The new text of a field by name. None keeps the library text.
+        where: The position, the angle and the mirror. A file of KiCad 8 or 9 gets only
+            0 degrees with no mirror (the caller refuses an other orientation).
         pins: The pin numbers (lib_symbols.symbol_pins).
         instance: (project name, sheet UUID path).
         version: The file version of the schematic.
@@ -1075,13 +1084,15 @@ def _placed_symbol(
             for nodes in [definition.children(head)]
         ]
         properties = [
-            _kicad_10_property(_placed_property(field, x, y, texts.get(field.name)))
+            _kicad_10_property(_placed_property(field, where, texts.get(field.name)))
             for field in fields
         ]
         project, sheet = instance
+        angle, mirror = saved_orientation(where)
+        at = f"(at {_xy((where.x, where.y))} {angle})" + (f" (mirror {mirror})" if mirror else "")
         return " ".join(
             [
-                f"(symbol (lib_id {quote(lib_id)}) (at {_mm(x)} {_mm(y)} 0) (unit {unit})",
+                f"(symbol (lib_id {quote(lib_id)}) {at} (unit {unit})",
                 "(body_style 1)",
                 *flags,
                 "(dnp no)",
@@ -1100,13 +1111,13 @@ def _placed_symbol(
     pos_files = definition.children("in_pos_files")
     if pos_files:
         flags.append(f"(in_pos_files {pos_files[-1].value(0, 'yes')})")
-    properties = [
-        _placed_property(field, x, y, texts.get(field.name)) for field in fields
-    ]
+    if (where.angle, where.mirror) != (0, ""):
+        raise InputError("a symbol of a KiCad 8 or 9 file gets only 0 degrees with no mirror")
+    properties = [_placed_property(field, where, texts.get(field.name)) for field in fields]
     pin_lines = [f'(pin {quote(pin)} (uuid "{uuid.uuid4()}"))' for pin in pins]
     project, sheet = instance
     lines = [
-        f"(symbol (lib_id {quote(lib_id)}) (at {_mm(x)} {_mm(y)} 0) (unit {unit})",
+        f"(symbol (lib_id {quote(lib_id)}) (at {_xy((where.x, where.y))} 0) (unit {unit})",
         " ".join(flags) + " (dnp no)",
         f'(uuid "{uuid.uuid4()}")',
         *properties,
@@ -1116,6 +1127,20 @@ def _placed_symbol(
         ")",
     ]
     return indent("\n".join(lines), 1)
+
+
+def _orientation_text(where: Placement) -> str:
+    """Return the angle and the mirror of a placed symbol for the output, with the form
+    that KiCad saves when it is different (saved_orientation)."""
+
+    def shown(angle: int, mirror: str) -> str:
+        return f"{angle}°" + (f", mirror {mirror}" if mirror else ", no mirror")
+
+    text = shown(where.angle, where.mirror)
+    saved = saved_orientation(where)
+    if saved != (where.angle, where.mirror):
+        text += f" (the same orientation as {shown(*saved)}: KiCad saves it so)"
+    return text
 
 
 def _label_position(
@@ -1432,6 +1457,8 @@ def _add_component_from_library_sync(
     unit: int,
     sheet_path: str,
     snap_to_grid: bool,
+    angle: int,
+    mirror: str,
 ) -> str:
     """The work of add_component_from_library. The function blocks (file reads, the parse, the
     save): the tool runs it with _run_edit."""
@@ -1443,6 +1470,13 @@ def _add_component_from_library_sync(
     if isinstance(version, str):
         return version
     lib_id = f"{library_name}:{symbol_name}"
+    if (angle, mirror) != (0, "") and release_of_schematic(version).series < 10:
+        return (
+            f"❌ Cannot add component {lib_id} at {angle} degrees"
+            f"{f' with the mirror {mirror}' if mirror else ''}: the tool rotates and mirrors "
+            "a symbol only in a file of KiCad 10 or later. Place it at 0 degrees with no "
+            "mirror, or rotate it in KiCad."
+        )
     try:
         project = schematic_project_file(path)
     except AmbiguousRootError as e:
@@ -1495,7 +1529,7 @@ def _add_component_from_library_sync(
     try:
         pins = symbol_pins(definition_node)
         unit_pins = library_pins(definition_node, 1, {unit})
-        requested = Placement(iu(x), iu(y))
+        requested = Placement(iu(x), iu(y), angle, mirror)
         where = requested
         touches = False
         connects = []
@@ -1522,8 +1556,7 @@ def _add_component_from_library_sync(
             fields,
             lib_id,
             {"Reference": reference, "Value": value, "Footprint": footprint or None},
-            to_mm(where.x),
-            to_mm(where.y),
+            where,
             unit,
             pins,
             (project.stem, sheet.path),
@@ -1554,7 +1587,7 @@ def _add_component_from_library_sync(
             group = off_grid_nc if pin.type == "no_connect" else off_grid
             group.append(f"pin {pin.number} at {_shown(position)}")
     position = _shown((where.x, where.y))
-    if where != requested:
+    if (where.x, where.y) != (requested.x, requested.y):
         position += (
             f", moved to the connection grid of {_mm(to_mm(grid))} mm from "
             f"{_shown((requested.x, requested.y))}"
@@ -1607,6 +1640,7 @@ def _add_component_from_library_sync(
 **Reference:** {reference}
 **Value:** {value}
 **Position:** {position}
+**Orientation:** {_orientation_text(where)}
 **Lib ID:** {lib_id}
 **Sheet:** {sheet.shown}
 **Symbol definition:** {definition}
@@ -1630,6 +1664,8 @@ async def add_component_from_library(
     unit: int = 1,
     sheet_path: str = "",
     snap_to_grid: bool = True,
+    angle: int = 0,
+    mirror: str = "",
 ) -> str:
     """Add a symbol of a KiCad symbol library to the schematic.
 
@@ -1646,6 +1682,18 @@ async def add_component_from_library(
     exclude_from_sim, in_bom, on_board and in_pos_files of the library symbol,
     and the reference of its sheet path, as KiCad places a symbol. The tool
     does not move the fields (KiCad: autoplace).
+
+    The angle and the mirror are the orientation of the Symbol Properties dialog of
+    KiCad: first the rotation counterclockwise, then the mirror. The pins and the
+    fields turn and mirror with the body around the symbol origin, as the keys R, X
+    and Y of the schematic editor do with no autoplace (SCH_SYMBOL::Rotate and
+    SetOrientation): each field keeps its place next to the body. The angle and the
+    justification of the field text stay as in the library: KiCad draws the text of a
+    field at 90 or 270 degrees turned by 90 degrees, thus a text that is horizontal in
+    the library is vertical on a symbol at 90 degrees, and KiCad changes the side of
+    the justification for the mirror. This is what KiCad shows, not a defect.
+    KiCad saves one form for each orientation: for example 180 degrees with the mirror
+    x is 0 degrees with the mirror y. The output tells the form that the file gets.
 
     With KiCad 10.0, the copy of the library symbol and its fields are the text of a
     save of the library in kicad-cli (a library that KiCad did not save gets the
@@ -1664,9 +1712,10 @@ async def add_component_from_library(
     meet (from KiCad 10.0.8, a wire through the point counts its two
     directions).
 
-    The tool places the symbol at 0 degrees, with no mirror, in body style 1. It
-    cannot rotate or mirror a symbol, and cannot place an other body style (De
-    Morgan): tell the user to do this in KiCad. One call places one unit: for the
+    The tool places the symbol in body style 1. It cannot place an other body style
+    (De Morgan): tell the user to do this in KiCad. A file of KiCad 8 or 9 gets only 0
+    degrees with no mirror (the rotation and the mirror are for KiCad 10 and later).
+    One call places one unit: for the
     other units of a package, call the tool again with the same reference and the
     next unit. The tool does not check that the reference is unique in the project:
     run_erc finds a duplicate reference.
@@ -1699,9 +1748,13 @@ async def add_component_from_library(
             from a connection point of the sheet (a pin, a wire, a label), the
             symbol stays at x, y. False: use x, y as they are. The output
             tells the pins off the grid.
+        angle: The rotation counterclockwise in degrees: 0, 90, 180 or 270.
+        mirror: "" (no mirror), "x" (around the X axis: the top and the bottom
+            change places; "Mirror Vertically", key Y in KiCad) or "y" (around the Y
+            axis: the left and the right change places; "Mirror Horizontally", key X).
 
     Returns:
-        The placed symbol and its position, the junctions and the changed wires,
+        The placed symbol, its position and orientation, the junctions and the changed wires,
         the pins off the connection grid, and the notes.
     """
     for field, text in (("Reference", reference), ("Value", value), ("Footprint", footprint)):
@@ -1709,6 +1762,10 @@ async def add_component_from_library(
             return error
     if not (math.isfinite(x) and math.isfinite(y)):
         return f"❌ The position ({x}, {y}) is not a position in mm."
+    if angle not in (0, 90, 180, 270):
+        return f"❌ The angle {angle} is not 0, 90, 180 or 270."
+    if mirror not in ("", "x", "y"):
+        return f'❌ The mirror {mirror!r} is not "", "x" or "y".'
     try:
         return await _run_edit(
             _add_component_from_library_sync,
@@ -1723,6 +1780,8 @@ async def add_component_from_library(
             unit,
             sheet_path,
             snap_to_grid,
+            angle,
+            mirror,
         )
     except Exception as e:
         return error_answer(e, "Error adding component")

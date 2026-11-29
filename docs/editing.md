@@ -46,6 +46,15 @@ from kicad-cli, to find the global library table.
   positions, the flags `in_bom`, `on_board`, `exclude_from_sim` and `in_pos_files` of
   the library symbol, and the reference of its sheet path, as KiCad places a symbol.
 - The tool does not move the fields (KiCad: autoplace).
+- `angle` (0, 90, 180 or 270, counterclockwise) and `mirror` (`"x"`: around the X axis,
+  "Mirror Vertically", key Y; `"y"`: around the Y axis, "Mirror Horizontally", key X)
+  are the orientation of the Symbol Properties dialog: first the rotation, then the
+  mirror. The pins and the fields turn and mirror with the body around the symbol
+  origin, as the keys R, X and Y of the schematic editor with no autoplace. The text
+  angle and the justification of each field stay as in the library: KiCad draws them
+  for the orientation of the symbol. KiCad saves one form for each orientation (for
+  example 180 degrees with the mirror x is 0 degrees with the mirror y), and the file
+  gets that form. Only a file of KiCad 10 or later gets an orientation.
 - A sheet file that the hierarchy uses more than one time needs `sheet_path`: the
   sheet that gets the reference.
 

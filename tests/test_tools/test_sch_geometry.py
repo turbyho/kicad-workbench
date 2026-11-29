@@ -12,6 +12,7 @@ from kicad_workbench.parsers.sch_geometry import (
     placed_pins,
     placed_units,
     placement,
+    saved_orientation,
 )
 from kicad_workbench.parsers.sch_junctions import read_sheet
 from kicad_workbench.parsers.sexpr import parse
@@ -73,6 +74,42 @@ def test_pin_position_in_the_sheet(angle, mirror, position):
     assert Placement(0, 0, angle, mirror).sheet_position(PIN) == position
     x, y = position
     assert Placement(1000, 2000, angle, mirror).sheet_position(PIN) == (x + 1000, y + 2000)
+
+
+def test_a_field_point_turns_as_a_pin():
+    # SCH_FIELD::GetPosition and SCH_PIN::GetPosition use the transform of the symbol.
+    for angle in (0, 90, 180, 270):
+        for mirror in ("", "x", "y"):
+            where = Placement(1000, 2000, angle, mirror)
+            assert where.sheet_point(PIN.x, PIN.y) == where.sheet_position(PIN)
+
+
+@pytest.mark.parametrize(
+    "angle, mirror, saved",
+    [
+        # SCH_SYMBOL::GetOrientation gives the first orientation of its list with the
+        # transform; saveSymbol writes it (spike/kicad-versions/orientation_check.py
+        # compares the save of the schematic editor of KiCad 10.0.8).
+        (0, "", (0, "")),
+        (90, "", (90, "")),
+        (180, "", (180, "")),
+        (270, "", (270, "")),
+        (0, "x", (0, "x")),
+        (0, "y", (0, "y")),
+        (90, "x", (90, "x")),
+        (90, "y", (270, "x")),
+        (180, "x", (0, "y")),
+        (180, "y", (0, "x")),
+        (270, "x", (270, "x")),
+        (270, "y", (90, "x")),
+    ],
+)
+def test_saved_orientation(angle, mirror, saved):
+    assert saved_orientation(Placement(0, 0, angle, mirror)) == saved
+    # The saved form has the same transform: the pins are at the same positions.
+    assert Placement(0, 0, *saved).sheet_position(PIN) == Placement(
+        0, 0, angle, mirror
+    ).sheet_position(PIN)
 
 
 DEFINITION = """(symbol "Lib:U"

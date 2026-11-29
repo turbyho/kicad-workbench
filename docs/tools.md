@@ -181,7 +181,7 @@ KiCad. `create_kicad_project` makes new files. See [editing.md](editing.md).
 | Tool | What it does |
 |---|---|
 | `create_kicad_project(project_path, project_name, title?, company?, template?, overwrite?)` | A new project as the project manager of the installed KiCad makes it: "New Project", or "New Project from Template" (see [editing.md](editing.md)) |
-| `add_component_from_library(file_path, library_name, symbol_name, reference, value, footprint?, x?, y?, unit?, sheet_path?, snap_to_grid?)` | Places a symbol of a library, as the schematic editor places it |
+| `add_component_from_library(file_path, library_name, symbol_name, reference, value, footprint?, x?, y?, unit?, sheet_path?, snap_to_grid?, angle?, mirror?)` | Places a symbol of a library, as the schematic editor places it, also rotated and mirrored (the fields turn with the body) |
 | `add_wire(file_path, points, snap_to_grid?)` | A wire through two or more points, with the junctions and the wire changes of the schematic editor |
 | `add_label(file_path, text, x, y, orientation?, snap_to_grid?)` | A local label |
 | `add_no_connect(file_path, reference?, pin?, x?, y?, snap_to_grid?)` | A no-connect flag on a pin of a component, or at x and y, in the save order of KiCad. No second flag at one point; a warning when no pin and no wire end is at the point (ERC: `no_connect_dangling`) |

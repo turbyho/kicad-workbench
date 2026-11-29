@@ -140,6 +140,93 @@ class TestFields:
         assert props["Value"].first("effects") is None
 
 
+class TestOrientation:
+    """The angle and the mirror: the fields turn with the body around the symbol origin,
+    as SCH_SYMBOL::Rotate and SetOrientation of KiCad 10.0.8 do with no autoplace
+    (spike/kicad-versions/orientation_check.py compares the keys R, X and Y of the
+    schematic editor)."""
+
+    def at(self, sch: Path) -> tuple[list[str], str | None]:
+        node = placed(sch)[0]
+        mirror = node.first("mirror")
+        return [node.first("at").value(i) for i in range(3)], (mirror.value(0) if mirror else None)
+
+    def test_rotation(self, tmp_path, lib):
+        sch = write_schematic(tmp_path, 20260306)
+        answer = add(sch, angle=90)
+        assert "**Orientation:** 90°, no mirror\n" in answer
+        assert self.at(sch) == (["100", "50", "90"], None)
+        got = fields(placed(sch)[0])
+        # The library offset (2.032, 1.5) is (2.032, -1.5) in the sheet; 90 degrees
+        # counterclockwise gives (-1.5, -2.032). The text angle stays 90.
+        assert got["Reference"] == ("R1", ["98.5", "47.968", "90"])
+        assert got["Value"] == ("1k", ["102", "50", "90"])
+        assert got["Footprint"][1] == ["100", "51.778", "90"]
+        assert got["Datasheet"][1] == ["100", "50", "0"]
+
+    def test_mirror(self, tmp_path, lib):
+        sch = write_schematic(tmp_path, 20260306)
+        assert "✅" in add(sch, mirror="y")
+        assert self.at(sch) == (["100", "50", "0"], "y")
+        got = fields(placed(sch)[0])
+        assert got["Reference"][1] == ["97.968", "48.5", "90"]
+        sch.unlink()
+        sch = write_schematic(tmp_path, 20260306)
+        assert "✅" in add(sch, mirror="x")
+        assert self.at(sch) == (["100", "50", "0"], "x")
+        assert fields(placed(sch)[0])["Reference"][1] == ["102.032", "51.5", "90"]
+
+    def test_the_form_that_kicad_saves(self, tmp_path, lib):
+        sch = write_schematic(tmp_path, 20260306)
+        answer = add(sch, angle=180, mirror="x")
+        assert (
+            "**Orientation:** 180°, mirror x (the same orientation as 0°, mirror y: "
+            "KiCad saves it so)" in answer
+        )
+        assert self.at(sch) == (["100", "50", "0"], "y")
+        # The fields of the two forms are at the same positions.
+        assert fields(placed(sch)[0])["Reference"][1] == ["97.968", "48.5", "90"]
+
+    def test_the_mirror_follows_the_position(self, tmp_path, lib):
+        sch = write_schematic(tmp_path, 20260306)
+        assert "✅" in add(sch, angle=270, mirror="x")
+        text = sch.read_text(encoding="utf-8")
+        assert "(at 100 50 270)\n\t\t(mirror x)\n\t\t(unit 1)" in text
+
+    def test_pins_turn_with_the_symbol(self, tmp_path, lib):
+        sch = write_schematic(tmp_path, 20260306)
+        # Pin 1 is at (0, 3.81) of the library: at 90 degrees it is at (96.19, 50).
+        # A wire through the two pins: the tool cuts the part between them.
+        assert "✅" in asyncio.run(
+            schematic_editor.add_wire(str(sch), [[90, 50], [110, 50]], snap_to_grid=False)
+        )
+        answer = add(sch, angle=90)
+        assert "96.19" in answer and "103.81" in answer
+
+    @pytest.mark.parametrize("version", [20231120, 20250114])
+    def test_kicad_8_and_9_files_get_no_orientation(self, tmp_path, lib, version):
+        sch = write_schematic(tmp_path, version)
+        before = sch.read_bytes()
+        answer = add(sch, angle=90)
+        assert answer.startswith("❌") and "only in a file of KiCad 10 or later" in answer
+        assert sch.read_bytes() == before
+
+    @pytest.mark.parametrize(
+        "kwargs, message",
+        [
+            ({"angle": 45}, "The angle 45 is not 0, 90, 180 or 270."),
+            ({"angle": -90}, "The angle -90 is not 0, 90, 180 or 270."),
+            ({"mirror": "xy"}, "The mirror 'xy' is not"),
+        ],
+    )
+    def test_bad_orientation(self, tmp_path, lib, kwargs, message):
+        sch = write_schematic(tmp_path, 20260306)
+        before = sch.read_bytes()
+        answer = add(sch, **kwargs)
+        assert answer.startswith("❌") and message in answer
+        assert sch.read_bytes() == before
+
+
 class TestFlags:
     def test_flags_of_the_library(self, tmp_path, lib):
         """saveSymbol of KiCad 10.0.8 writes the five flags always (in_pos_files "yes"

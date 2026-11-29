@@ -87,7 +87,16 @@ class Placement:
 
     def sheet_position(self, pin: LibraryPin) -> Point:
         """Return the position of a pin of the definition in the sheet, in IU."""
-        x, y = iu(pin.x), -iu(pin.y)
+        return self.sheet_point(pin.x, pin.y)
+
+    def sheet_point(self, x_mm: float, y_mm: float) -> Point:
+        """Return the position in the sheet, in IU, of a point (in mm) of the definition.
+
+        A pin and a field of a placed symbol use the same transform: SCH_PIN::GetPosition
+        and SCH_FIELD::GetPosition (KiCad 10.0.8) transform the offset from the symbol
+        position. The saver writes the field at this position (saveField).
+        """
+        x, y = iu(x_mm), -iu(y_mm)
         if self.angle == 90:
             x, y = y, -x
         elif self.angle == 180:
@@ -215,6 +224,23 @@ def symbol_orientation(where: Placement) -> int:
         if temp == transform:
             return orientation
     return SYM_NORMAL
+
+
+# SCH_IO_KICAD_SEXPR::saveSymbol: the angle of each rotation of GetOrientation.
+_SAVED_ANGLES = {SYM_ORIENT_90: 90, SYM_ORIENT_180: 180, SYM_ORIENT_270: 270}
+
+
+def saved_orientation(where: Placement) -> tuple[int, str]:
+    """Return the angle and the mirror that KiCad saves for a placed symbol (KiCad 10.0.8).
+
+    saveSymbol writes the angle and the mirror of GetOrientation (symbol_orientation),
+    thus one transform has one saved form: for example 180 degrees with the mirror x is
+    the transform of 0 degrees with the mirror y, and KiCad saves "(at x y 0)
+    (mirror y)".
+    """
+    orientation = symbol_orientation(where)
+    mirror = "x" if orientation & SYM_MIRROR_X else "y" if orientation & SYM_MIRROR_Y else ""
+    return _SAVED_ANGLES.get(orientation & ~(SYM_MIRROR_X | SYM_MIRROR_Y), 0), mirror
 
 
 def placement(symbol: Node) -> Placement:

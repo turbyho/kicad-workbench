@@ -66,6 +66,7 @@ from ..parsers.sexpr import (
     Node,
     edited,
     indent,
+    kicad_layout,
     parse,
     property_atoms,
     property_field,
@@ -280,11 +281,16 @@ def _append_top_level(content: str, entry: str) -> str:
     return content[:end] + entry + "\n" + content[end:]
 
 
-# The save order of the items of a sheet (SCH_IO_KICAD_SEXPR::Format of KiCad 10.0.8:
-# a multiset by the type, KICAD_T of include/core/typeinfo.h, then by the UUID, KIID
-# operator<), by the head of the item in the file. A top-level polyline with 2 points
-# is a SCH_LINE (a graphic line), with more points a SCH_SHAPE
-# (SCH_IO_KICAD_SEXPR_PARSER::ParseSchematic).
+# The save order of the items of a sheet of KiCad 10: SCH_IO_KICAD_SEXPR::Format of
+# KiCad 10.0.8 saves them in a multiset by the type (the order of KICAD_T in
+# include/core/typeinfo.h), then by the UUID (KIID operator<). The heads of the items in
+# the file, for each type in that order. A top-level polyline with 2 points is a
+# SCH_LINE (a graphic line), with more points a SCH_SHAPE ("polyline+",
+# SCH_IO_KICAD_SEXPR_PARSER::ParseSchematic). KiCad 8.0.9 and 9.0.9 have an other order
+# of the types (typeinfo.h), and their kicad-cli cannot save a schematic again ("sch
+# upgrade" is from KiCad 10): the rule is only for a file of KiCad 10 and later, which
+# spike/kicad-versions/save_order_check.py compares with the save of KiCad. Series 11
+# has the order of 10 (step 4 of "KiCad series: plan" waits).
 _SAVE_ORDER = {
     head: rank
     for rank, heads in enumerate(
@@ -312,9 +318,14 @@ _SAVE_ORDER = {
 }
 
 
+# The lists that SCH_IO_KICAD_SEXPR::Format saves after the items of a sheet.
+_AFTER_ITEMS = ("sheet_instances", "symbol_instances", "embedded_fonts", "embedded_files")
+
+
 def _save_rank(node: Node) -> int | None:
-    """The rank of a top-level item in _SAVE_ORDER, or None for a header or trailer
-    item (version, lib_symbols, sheet_instances, embedded_fonts and the others)."""
+    """The rank of a top-level item in the save order (_SAVE_ORDER), or None for a
+    header or trailer item (version, lib_symbols, sheet_instances, embedded_fonts and
+    the others)."""
     head = node.head
     if head == "polyline":
         pts = node.first("pts")
@@ -323,16 +334,26 @@ def _save_rank(node: Node) -> int | None:
     return _SAVE_ORDER.get(head)
 
 
-def _insert_in_save_order(content: str, entry: str, head: str, item_uuid: str) -> str:
-    """Insert a top-level item (entry: its lines, each line with its tabs and "\\n") at
-    its place in the save order of KiCad (_SAVE_ORDER, then the UUID): a save in
-    KiCad then keeps the place of the item. The other items stay where they are.
+def _insert_in_save_order(content: str, item: str, version: int) -> str:
+    """Insert a new top-level item (item: its text, any layout) in the layout of KiCad
+    (sexpr.kicad_layout) at its place in the save order of KiCad 10 (_SAVE_ORDER, then
+    the UUID): a save in KiCad then keeps the item as it is. The other items stay where
+    they are. In a file of KiCad 8 or 9 the item goes at the end of the sheet, as
+    before (no check of the save order of these releases, see _SAVE_ORDER).
 
     The item goes before the first item that KiCad saves after it, else after the last
-    item of the sheet (before sheet_instances), else at the end of the root list.
+    item of the sheet, else before the first list that KiCad saves after the items
+    (_AFTER_ITEMS: sheet_instances, embedded_fonts and the others), else at the end of
+    the root list.
     """
+    node = parse(item)
+    entry = kicad_layout(item, 1)
+    uuid_node = node.first("uuid")
+    item_uuid = uuid_node.value(0, "") if uuid_node is not None else ""
+    if release_of_schematic(version).series < 10:
+        return _append_top_level(content, entry)
     root = parse(content)
-    rank = _SAVE_ORDER[head]
+    rank = _save_rank(node)
     last = None
     for node in root.children():
         node_rank = _save_rank(node)
@@ -345,10 +366,25 @@ def _insert_in_save_order(content: str, entry: str, head: str, item_uuid: str) -
             return content[:start] + entry + content[start:]
         last = node
     if last is None:
-        return _append_top_level(content, entry)
+        after = next((n for n in root.children() if n.head in _AFTER_ITEMS), None)
+        # Before that list, else before the ")" of the root list, on a line of its own.
+        start = after.start if after is not None else root.end - 1
+        line_start = content.rfind("\n", 0, start) + 1
+        if content[line_start:start].strip():
+            return content[:start] + "\n" + entry + content[start:]
+        return content[:line_start] + entry + content[line_start:]
     end = content.find("\n", last.end)
     end = len(content) if end < 0 else end + 1
     return content[:end] + entry + content[end:]
+
+
+def _relayout(content: str, node: Node, text: str) -> str:
+    """The text of a changed list of the file (text: any layout) in the layout of
+    KiCad at the place of node: the indent of the line of the node."""
+    line_start = content.rfind("\n", 0, node.start) + 1
+    before = content[line_start : node.start]
+    depth = len(before) - len(before.lstrip("\t"))
+    return kicad_layout(text, depth).lstrip("\t").rstrip("\n")
 
 
 _LABEL_SHAPES = ("input", "output", "bidirectional", "tri_state", "passive")
@@ -744,24 +780,24 @@ def _junction_rules(version: int) -> int:
 def _line_text(line: Line) -> str:
     head = "bus" if line.bus else "wire"
     return (
-        f"\t({head} (pts (xy {_xy(line.start)}) (xy {_xy(line.end)}))\n"
-        f"\t\t{line.stroke_text}\n"
-        f'\t\t(uuid "{line.uuid}")\n'
-        "\t)"
+        f"({head} (pts (xy {_xy(line.start)}) (xy {_xy(line.end)})) {line.stroke_text} "
+        f'(uuid "{line.uuid}"))'
     )
 
 
-def _apply_sheet(content: str, sheet: Sheet) -> str:
+def _apply_sheet(content: str, sheet: Sheet, version: int) -> str:
     """Write the changes of a sheet (sch_junctions) into the text that it comes from.
 
-    A changed line of the file gets its new ends, a removed line goes, and the
-    new lines and junctions go to the end of the sheet.
+    A changed line of the file gets its new ends, a removed line goes, and the new
+    lines and junctions go to their place in the save order of KiCad, in the layout of
+    KiCad (_insert_in_save_order).
     """
     edits = []
     for line in sheet.lines:
         if line.edited_in_file:
             pts = line.node.first("pts")
-            edits.append((pts.start, pts.end, f"(pts (xy {_xy(line.start)}) (xy {_xy(line.end)}))"))
+            text = f"(pts (xy {_xy(line.start)}) (xy {_xy(line.end)}))"
+            edits.append((pts.start, pts.end, _relayout(content, pts, text)))
     for node in [line.node for line in sheet.removed] + sheet.removed_junctions:
         start = content.rfind("\n", 0, node.start) + 1
         if content[start : node.start].strip():
@@ -780,17 +816,17 @@ def _apply_sheet(content: str, sheet: Sheet) -> str:
             names.remove(member)
     for members, names in members_of.values():
         text = "(members" + "".join(f" {quote(name)}" for name in names) + ")"
-        edits.append((members.start, members.end, text))
+        edits.append((members.start, members.end, _relayout(content, members, text)))
     for start, end, text in sorted(edits, reverse=True):
         content = content[:start] + text + content[end:]
-    entries = [_line_text(line) for line in sheet.lines if line.node is None]
-    entries += [
-        f"\t(junction (at {_xy(point)}) (diameter 0) (color 0 0 0 0)\n"
-        f'\t\t(uuid "{uuid.uuid4()}")\n'
-        "\t)"
+    items = [_line_text(line) for line in sheet.lines if line.node is None]
+    items += [
+        f'(junction (at {_xy(point)}) (diameter 0) (color 0 0 0 0) (uuid "{uuid.uuid4()}"))'
         for point in sheet.added_junctions
     ]
-    return _append_top_level(content, "\n".join(entries)) if entries else content
+    for item in items:
+        content = _insert_in_save_order(content, item, version)
+    return content
 
 
 def _junction_report(sheet: Sheet) -> str:
@@ -1139,13 +1175,11 @@ def _add_pin_label_sync(
     angle, where, note = target.angle, target.where, target.note
 
     justify = label_justify(kind, angle)
+    version = writable_schematic_version(path, content)
+    if isinstance(version, str):
+        return version
     # A global label has the field of the references to the other sheets.
-    references = ""
-    if kind == "global_label":
-        version = writable_schematic_version(path, content)
-        if isinstance(version, str):
-            return version
-        references = _intersheet_refs_field(point, version)
+    references = _intersheet_refs_field(point, version) if kind == "global_label" else ""
     entry = (
         f"\t({kind} {quote(name)} (shape {shape}) (at {_xy(point)} {angle})\n"
         f"\t\t(effects (font (size 1.27 1.27)) (justify {justify}))\n"
@@ -1153,7 +1187,8 @@ def _add_pin_label_sync(
         f"{references}"
         f"\t)\n"
     )
-    open_error, saved = _save(cancelled, path, _append_top_level(content, entry), stamp)
+    content = _insert_in_save_order(content, entry, version)
+    open_error, saved = _save(cancelled, path, content, stamp)
     if open_error:
         return open_error
     word = "Global label" if kind == "global_label" else "Hierarchical label"
@@ -1432,7 +1467,7 @@ def _add_component_from_library_sync(
         )
     except UnknownJunctionError as e:
         return f"❌ Cannot add component {lib_id}: {e}"
-    content = _apply_sheet(content, items)
+    content = _apply_sheet(content, items, version)
     content = _append_top_level(content, "\n" + component_entry)
 
     off_grid, off_grid_nc = [], []
@@ -1686,7 +1721,7 @@ def _add_wire_sync(
             "✅ No change: the sheet has this wire already (KiCad: CleanUp removes a "
             "wire with the ends of an other wire)."
         )
-    content = _apply_sheet(content, sheet)
+    content = _apply_sheet(content, sheet, version)
     off_grid_text = ""
     if not isinstance(settings, _NoGrid):
         off_grid = [
@@ -1844,7 +1879,10 @@ def _add_label_sync(
         f'\t\t(uuid "{uuid.uuid4()}")\n'
         "\t)\n"
     )
-    content = _append_top_level(content, label_entry)
+    version = writable_schematic_version(path, content)
+    if isinstance(version, str):
+        return version
+    content = _insert_in_save_order(content, label_entry, version)
 
     open_error, saved = _save(cancelled, path, content, stamp)
     if open_error:
@@ -1881,9 +1919,11 @@ def _add_no_connect_sync(
     # flag at the same point.
     if point in sheet.no_connects:
         return f"❌ The sheet has a no-connect flag at {_shown(point)}. The tool changed nothing."
-    flag_uuid = str(uuid.uuid4())
-    entry = f'\t(no_connect\n\t\t(at {_xy(point)})\n\t\t(uuid "{flag_uuid}")\n\t)\n'
-    content = _insert_in_save_order(content, entry, "no_connect", flag_uuid)
+    version = writable_schematic_version(path, content)
+    if isinstance(version, str):
+        return version
+    item = f'(no_connect (at {_xy(point)}) (uuid "{uuid.uuid4()}"))'
+    content = _insert_in_save_order(content, item, version)
     open_error, saved = _save(cancelled, path, content, stamp)
     if open_error:
         return open_error

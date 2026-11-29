@@ -23,14 +23,18 @@ def test_one_wire_for_each_segment(tmp_path):
     path = write_schematic(tmp_path, NIGHTLY_SCHEMATIC)
     result = asyncio.run(add_wire(str(path), [(10.16, 10.16), (20.32, 10.16), (20.32, 20.32)]))
     assert result.startswith("✅ Wire added: 2 segments"), result
-    assert wires(path) == [
+    assert sorted(wires(path)) == [
         [(10.16, 10.16), (20.32, 10.16)],
         [(20.32, 10.16), (20.32, 20.32)],
     ]
     text = path.read_text(encoding="utf-8")
-    uuids = {wire.first("uuid").value(0) for wire in parse(text).children("wire")}
-    assert len(uuids) == 2
-    # One wire on each line, as KiCad writes them: no blank line.
+    uuids = [wire.first("uuid").value(0) for wire in parse(text).children("wire")]
+    # The save order of KiCad: by the UUID (SCH_IO_KICAD_SEXPR::Format); the layout of
+    # KiCad, before sheet_instances, and no blank line.
+    assert len(set(uuids)) == 2 and uuids == sorted(uuids)
+    assert "\t(wire\n\t\t(pts\n\t\t\t(xy " in text
+    if "\t(sheet_instances" in text:
+        assert text.index("\t(wire") < text.index("\t(sheet_instances")
     assert "\n\n" not in text[text.index("\t(wire") :]
 
 

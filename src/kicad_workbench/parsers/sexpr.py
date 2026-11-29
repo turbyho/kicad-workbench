@@ -398,6 +398,75 @@ def removal(source: str, start: int, end: int) -> tuple[int, int, str]:
     return (start, end, "")
 
 
+# The layout of a file that KiCad 8, 9 and 10 save (KICAD_FORMAT::Prettify in the
+# normal mode; measured with "kicad-cli sch upgrade --force" of KiCad 10.0.8): a space
+# between two tokens of a list after this column is a line break, and a list (xy ...)
+# follows the list (xy ...) before it on its line while the line is shorter.
+_TOKEN_WRAP_COLUMN = 72
+_XY_COLUMN_LIMIT = 99
+
+
+def kicad_layout(text: str, depth: int = 1) -> str:
+    """Return the text of one list in the layout of a file that KiCad saves, with
+    "\\n" at the end.
+
+    - Each list starts on a new line, with one tab for each list that holds it
+      (depth for the list of the text).
+    - A list with no list in it stays on one line. A list with lists has its head and
+      its tokens on its first line, each list on its own line, and its ")" on a line
+      of its own.
+    - A list (xy ...) after a list (xy ...) is on the same line, after a space, while
+      the line has less than _XY_COLUMN_LIMIT characters (the points of a wire).
+    - One space between two tokens; a space after _TOKEN_WRAP_COLUMN (not in a list
+      (xy ...)) is a line break with the indent of the next level, and the ")" of the
+      list then is on a line of its own.
+    - Each token keeps its text (a quoted string keeps its escapes).
+    """
+    out: list[str] = []
+    column = 0
+
+    def write(piece: str) -> None:
+        nonlocal column
+        out.append(piece)
+        column = len(piece) - piece.rfind("\n") - 1 if "\n" in piece else column + len(piece)
+
+    def emit(node: Node, level: int, new_line: bool) -> None:
+        if new_line:
+            write("\n" + "\t" * level)
+        write("(")
+        wrapped = False
+        previous: Node | Atom | None = None
+        xy = node.head == "xy"
+        for item in node.items:
+            if isinstance(item, Atom):
+                if previous is not None:
+                    if xy or column < _TOKEN_WRAP_COLUMN:
+                        write(" ")
+                    else:
+                        write("\n" + "\t" * (level + 1))
+                        wrapped = True
+                write(item.text)
+            elif (
+                isinstance(previous, Node)
+                and previous.head == "xy"
+                and item.head == "xy"
+                and column < _XY_COLUMN_LIMIT
+            ):
+                write(" ")
+                emit(item, level + 1, False)
+            else:
+                emit(item, level + 1, True)
+            previous = item
+        if isinstance(previous, Node) or wrapped:
+            write("\n" + "\t" * level + ")")
+        else:
+            write(")")
+
+    root = parse(text)
+    emit(root, depth, False)
+    return "\t" * depth + "".join(out) + "\n"
+
+
 def indent(text: str, depth: int) -> str:
     """Indent the lines of the text of a list with tabs, as KiCad writes a file.
 

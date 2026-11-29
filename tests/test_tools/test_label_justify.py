@@ -51,8 +51,9 @@ def test_add_label(tmp_path, orientation, at, justify):
     out = asyncio.run(add_label(str(path), "NET", 50.8, 50.8, orientation))
     assert out.startswith("✅"), out
     text = path.read_text(encoding="utf-8")
-    assert f'(label "NET" (at 50.8 50.8 {at})' in text
-    assert f"(justify {justify}))" in text
+    # The layout of KiCad (kicad_layout).
+    assert f'\t(label "NET"\n\t\t(at 50.8 50.8 {at})\n' in text
+    assert f"\t\t\t(justify {justify})\n\t\t)\n" in text
 
 
 def test_label_justify_of_an_other_item():

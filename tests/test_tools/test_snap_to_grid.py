@@ -230,7 +230,9 @@ def wire_points(sch: Path) -> list[list[str]]:
 class TestWire:
     def test_points_move_to_the_grid(self, sch):
         result = wire(sch, [(10, 10), (20, 10), (20, 20.3)])
-        assert wire_points(sch) == [["10.16 10.16", "20.32 10.16"], ["20.32 10.16", "20.32 20.32"]]
+        assert sorted(wire_points(sch)) == sorted(
+            [["10.16 10.16", "20.32 10.16"], ["20.32 10.16", "20.32 20.32"]]
+        )
         assert (
             "Points moved to the connection grid of 1.27 mm: (10, 10) to (10.16, 10.16), "
             "(20, 10) to (20.32, 10.16), (20, 20.3) to (20.32, 20.32)." in result
@@ -241,7 +243,9 @@ class TestWire:
         assert add(sch, snap_to_grid=False).startswith("✅")
         # The vertical segment stays vertical: the second point gets the X of the pin.
         result = wire(sch, [(100, 46.19), (100, 40), (110, 40)])
-        assert wire_points(sch) == [["100 46.19", "100 39.37"], ["100 39.37", "110.49 39.37"]]
+        assert sorted(wire_points(sch)) == sorted(
+            [["100 46.19", "100 39.37"], ["100 39.37", "110.49 39.37"]]
+        )
         assert "(100, 40) to (100, 39.37), (110, 40) to (110.49, 39.37)" in result, result
         assert (
             "these points are not on the connection grid of 1.27 mm: (100, 46.19), (100, 39.37)."

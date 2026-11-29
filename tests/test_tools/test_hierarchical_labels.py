@@ -85,7 +85,7 @@ class TestHierarchicalLabel:
         assert "(at 101.6 97.79 90)" in block
         # SCH_HIERLABEL::SetSpinStyle: at 90 the text is left justified, the vertical
         # justify is the center (not written).
-        assert "(justify left))" in block
+        assert "\t\t\t(justify left)\n\t\t)" in block
         # property blocks must not carry inner uuids (KiCad 9 format)
         assert "property" not in block
 
@@ -116,7 +116,7 @@ class TestGlobalLabel:
         assert "(shape input)" in m.group(0)
         assert '(property "Intersheetrefs" "${INTERSHEET_REFS}"' in m.group(0)
         # Pin 2 of R1 is below the body: the angle 270, right justified.
-        assert "(at 101.6 105.41 270)" in m.group(0) and "(justify right))" in m.group(0)
+        assert "(at 101.6 105.41 270)" in m.group(0) and "\t\t\t(justify right)\n" in m.group(0)
         # The field as the constructor of SCH_GLOBALLABEL makes it: at the point of the
         # label (KiCad places it when the references are shown), hidden with (hide yes).
         field = m.group(0)[m.group(0).index('(property "Intersheetrefs"') :]

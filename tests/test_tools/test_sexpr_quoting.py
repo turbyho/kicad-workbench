@@ -122,7 +122,7 @@ class TestLabels:
             assert "✅" in result, result
         content = sch.read_text(encoding="utf-8")
         for kind in ("label", "global_label", "hierarchical_label"):
-            assert f"({kind} {QUOTED} " in content
+            assert f"({kind} {QUOTED}\n" in content
 
     @pytest.mark.parametrize("name", ["A\nB", "A\rB"])
     def test_line_break_is_refused(self, sch, name):

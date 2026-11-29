@@ -410,7 +410,8 @@ def _update_refusal(rules, version: str, updates: list[str], asked: set[str]) ->
             reasons.append(LIMITS["footprint_move_children"].text)
         if "locked" in asked:
             reasons.append(
-                f"The tool cannot change the lock of a footprint with KiCad {rules.name}{note}."
+                f"KiCad {rules.name} keeps the data of an update{note}, but the tool has no "
+                "change of the lock of a footprint."
             )
     return (
         "The tool cannot change the position, the rotation or the lock of a footprint: "
@@ -941,19 +942,30 @@ def _add_tracks(
             )
     with open_session() as session:
         board = session.board(board_path)
-        if vias and session.state.rules.has_limit("free_via"):
-            # A via on a track end is not free, as the PCB editor makes it.
-            ends = {_xy(point) for track in tracks for point in (track.start, track.end)}
-            alone = [v for v in vias if _xy(v) not in ends]
-            if alone:
-                raise InputError(
-                    f"{_count(len(alone), 'via')} not at an end of a new track (first: "
-                    f"{alone[0].x_mm:g}, {alone[0].y_mm:g}): KiCad "
-                    f"{session.state.rules.name} cannot add a free via"
-                    f"{rules_note(session.state.version, session.state.rules)}. "
-                    f"{LIMITS['free_via'].text} Tell the user: add such a via in the PCB "
-                    "editor. The tool changed nothing."
+        # A via on a track end is not free, as the PCB editor makes it. A via at an
+        # other point: the PCB editor makes it free or not by the items at the point
+        # (DRAWING_TOOL PlaceItem: a track, a pad or a shape with a net; else a free via
+        # with the net of a zone). The tool does not copy this rule.
+        ends = {_xy(point) for track in tracks for point in (track.start, track.end)}
+        alone = [v for v in vias if _xy(v) not in ends]
+        if alone:
+            rules = session.state.rules
+            if rules.has_limit("free_via"):
+                reason = (
+                    f"KiCad {rules.name} cannot add a free via"
+                    f"{rules_note(session.state.version, rules)}. {LIMITS['free_via'].text}"
                 )
+            else:
+                reason = (
+                    "the tool adds a via only at an end of a new track of the same call: "
+                    "the PCB editor makes a via at an other point free or not by the items "
+                    "at that point, and the tool does not copy this rule."
+                )
+            raise InputError(
+                f"{_count(len(alone), 'via')} not at an end of a new track (first: "
+                f"{alone[0].x_mm:g}, {alone[0].y_mm:g}): {reason} Tell the user: add such a "
+                "via in the PCB editor. The tool changed nothing."
+            )
         _check_net(session, board, net)
         if tracks:
             _check_layers(session, board, [track.layer for track in tracks])
@@ -1025,10 +1037,11 @@ async def ipc_add_tracks(
     board does not have. KiCad 10.0.6 must have the schematic editor closed (KiCad bug
     #24966).
 
-    When the running KiCad has the limit free_via (ipc_status), each via must be at an
-    end of a new track of the same call: an other via gives an error. A track with the
-    same start and end, and a via drill that is not smaller than the via size, give
-    an error. After an error, the tool changed nothing.
+    Each via must be at an end of a new track of the same call: an other via gives an
+    error. The PCB editor makes a via at an other point free or not by the items at that
+    point (KiCad 10.0.6 also has the limit free_via), and the tool does not copy this
+    rule. A track with the same start and end, and a via drill that is not smaller than
+    the via size, give an error. After an error, the tool changed nothing.
 
     Args:
         board_path: The path of the .kicad_pcb file that is open in the PCB editor.
@@ -1240,7 +1253,7 @@ def _add_board_outline(board_path: str, outline: list[Point], line_width_mm: flo
                 "nothing."
             )
         if existing:
-            # The tools delete no items (limit delete_results of KiCad 10.0.6).
+            # The tool deletes no items (KiCad 10.0.6 also has the limit delete_results).
             raise InputError(
                 f"The board has {_count(len(existing), 'shape')} on Edge.Cuts. The tool adds "
                 "an outline only to a board with none. Tell the user: delete the Edge.Cuts "
@@ -1277,11 +1290,12 @@ async def ipc_add_board_outline(
     editor, when the board has no Edge.Cuts shapes.
 
     KiCad adds the outline in one undo step. A board that has Edge.Cuts shapes gives an
-    error: the tools delete no items (KiCad 10.0.6 gives no result of a delete, limit
-    delete_results); the user deletes the old outline in the PCB editor. Footprints can
-    have Edge.Cuts shapes too: the tool does not count them. KiCad 10.0.6 must have the
-    schematic editor closed (KiCad bug #24966). An outline that crosses itself, has the
-    same point two times one after the other, or has no area gives an error.
+    error: the tool deletes no items (KiCad 10.0.6 also gives no result of a delete,
+    limit delete_results); the user deletes the old outline in the PCB editor.
+    Footprints can have Edge.Cuts shapes too: the tool does not count them. KiCad 10.0.6
+    must have the schematic editor closed (KiCad bug #24966). An outline that crosses
+    itself, has the same point two times one after the other, or has no area gives an
+    error.
 
     Args:
         board_path: The path of the .kicad_pcb file that is open in the PCB editor.

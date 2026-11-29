@@ -1,6 +1,6 @@
 """Tests of the IPC session (utils/ipc_client.py) and of the IPC tools with kicad-python.
 
-The tests use kicad-python 0.8.0 (the extra "test") with a fake client: the fake KiCad
+The tests use kicad-python 0.9.2 (the extra "test") with a fake client: the fake KiCad
 answers the protobuf commands as KiCad 10.0.6 answered them in the checks
 (spike/ipc/probe_3a.py, spike/kicad-versions/ipc_client_check.py and
 ipc_selection_check.py, 2026-11-15). test_ipc_rules.py has the tests that need no
@@ -33,6 +33,7 @@ from kipy.proto.common.types import (  # noqa: E402
 )
 from kipy.util.proto import unpack_any  # noqa: E402
 
+from kicad_workbench.parsers.kicad_versions import version_triple  # noqa: E402
 from kicad_workbench.tools import ipc  # noqa: E402
 from kicad_workbench.utils import ipc_client, kicad_cli  # noqa: E402
 from kicad_workbench.utils.ipc_client import IpcError  # noqa: E402
@@ -144,6 +145,9 @@ class FakeKiCad:
         # items, and a status code for each created item that fails.
         self.shapes: list[Any] = []
         self.commits: list[tuple[int, str]] = []
+        # The board file name of the document header of each BeginCommit and EndCommit
+        # (None: no header).
+        self.commit_headers: list[tuple[str, str | None]] = []
         self.created: list[Any] = []
         self.deleted: list[str] = []
         self.create_status: int | None = None
@@ -286,10 +290,23 @@ class FakeKiCad:
             layer = response.defaults.layers.add()
             layer.layer = board_pb2.BLC_EDGES
             layer.line_thickness.value_nm = 100_000
-        elif name == "BeginCommit":
-            response.id.value = "commit-1"
-        elif name == "EndCommit":
-            self.commits.append((command.action, command.message))
+        elif name in ("BeginCommit", "EndCommit"):
+            header = command.HasField("header")
+            self.commit_headers.append(
+                (name, command.header.document.board_filename if header else None)
+            )
+            # API_HANDLER_EDITOR::rejectIfMultipleEditors of KiCad 10.0.7 and 10.0.8.
+            later = version_triple(self.version) >= (10, 0, 7)
+            if later and self.schematic_open and not header:
+                raise ApiError(
+                    f"{name} without a document specified is not allowed when multiple "
+                    "editors are open",
+                    code=3,  # AS_BAD_REQUEST
+                )
+            if name == "BeginCommit":
+                response.id.value = "commit-1"
+            else:
+                self.commits.append((command.action, command.message))
         elif name == "DeleteItems":
             response.status = self.request_status
             for item in command.item_ids:
@@ -331,7 +348,7 @@ class FakeKiCad:
 
 
 class FakeClient:
-    """The KiCadClient of kicad-python 0.8.0: send, connected and the socket _conn."""
+    """The KiCadClient of kicad-python 0.9.2: send, connected and the socket _conn."""
 
     def __init__(self, kicad: FakeKiCad, socket_path, client_name):
         self.kicad = kicad
@@ -364,7 +381,7 @@ def kicad(monkeypatch, tmp_path):
         return client
 
     monkeypatch.setattr(ipc_client, "_new_client", new_client)
-    monkeypatch.setattr(ipc_client, "kicad_python_version", lambda: "0.8.0")
+    monkeypatch.setattr(ipc_client, "kicad_python_version", lambda: ipc_client.KICAD_PYTHON_VERSION)
     return fake
 
 
@@ -617,10 +634,32 @@ def test_describe_an_item_with_no_data(kicad):
 
 
 def test_describe_an_unknown_type(kicad):
-    unknown = Any(type_url="type.googleapis.com/kiapi.board.types.Table", value=b"")
+    """A type that unpack_any of kicad-python 0.9.2 does not know (a table cell is not a
+    top-level item of GetItems)."""
+    unknown = Any(type_url="type.googleapis.com/kiapi.board.types.TableCell", value=b"")
     item = ipc_client.describe_item(ipc_client._import_kipy(), unknown)
-    assert item.kind == "Table"
-    assert "kicad-python 0.8.0 does not know the type" in item.problem
+    assert item.kind == "TableCell"
+    assert "kicad-python 0.9.2 does not know the type" in item.problem
+
+
+def test_describe_a_table_and_a_reference_point(kicad):
+    """KiCad 10.0.7 and later serialize tables and reference points."""
+    k = ipc_client._import_kipy()
+    table = board_types_pb2.Table()
+    table.id.value = "table-1"
+    table.layer = board_types_pb2.BL_F_SilkS
+    item = ipc_client.describe_item(k, packed(table))
+    assert (item.kind, item.id, item.layer, item.problem) == ("Table", "table-1", "F.SilkS", "")
+    point = board_types_pb2.ReferencePoint()
+    point.id.value = "point-1"
+    point.layer = board_types_pb2.BL_F_Fab
+    item = ipc_client.describe_item(k, packed(point))
+    assert (item.kind, item.id, item.layer, item.problem) == (
+        "ReferencePoint",
+        "point-1",
+        "F.Fab",
+        "",
+    )
 
 
 STEP_3D_REQUESTS = {
@@ -655,21 +694,40 @@ def test_ipc_status(kicad, tmp_path):
 
 
 def test_ipc_status_of_a_later_build(kicad):
-    """KiCad 10.0.8 gets the IPC rules of 10.0.6: the messages name the KiCad of the
-    rules, not the running KiCad (10.0.7 fixes bug #24966)."""
-    kicad.version = "10.0.8"
+    """KiCad 10.0.9 gets the IPC rules of 10.0.8: the messages name the KiCad of the
+    rules, not the running KiCad. From 10.0.7 a commit is possible with the schematic
+    editor open (the document header)."""
+    kicad.version = "10.0.9"
     kicad.schematic_open = True
     text = run(ipc.ipc_status())
-    assert "- KiCad: 10.0.8 (running)" in text
-    assert "KiCad 10.0.8 stops" not in text
-    assert (
-        "- Commits: ❌ not possible now. KiCad 10.0.6 stops on a commit while the schematic "
-        "editor is open (KiCad bug #24966, fixed in KiCad 10.0.7) (KiCad 10.0.8 is a later "
-        "build: the server uses the IPC rules of KiCad 10.0.6 for it, and a later build can "
-        "have no such limit)."
-    ) in text
-    assert "## Limits of the IPC rules of KiCad 10.0.6" in text
-    assert "KiCad 10.0.8 is a later build: the server uses the IPC rules of KiCad 10.0.6" in text
+    assert "- KiCad: 10.0.9 (running)" in text
+    assert "- Commits: ✅ possible now" in text
+    assert "## Limits of the IPC rules of KiCad 10.0.8" in text
+    assert "KiCad 10.0.9 is a later build: the server uses the IPC rules of KiCad 10.0.8" in text
+    assert "#24966" not in text and "delete_results" not in text
+
+
+@pytest.mark.parametrize("version", ["10.0.7", "10.0.8"])
+def test_add_tracks_with_two_editors_from_10_0_7(kicad, version):
+    """KiCad 10.0.7 and later refuse a commit with no document header when more than one
+    editor is open (rejectIfMultipleEditors): the tool gives the header of the board."""
+    kicad.version = version
+    kicad.schematic_open = True
+    text = add_tracks(kicad, tracks=[ipc.TrackSegment(**TRACK)])
+    assert text.startswith("✅ KiCad added 1 track")
+    name = kicad.board_path.name
+    assert kicad.commit_headers == [("BeginCommit", name), ("EndCommit", name)]
+
+
+def test_a_dropped_commit_has_the_header(kicad):
+    """CMA_DROP is an EndCommit too: from 10.0.7 it needs the header with two editors."""
+    kicad.version = "10.0.8"
+    kicad.schematic_open = True
+    kicad.create_status = editor_commands_pb2.ISC_INVALID_TYPE
+    text = add_tracks(kicad, tracks=[ipc.TrackSegment(**TRACK)])
+    assert "The tool dropped the commit" in text
+    name = kicad.board_path.name
+    assert kicad.commit_headers == [("BeginCommit", name), ("EndCommit", name)]
 
 
 def test_ipc_status_writes_possible(kicad):
@@ -1090,13 +1148,9 @@ def test_a_refill_that_does_not_end_in_time(kicad):
     assert "look at KiCad" in text
 
 
-def test_a_position_with_no_limit_of_data_loss(kicad, monkeypatch):
-    """A KiCad that keeps the data (10.0.8): the move still needs rules of the tool."""
-    rules = ipc_client.IPC_RULES[(10, 0, 6)]
-    without = ipc_client.IpcRules(
-        rules.version, tuple(k for k in rules.limits if k != "footprint_update_loses_data"), ""
-    )
-    monkeypatch.setitem(ipc_client.IPC_RULES, (10, 0, 6), without)
+def test_a_position_with_no_limit_of_data_loss(kicad):
+    """KiCad 10.0.8 keeps the data of an update: the move still needs rules of the tool."""
+    kicad.version = "10.0.8"
     text = place(kicad, [{"reference": "U3", "rotation_deg": 90}])
     assert text.startswith(
         "❌ The tool cannot change the position, the rotation or the lock of a footprint: "
@@ -1106,7 +1160,8 @@ def test_a_position_with_no_limit_of_data_loss(kicad, monkeypatch):
     text = place(kicad, [{"reference": "U3", "locked": True}])
     assert text.startswith(
         "❌ The tool cannot change the position, the rotation or the lock of a footprint: "
-        "The tool cannot change the lock of a footprint with KiCad 10.0.6. Asked: U3: locked."
+        "KiCad 10.0.8 keeps the data of an update, but the tool has no change of the lock "
+        "of a footprint. Asked: U3: locked."
     )
 
 
@@ -1393,6 +1448,18 @@ def test_add_tracks_arguments(kicad, kwargs, message):
     kwargs["vias"] = [ipc.Point(**v) for v in kwargs.get("vias", [])]
     text = add_tracks(kicad, **kwargs)
     assert text.startswith(f"❌ {message}")
+
+
+def test_a_via_not_at_a_track_end_from_10_0_7(kicad):
+    """KiCad 10.0.7 can mark a via as free (Via.is_free), but the PCB editor makes a via
+    free or not by the items at its point: the tool keeps its scope (no limit text)."""
+    kicad.version = "10.0.8"
+    text = add_tracks(kicad, tracks=[ipc.TrackSegment(**TRACK)], vias=[ipc.Point(x_mm=1, y_mm=1)])
+    assert text.startswith(
+        "❌ 1 via not at an end of a new track (first: 1, 1): the tool adds a via only at an "
+        "end of a new track of the same call"
+    )
+    assert "cannot add a free via" not in text and "BeginCommit" not in kicad.requests
     assert "BeginCommit" not in kicad.requests
 
 
@@ -1402,6 +1469,13 @@ def test_add_tracks_with_the_schematic_editor_open(kicad):
     text = add_tracks(kicad, tracks=[ipc.TrackSegment(**TRACK)])
     assert text.startswith("❌ KiCad 10.0.6 stops on a commit while the schematic editor is open")
     assert "BeginCommit" not in kicad.requests
+
+
+def test_a_commit_of_10_0_6_has_no_header(kicad):
+    """The API of KiCad 10.0.6 has no document header of a commit (limit commit_header)."""
+    text = add_tracks(kicad, tracks=[ipc.TrackSegment(**TRACK)])
+    assert text.startswith("✅ KiCad added 1 track")
+    assert kicad.commit_headers == [("BeginCommit", None), ("EndCommit", None)]
 
 
 def test_an_item_that_kicad_refuses_drops_the_commit(kicad):

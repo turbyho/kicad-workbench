@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from kipy.board import Board
 
 # The version of kicad-python that the rules of the server use (the extra "ipc").
-KICAD_PYTHON_VERSION = "0.8.0"
+KICAD_PYTHON_VERSION = "0.9.2"
 
 INSTALL_STEP = (
     'Tell the user: install the IPC dependency of the server: pip install "kicad-workbench[ipc]" '
@@ -93,9 +93,19 @@ LIMITS = {
             "A commit (BeginCommit) while the schematic editor is open stops KiCad (KiCad "
             "bug #24966). The tools refuse a commit while the schematic editor is open. A "
             "request with no commit (FlipItems, SaveDocument, RefillZones) operates.",
-            "KiCad 10.0.7",
+            "KiCad 10.0.7 (with the document header of the commit)",
             "API_HANDLER_SCH: the member m_frame of API_HANDLER_EDITOR stays null, and "
-            "handleBeginCommit calls checkForBusy first (10.0.6); fix 6545d4a28d",
+            "handleBeginCommit calls checkForBusy first (10.0.6); fix 6545d4a28d: "
+            "API_HANDLER_EDITOR( aFrame ) in api_handler_sch.cpp of 10.0.7",
+        ),
+        Limit(
+            "commit_header",
+            "BeginCommit and EndCommit have no document header: KiCad sends them to the "
+            "first editor handler, also to the schematic editor.",
+            "KiCad 10.0.7 (BeginCommit.header and EndCommit.header, Since: 10.0.7)",
+            "editor_commands.proto of 10.0.6 and 10.0.7; from 10.0.7, "
+            "API_HANDLER_EDITOR::rejectIfMultipleEditors refuses a commit with no header "
+            "when more than one editor is open",
         ),
         Limit(
             "footprint_from_library",
@@ -126,9 +136,10 @@ LIMITS = {
         Limit(
             "no_data_tables_points",
             "The API gives no data for tables, table cells and reference points.",
-            "KiCad 10.0.7 (kicad-python 0.8.0 does not know these types)",
+            "KiCad 10.0.7 (Table and ReferencePoint of board_types.proto, kicad-python 0.9.2)",
             "PCB_TABLE, PCB_TABLECELL and PCB_POINT have no Serialize in 10.0.6; "
-            "commits 15eda6b8ec and d41d1e81f9 of 10.0.7",
+            "commits 15eda6b8ec and d41d1e81f9 of 10.0.7; API_HANDLER_PCB::handleGetItems "
+            "of 10.0.7 gives PCB_TABLE_T and PCB_POINT_T",
         ),
         Limit(
             "no_data_markers_patterns_targets",
@@ -200,7 +211,7 @@ LIMITS = {
             "is not on a track, a pad or a shape a free via, and connectivity does not change "
             "the net of a free via. The tools add only a via at an end of a new track of the "
             "same call.",
-            "KiCad 10.0.7 (Via.is_free of board_types.proto)",
+            "KiCad 10.0.7 (Via.is_free of board_types.proto, Since: 10.0.7)",
             "board_types.proto of 10.0.6 has no is_free; DRAWING_TOOL via placement "
             "(SetIsFree), CN_ITEM( via, !via->GetIsFree() ) of 10.0.6",
         ),
@@ -223,9 +234,9 @@ LIMITS = {
             "unknown_net",
             "CreateItems makes a new net for a net name that the board does not have, and the "
             "net stays after a dropped commit. The tools refuse an unknown net.",
-            "No version known (measured with KiCad 10.0.6 only)",
-            "BOARD_CONNECTED_ITEM::UnpackNet of 10.0.6; spike/ipc/probe_create.py: 111 nets, "
-            "112 after CMA_DROP",
+            "No version known (measured with KiCad 10.0.6; the same code in 10.0.7 and 10.0.8)",
+            "BOARD_CONNECTED_ITEM::UnpackNet of 10.0.6 to 10.0.8; spike/ipc/probe_create.py: "
+            "111 nets, 112 after CMA_DROP",
         ),
         Limit(
             "refill_progress",
@@ -259,8 +270,26 @@ class IpcRules:
         return key in self.limits
 
 
-# The KiCad versions with IPC rules. The user decision of 2026-11-15: KiCad 10 only;
-# start on 10.0.6, then the transition to 10.0.7 and 10.0.8 (step 3F of phase 3).
+# The limits of each KiCad build from 10.0.6 to 10.0.8 (plans/roadmap.md, "Step 3F:
+# plan"), except the limits that a build removes.
+_LIMITS_10_0_8 = (
+    "footprint_from_library",
+    "update_from_schematic",
+    "modified_state",
+    "gui_only",
+    "no_data_markers_patterns_targets",
+    "selection_filter",
+    "footprint_move_children",
+    "flip_direction_setting",
+    "refill_progress",
+    "no_drc",
+    "zone_defaults",
+    "zone_island_area",
+    "unknown_net",
+)
+# The KiCad versions with IPC rules: KiCad 10 only (user decision of 2026-11-15). Each
+# build of the series gets the rules of the newest entry that is not newer (user
+# decision of 2026-11-28, "KiCad series"; rules_for).
 IPC_RULES = {
     rules.version: rules
     for rules in (
@@ -268,6 +297,7 @@ IPC_RULES = {
             (10, 0, 6),
             (
                 "schematic_editor_commit",
+                "commit_header",
                 "footprint_from_library",
                 "update_from_schematic",
                 "modified_state",
@@ -289,6 +319,18 @@ IPC_RULES = {
             "spike/kicad-versions/ipc_client_check.py (2026-11-15), ipc_write_check.py, "
             "ipc_add_check.py and spike/ipc/probe_create.py (2026-11-16) with KiCad 10.0.6",
         ),
+        IpcRules(
+            (10, 0, 7),
+            ("footprint_update_loses_data", *_LIMITS_10_0_8),
+            "spike/kicad-versions/ipc_client_check.py, ipc_selection_check.py, "
+            "ipc_write_check.py and ipc_add_check.py (2026-11-29) with KiCad 10.0.7",
+        ),
+        IpcRules(
+            (10, 0, 8),
+            _LIMITS_10_0_8,
+            "spike/kicad-versions/ipc_client_check.py, ipc_selection_check.py, "
+            "ipc_write_check.py and ipc_add_check.py (2026-11-29) with KiCad 10.0.8",
+        ),
     )
 }
 
@@ -307,10 +349,14 @@ def rules_note(version: str, rules: IpcRules) -> str:
 
 
 def known_versions() -> str:
-    """The KiCad builds with IPC rules, as a text."""
+    """The KiCad builds with IPC rules, as a text: the first build of each series with
+    rules, and the later builds of that series."""
+    first: dict[tuple[int, int], IpcRules] = {}
+    for rules in sorted(IPC_RULES.values(), key=lambda rules: rules.version):
+        first.setdefault(rules.version[:2], rules)
     return ", ".join(
-        f"{rules.name} and the later builds {rules.version[0]}.{rules.version[1]}.x"
-        for rules in IPC_RULES.values()
+        f"{rules.name} and the later builds {series[0]}.{series[1]}.x"
+        for series, rules in first.items()
     )
 
 
@@ -424,12 +470,12 @@ def _import_kipy() -> _Kipy:
 def socket_path() -> tuple[str, str]:
     """Return the socket of the client, and where it comes from.
 
-    A limit of kicad-python 0.8.0, not of the IPC API: the documented way to make a
+    A limit of kicad-python 0.9.2, not of the IPC API: the documented way to make a
     client for raw requests is KiCadClient(socket_path, ...) and KiCad.from_client, and
     KiCadClient needs the socket path. Only the constructor KiCad() finds the default
     socket, with the private function _default_socket_path, and it gives its client
     only through the private attribute _client. Thus this function is a copy of the
-    rules of _default_socket_path of kicad-python 0.8.0 (kipy/kicad.py):
+    rules of _default_socket_path of kicad-python 0.9.2 (kipy/kicad.py):
     KICAD_API_SOCKET when it is set (also an empty value; documented in kicad-dev-docs),
     on Windows "kicad/api.sock" in the temporary folder, else the socket of the Flatpak
     package of KiCad when it exists, else /tmp/kicad/api.sock. Compare it with each new
@@ -455,7 +501,7 @@ def socket_text() -> str:
     return f"`{path}` ({source})"
 
 
-# The texts of ConnectionError of kicad-python 0.8.0 (kipy/client.py): "Failed to
+# The texts of ConnectionError of kicad-python 0.9.2 (kipy/client.py): "Failed to
 # connect to KiCad" when the dial of the socket fails. The send and the answer give
 # other texts ("Failed to send command", "Error receiving reply"): a timeout, or a
 # connection that stopped.
@@ -644,7 +690,8 @@ class BoardItem:
 # (SERIALIZABLE::Serialize of KiCad 10.0.6 only asserts).
 NO_DATA = (
     "KiCad gave no data for this item: the API of this KiCad version cannot serialize "
-    "its type (for example a table, a reference point or a DRC marker)"
+    "its type (for example a DRC marker, and with KiCad 10.0.6 a table or a reference "
+    "point)"
 )
 
 
@@ -737,7 +784,7 @@ class IpcSession:
     def send(self, command, response_type):
         """Send a protobuf command to KiCad, and return its answer.
 
-        The item commands go directly to the client: the wrappers of kicad-python 0.8.0
+        The item commands go directly to the client: the wrappers of kicad-python 0.9.2
         stop on an item that KiCad gives with no data (unpack_any refuses an empty
         message), and describe_item reads each item."""
         return self.call(type(command).__name__, self.client.send, command, response_type)
@@ -988,6 +1035,14 @@ class IpcSession:
         shape.shape.attributes.fill.fill_type = self._k.base_types.GFT_UNFILLED
         return shape
 
+    def _commit_header(self, command, board: Board) -> None:
+        """Give a BeginCommit or an EndCommit the document of the board ("Since: 10.0.7",
+        editor_commands.proto): from 10.0.7, KiCad refuses a commit with no header when
+        more than one editor is open (rejectIfMultipleEditors). The API of 10.0.6 has no
+        such field (the limit commit_header): the request has no header then."""
+        if not self.state.rules.has_limit("commit_header"):
+            command.header.document.CopyFrom(board.document)
+
     def commit_items(self, board: Board, items: list[Any], message: str) -> list[BoardItem]:
         """Create items in one commit: one undo step with the message.
 
@@ -1008,7 +1063,9 @@ class IpcSession:
         # and DeleteItems give IRS_OK; FlipItems leaves it unset, see flip_items).
         good = (statuses.Value("IRS_OK"),)
         self.check_commit()
-        commit = self.send(commands.BeginCommit(), commands.BeginCommitResponse)
+        begin = commands.BeginCommit()
+        self._commit_header(begin, board)
+        commit = self.send(begin, commands.BeginCommitResponse)
         try:
             command = commands.CreateItems()
             command.header.document.CopyFrom(board.document)
@@ -1040,6 +1097,7 @@ class IpcSession:
             end = commands.EndCommit()
             end.id.CopyFrom(commit.id)
             end.action = commands.CMA_DROP
+            self._commit_header(end, board)
             try:
                 self.send(end, commands.EndCommitResponse)
             except IpcError as drop_error:
@@ -1058,6 +1116,7 @@ class IpcSession:
         end.id.CopyFrom(commit.id)
         end.action = commands.CMA_COMMIT
         end.message = message
+        self._commit_header(end, board)
         try:
             self.send(end, commands.EndCommitResponse)
         except IpcError as error:
@@ -1251,7 +1310,7 @@ _SESSION_LOCK = threading.RLock()
 
 def _new_client(k: _Kipy, timeout_ms: int):
     """Make the client of kicad-python for one session: its own client name, the socket
-    of socket_path, and the token of kicad-python 0.8.0 (kipy/kicad.py,
+    of socket_path, and the token of kicad-python 0.9.2 (kipy/kicad.py,
     _default_kicad_token)."""
     return k.client_class(
         socket_path()[0],
@@ -1290,14 +1349,14 @@ def open_session(timeout_ms: int = TIMEOUT_MS) -> Iterator[IpcSession]:
 
 
 def _close(client) -> None:
-    """Close the socket of a client of kicad-python 0.8.0.
+    """Close the socket of a client of kicad-python 0.9.2.
 
-    A limit of kicad-python 0.8.0, not of the IPC API: KiCadClient has no documented
+    A limit of kicad-python 0.9.2, not of the IPC API: KiCadClient has no documented
     close method, thus the client uses the private attribute _conn (the socket, while
     the property connected is true, kipy/client.py). Without the close, the socket stays
-    open (measured in the review of step 3A). kicad-python master has KiCadClient.close
+    open (measured in the review of step 3A). kicad-python branch main has KiCadClient.close
     and KiCad.close: use them, and remove this function, with the first release that
-    has them. The extra "ipc" pins 0.8.0.
+    has them. The extra "ipc" pins 0.9.2.
     """
     if client.connected:
         client._conn.close()

@@ -16,12 +16,46 @@ def test_rules_of_the_known_version():
 
 
 @pytest.mark.parametrize(
-    "version", ["10.0.7", "10.0.8", "10.0.9", "10.0.6-rc1", "10.0.6-12-g1234abc", "10.0.6-1"]
+    "version, rules",
+    [
+        ("10.0.6-rc1", "10.0.6"),
+        ("10.0.6-12-g1234abc", "10.0.6"),
+        ("10.0.6-1", "10.0.6"),
+        ("10.0.7", "10.0.7"),
+        ("10.0.7-3-gabcdef0", "10.0.7"),
+        ("10.0.8", "10.0.8"),
+        ("10.0.9", "10.0.8"),
+        ("10.0.12-rc1", "10.0.8"),
+    ],
 )
-def test_a_later_build_of_series_10(version):
+def test_a_later_build_of_series_10(version, rules):
     """Each build of series 10 from 10.0.6 gets the newest rules that are not newer than
     the build (user decision 2026-11-28, "KiCad series")."""
-    assert ipc_client.rules_for(version).name == "10.0.6"
+    assert ipc_client.rules_for(version).name == rules
+
+
+def test_the_limits_of_10_0_7_and_10_0_8():
+    """10.0.7 removes the limits of the commit (bug #24966 with the document header), of
+    the delete results, of the free via and of the data of tables and reference points;
+    10.0.8 also the loss of data of a footprint update (plans/roadmap.md, "Step 3F")."""
+    old, seven, eight = (ipc_client.IPC_RULES[(10, 0, n)] for n in (6, 7, 8))
+    removed = {
+        "schematic_editor_commit",
+        "commit_header",
+        "delete_results",
+        "free_via",
+        "no_data_tables_points",
+    }
+    assert set(old.limits) - set(seven.limits) == removed
+    assert set(seven.limits) - set(eight.limits) == {"footprint_update_loses_data"}
+    assert set(seven.limits) <= set(old.limits) and set(eight.limits) <= set(seven.limits)
+    for rules in (old, seven, eight):
+        assert all(key in ipc_client.LIMITS for key in rules.limits)
+
+
+def test_known_versions():
+    """One text for each series: the first build with rules."""
+    assert ipc_client.known_versions() == "10.0.6 and the later builds 10.0.x"
 
 
 @pytest.mark.parametrize("version", ["10.0.5", "10.0.5-rc1", "9.0.9", "10.99.0", "11.0.0"])
@@ -40,8 +74,8 @@ def test_no_kicad_python(monkeypatch):
 
 
 def test_an_other_kicad_python(monkeypatch):
-    monkeypatch.setattr(ipc_client, "kicad_python_version", lambda: "0.9.0")
-    with pytest.raises(IpcError, match="needs kicad-python 0.8.0, but 0.9.0 is installed"):
+    monkeypatch.setattr(ipc_client, "kicad_python_version", lambda: "0.8.0")
+    with pytest.raises(IpcError, match="needs kicad-python 0.9.2, but 0.8.0 is installed"):
         ipc_client._import_kipy()
 
 
@@ -70,7 +104,7 @@ def test_the_socket_of_kicad_api_socket(monkeypatch):
     ],
 )
 def test_the_default_socket(monkeypatch, tmp_path, system, flatpak, expected):
-    """The rules of _default_socket_path of kicad-python 0.8.0."""
+    """The rules of _default_socket_path of kicad-python 0.9.2."""
     monkeypatch.delenv("KICAD_API_SOCKET", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(ipc_client.platform, "system", lambda: system)

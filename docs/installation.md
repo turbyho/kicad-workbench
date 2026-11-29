@@ -122,7 +122,7 @@ pipx install kicad-workbench
 ## The IPC tools
 
 The IPC tools (`ipc_status`) operate on the board that is open in the PCB editor of a
-running KiCad. They use [kicad-python](https://pypi.org/project/kicad-python/) 0.8.0,
+running KiCad. They use [kicad-python](https://pypi.org/project/kicad-python/) 0.9.2,
 the extra `ipc` of the server:
 
 ```sh
@@ -135,10 +135,11 @@ kicad-python (Linux and macOS: `/tmp/kicad/api.sock`), or to the socket of
 `KICAD_API_SOCKET`.
 
 The IPC tools need KiCad 10.0.6 or a later build 10.0.x. Each build gets the IPC
-rules of the newest build that the server knows and that is not newer (now 10.0.6).
-The IPC tools do not write while the schematic editor is open: with KiCad 10.0.6, a
-commit then stops KiCad (KiCad bug #24966, fixed in KiCad 10.0.7). `ipc_status` shows
-the limits of the running KiCad.
+rules of the newest build that the server knows and that is not newer (now 10.0.6,
+10.0.7 and 10.0.8). With KiCad 10.0.6, the IPC tools do not write while the schematic
+editor is open: a commit then stops KiCad (KiCad bug #24966, fixed in KiCad 10.0.7).
+From KiCad 10.0.7, the tools give the board in each commit, thus they also write while
+the schematic editor is open. `ipc_status` shows the limits of the running KiCad.
 
 ## MCP clients
 

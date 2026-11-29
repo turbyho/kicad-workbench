@@ -8,27 +8,42 @@ sheet path (sch_instances.placed_instances with the view "gui").
 """
 
 import asyncio
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..errors import InputError
+from ..parsers.bus_names import is_bus_label
 from ..parsers.kicad_versions import release_of_schematic
 from ..parsers.sch_geometry import (
+    Point,
+    definition_key,
+    iu,
     mm_text,
     node_point,
     placed_symbols,
+    placed_units,
     placement,
     saved_orientation,
     symbol_unit,
 )
-from ..parsers.sch_instances import placed_instances
-from ..parsers.sexpr import Node
+from ..parsers.sch_instances import PlacedInstance, placed_instances
+from ..parsers.sch_junctions import UnknownJunctionError, delete_items, read_sheet, remove_line
+from ..parsers.sexpr import Node, parse
 from ..server import mcp
 from ..utils.file_versions import with_schematic_versions
-from ..utils.kicad_cli import get_kicad_version, kicad_10_problem
+from ..utils.kicad_cli import get_kicad_version, kicad_10_problem, kicad_cli_version_sync
+from ..utils.kicad_lock import write_schematic, write_with_warning
 from ..utils.sch_hierarchy import AmbiguousRootError, schematic_project_file
+from ..utils.schematic_settings import schematic_settings
 from ..utils.tool_errors import error_answer
 from .library import cell
+from .schematic_editor import _apply_sheet, _junction_report, _junction_rules
+from .symbol_fields import screens_of_files
+from .symbol_orientation import symbol_index
 
 # The kinds of items of list_schematic_items, and the heads of the file for each.
 KINDS: dict[str, tuple[str, ...]] = {
@@ -205,5 +220,374 @@ async def list_schematic_items(file_path: str, kinds: list[str] | None = None) -
         return await asyncio.to_thread(_list_sync, path, list(kinds or []), kicad)
     except AmbiguousRootError as e:
         return f"❌ {e}. Give the root schematic of the project."
+    except Exception as e:
+        return error_answer(e, "Error")
+
+
+# ---------------------------------------------------------------------------
+# The delete (delete_schematic_items)
+# ---------------------------------------------------------------------------
+
+Kind = Literal[
+    "symbol",
+    "wire",
+    "bus",
+    "junction",
+    "no_connect",
+    "label",
+    "global_label",
+    "hierarchical_label",
+    "directive_label",
+]
+_LABELS = ("label", "global_label", "hierarchical_label", "directive_label")
+
+
+class ItemSelector(BaseModel):
+    """One item of a sheet: its UUID, or its kind and its position."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    uuid: str | None = Field(default=None, description="The UUID (list_schematic_items).")
+    kind: Kind | None = Field(default=None, description="The kind of the item (with no UUID).")
+    reference: str | None = Field(default=None, description="A symbol: its reference.")
+    unit: int = Field(default=0, description="A symbol: its unit (1 for A); 0: the only unit.")
+    start: list[float] | None = Field(
+        default=None, description="A wire or a bus: one end [x, y] in mm."
+    )
+    end: list[float] | None = Field(default=None, description="A wire or a bus: the other end.")
+    at: list[float] | None = Field(
+        default=None,
+        description="A junction, a no-connect flag or a label: its point [x, y] in mm.",
+    )
+    text: str | None = Field(default=None, description="A label: its text (optional).")
+
+
+def _point(values: list[float] | None, what: str) -> Point:
+    if values is None or len(values) != 2:
+        raise InputError(f"{what}: give [x, y] in mm.")
+    return iu(values[0]), iu(values[1])
+
+
+def _describe(node: Node) -> str:
+    """The item for the output: its kind, its position and its UUID."""
+    head = "directive_label" if node.head == "netclass_flag" else node.head
+    if head in ("wire", "bus"):
+        ends = line_ends(node)
+        where = f"{point_text(ends[0])} to {point_text(ends[1])}" if ends else ""
+    else:
+        where = point_text(node.first("at"))
+    text = f" {node.value(0, '')!r}" if head in _LABELS else ""
+    return f"{head}{text} at {where} ({item_uuid(node)})"
+
+
+def _select(root: Node, selector: ItemSelector, symbols: dict[int, list[PlacedInstance]]) -> Node:
+    """The top-level item of the selector.
+
+    Raises:
+        InputError: No item or more than one item fits (the message lists them).
+    """
+    candidates: list[Node]
+    if selector.uuid is not None:
+        if selector.kind is not None or selector.reference or selector.at or selector.start:
+            raise InputError(f"Give the UUID {selector.uuid} alone, or the kind and position.")
+        candidates = [
+            n
+            for heads in KINDS.values()
+            for head in heads
+            for n in root.children(head)
+            if item_uuid(n) == selector.uuid and (head != "symbol" or n.first("lib_id"))
+        ]
+        if not candidates:
+            raise InputError(f"The sheet has no item with the UUID {selector.uuid}.")
+        return candidates[0]
+    kind = selector.kind
+    if kind is None:
+        raise InputError("Give the UUID of the item, or its kind and position.")
+    if kind == "symbol":
+        if not selector.reference:
+            raise InputError("A symbol: give its reference (and its unit).")
+        group = [
+            i
+            for found in symbols.values()
+            for i in found
+            if i.reference.upper() == selector.reference.upper()
+        ]
+        if not group:
+            raise InputError(f"The sheet has no symbol {selector.reference}.")
+        nodes = {i.symbol.start: i.symbol for i in group}
+        units = sorted({i.unit for i in group})
+        if selector.unit:
+            nodes = {i.symbol.start: i.symbol for i in group if i.unit == selector.unit}
+            if not nodes:
+                raise InputError(
+                    f"{selector.reference} has no unit {selector.unit} in this sheet: its "
+                    f"units are {', '.join(map(str, units))}."
+                )
+        if len(nodes) > 1:
+            raise InputError(
+                f"{selector.reference} is more than one symbol in this sheet (the units "
+                f"{', '.join(map(str, units))}): give the unit, or the UUID."
+            )
+        return next(iter(nodes.values()))
+    if kind in ("wire", "bus"):
+        ends = {_point(selector.start, "start"), _point(selector.end, "end")}
+        candidates = [
+            n
+            for n in root.children(kind)
+            if (pair := line_ends(n)) is not None
+            and {node_point(pair[0]), node_point(pair[1])} == ends
+        ]
+    else:
+        point = _point(selector.at, "at")
+        candidates = [
+            n
+            for head in KINDS[kind]
+            for n in root.children(head)
+            if (at := n.first("at")) is not None
+            and node_point(at) == point
+            and (selector.text is None or n.value(0, "") == selector.text)
+        ]
+    if len(candidates) != 1:
+        found = "; ".join(_describe(n) for n in candidates[:10]) or "none"
+        raise InputError(
+            f"{len(candidates)} items of the kind {kind} fit {selector.model_dump(exclude_none=True)}"
+            f" (exact position in mm): {found}. Give the UUID (list_schematic_items)."
+        )
+    return candidates[0]
+
+
+def _delete_sync(
+    cancelled: threading.Event, path: Path, selectors: list[ItemSelector], kicad: str
+) -> str:
+    """The work of delete_schematic_items (blocks: run it off the event loop)."""
+    project = schematic_project_file(path)
+    instances, screens, problems = placed_instances(project, kicad, "gui")
+    if problems:
+        return (
+            "❌ The tool cannot read the full sheet hierarchy, thus it cannot find each "
+            "reference of a symbol: " + " ".join(problems) + " Correct it in KiCad first."
+        )
+    files, shared = screens_of_files(list(screens.values()))
+    target = path.resolve()
+    matches = [s for s in screens.values() if s.file.resolve() == target]
+    if not matches:
+        return f"❌ {path.name} is not a sheet of the project {project.name}."
+    if matches[0].key in shared:
+        return (
+            f"❌ KiCad loads the file {path} under more than one name: KiCad keeps a copy of "
+            "its items for each name, and the save of one copy removes the changes of the "
+            "other. Give the file one name in all sheets."
+        )
+    screen = files[matches[0].file]
+    version = screen.version
+    if release_of_schematic(version).series < 10:
+        return f"❌ {path.name} is a schematic of KiCad 8 or 9: the tool deletes only in KiCad 10 files."
+    root = screen.root
+    content = root.source
+    symbols: dict[int, list[PlacedInstance]] = {}
+    for instance in instances:
+        if instance.screen.key == screen.key:
+            symbols.setdefault(instance.symbol.start, []).append(instance)
+    nodes: list[Node] = []
+    for selector in selectors:
+        node = _select(root, selector, symbols)
+        if any(n is node for n in nodes):
+            raise InputError(f"The item {_describe(node)} is in the list two times.")
+        nodes.append(node)
+
+    settings = schematic_settings(project)
+    sheet = read_sheet(root, settings.wire_widths)
+    points: list[Point] = []
+    deleted_junctions: list[Point] = []
+    removed: list[Node] = []
+    symbol_indexes = []
+    others: list[str] = []
+    for node in nodes:
+        head = node.head
+        if head == "symbol":
+            if len(placed_units(node)) > 1:
+                raise InputError(
+                    f"The symbol {_describe(node)} shows an other unit for each sheet path: "
+                    "KiCad uses the pins of the unit of the sheet that the editor shows. "
+                    "Delete it in KiCad."
+                )
+            index = symbol_index(root, node)
+            symbol_indexes.append(index)
+            points += sheet.symbols[index].points
+            references = sorted({i.reference for i in symbols.get(node.start, [])})
+            if len(references) > 1:
+                others.append(", ".join(references))
+            removed.append(node)
+        elif head in ("wire", "bus"):
+            line = next(ln for ln in sheet.lines if ln.node is node)
+            points += [line.start, line.end]
+            remove_line(sheet, line)
+        elif head == "junction":
+            point = node_point(node.first("at"))
+            points.append(point)
+            sheet.junctions.remove(point)
+            deleted_junctions.append(point)
+            # The node of this junction goes first (delete_junction takes the first).
+            group = sheet.junction_nodes[point]
+            group.remove(node)
+            group.insert(0, node)
+        elif head == "no_connect":
+            point = node_point(node.first("at"))
+            points.append(point)
+            sheet.no_connects.remove(point)
+            removed.append(node)
+        else:
+            point = node_point(node.first("at"))
+            points.append(point)
+            kind = "directive_label" if head == "netclass_flag" else head
+            label = next(
+                lb
+                for lb in sheet.labels
+                if lb.kind == kind and lb.position == point and lb.text == node.value(0, "")
+            )
+            sheet.labels.remove(label)
+            removed.append(node)
+        if head not in ("wire", "bus") and item_uuid(node) in sheet.groups:
+            sheet.group_changes.append((sheet.groups[item_uuid(node)], item_uuid(node), False))
+    for index in sorted(symbol_indexes, reverse=True):
+        del sheet.symbols[index]
+    # GetItem( point, 0, SCH_JUNCTION_T ) finds a junction whose circle holds the point
+    # (HitTest, SCH_JUNCTION::getEffectiveShape): the diameter of the file, else the
+    # junction size of the project (the wire width of the default net class times
+    # 0, 1.7, 4, 6, 9 or 12: junction_size_mult_list), and at least 1.7 times the wire
+    # width of its net class. A junction near a point (not at it) inside the largest of
+    # these circles: the tool cannot decide.
+    widest = sheet.wire_widths[1]
+    for point in dict.fromkeys(points):
+        for other, junction_nodes in sheet.junction_nodes.items():
+            if other == point:
+                continue
+            diameters = [iu(d.number(0, 0.0)) for n in junction_nodes if (d := n.first("diameter"))]
+            radius = max([d // 2 + 1 for d in diameters] + [6 * widest, (17 * widest) // 20 + 1])
+            dx, dy = other[0] - point[0], other[1] - point[1]
+            if dx * dx + dy * dy <= radius * radius:
+                raise UnknownJunctionError(
+                    f"a junction at {point_text_iu(other)} is near the connection point "
+                    f"{point_text_iu(point)} of a deleted item: KiCad finds it there when its "
+                    "circle holds the point, and the size of the circle comes from the "
+                    "project settings and the net class."
+                )
+    notes = delete_items(
+        sheet,
+        points,
+        deleted_junctions,
+        _junction_rules(version),
+        is_bus_label,
+        kicad_cli_version_sync,
+    )
+    # SCH_SCREEN::Remove: the definition in lib_symbols that no other symbol uses goes.
+    deleted_symbols = [n for n in nodes if n.head == "symbol"]
+    library = root.first("lib_symbols")
+    kept = {
+        definition_key(n) for n in placed_symbols(root) if not any(n is d for d in deleted_symbols)
+    }
+    gone = []
+    for key in dict.fromkeys(definition_key(n) for n in deleted_symbols):
+        if key in kept or library is None:
+            continue
+        for definition in library.children("symbol"):
+            if definition.value(0, "") == key:
+                removed.append(definition)
+                gone.append(key)
+    content = _apply_sheet(content, sheet, version, removed)
+    library = parse(content).first("lib_symbols")
+    if (
+        library is not None
+        and not library.children()
+        and content[library.start : library.end] != "(lib_symbols)"
+    ):
+        content = content[: library.start] + "(lib_symbols)" + content[library.end :]
+    if cancelled.is_set():
+        return "❌ The tool call was cancelled: the tool did not change the file."
+    open_error, saved = write_with_warning(write_schematic, screen.file, content, screen.stamp)
+    if open_error:
+        return open_error
+    answer = f"✅ Deleted {len(nodes)} items (as the Delete of the schematic editor of KiCad)\n\n"
+    answer += f"**File:** {screen.file}\n\n" + "".join(f"- {_describe(n)}\n" for n in nodes)
+    answer += _junction_report(sheet)
+    if gone:
+        answer += (
+            f"\n**lib_symbols:** no other symbol uses {', '.join(gone)}: the definition goes.\n"
+        )
+    for note in notes:
+        answer += f"\n**Note:** {note}.\n"
+    for group in others:
+        answer += (
+            f"\n**Note:** the deleted symbol had the references {group}: the sheet is used more "
+            "than one time, and KiCad keeps one symbol for all of them.\n"
+        )
+    return answer + saved
+
+
+def point_text_iu(point: Point) -> str:
+    return f"({mm_text(point[0])}, {mm_text(point[1])})"
+
+
+@mcp.tool()
+@with_schematic_versions("file_path", write=True)
+async def delete_schematic_items(file_path: str, items: list[ItemSelector]) -> str:
+    """Delete items of one schematic sheet, as the Delete of the schematic editor of
+    KiCad 10 does: placed symbols (also power symbols), wires, buses, junctions,
+    no-connect flags and labels.
+
+    Give each item by its UUID (list_schematic_items), or by its kind and position: a
+    symbol by its reference (and its unit, when the sheet has more than one unit of the
+    reference), a wire or a bus by its two ends, a junction or a no-connect flag by its
+    point, a label by its point (and its text). The positions must be the exact
+    positions of the file, in mm. The tool refuses an item that it cannot find, and a
+    position that fits more than one item (the error lists them: give the UUID).
+
+    As KiCad (SCH_EDIT_TOOL::DoDelete), the tool deletes the items, then at each
+    connection point of a deleted item it deletes a junction that the point no longer
+    needs (fewer than three wire directions); then two collinear wires that met at the
+    junction merge into one wire (DeleteJunction). A deleted junction also merges the
+    collinear wires there. The CleanUp of KiCad then runs at these points. The wires
+    that went to a deleted symbol stay: their ends are then not connected (ERC). A
+    merged wire keeps the UUID of one of the two wires: KiCad takes the one that is first
+    in its R-tree, the tool the one that is first in the file (the output tells it).
+    The definition of a deleted symbol in lib_symbols goes when no other symbol of the
+    sheet uses it. A deleted item leaves its group (an empty group goes).
+
+    A symbol in a sheet that the hierarchy uses more than one time is one item for all
+    its references (U201 and U301): the tool deletes it for all of them (the output
+    tells it). The tool refuses a symbol that shows an other unit in each sheet path,
+    two wires of different strokes that merge, and a decision that depends on data that
+    is not in the file (the error tells it). It refuses a file of KiCad 8 or 9; the
+    installed KiCad must be KiCad 10.0. KiCad must not have the file open, and the tool
+    refuses the write when the file changed after the tool read it.
+
+    Args:
+        file_path: The .kicad_sch file of the sheet.
+        items: The items, for example [{"kind": "symbol", "reference": "R5"},
+            {"kind": "wire", "start": [100.33, 50.8], "end": [110.49, 50.8]},
+            {"uuid": "0f3c..."}].
+
+    Returns:
+        The deleted items, the removed junctions and the changed wires, the definitions
+        that go from lib_symbols, and the notes.
+    """
+    if not items:
+        return "❌ items is empty. Give the items to delete."
+    path = Path(file_path)
+    if path.suffix != ".kicad_sch" or not path.is_file():
+        return f"❌ The schematic {file_path} does not exist or is not a .kicad_sch file."
+    kicad = await get_kicad_version()
+    if kicad_problem := kicad_10_problem(kicad, "delete_schematic_items has"):
+        return f"❌ {kicad_problem}"
+    cancelled = threading.Event()
+    try:
+        return await asyncio.to_thread(_delete_sync, cancelled, path, items, kicad)
+    except asyncio.CancelledError:
+        cancelled.set()
+        raise
+    except AmbiguousRootError as e:
+        return f"❌ {e}. Give the root schematic of the project."
+    except UnknownJunctionError as e:
+        return f"❌ Cannot delete the items: {e}"
     except Exception as e:
         return error_answer(e, "Error")

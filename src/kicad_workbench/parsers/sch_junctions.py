@@ -301,6 +301,8 @@ class Sheet:
     # KiCad 10: the (members ...) of the (group ...) of each grouped line by UUID, and
     # the UUIDs that the changes add to or remove from it.
     groups: dict[str, Node] = field(default_factory=dict)
+    # The (group ...) of each (members ...) by id(members).
+    group_nodes: dict[int, Node] = field(default_factory=dict)
     group_changes: list[tuple[Node, str, bool]] = field(default_factory=list)
 
     def connection_points(self, label: bool = False) -> ConnectionPoints:
@@ -433,6 +435,8 @@ def read_sheet(root: Node, wire_widths: tuple[int, int] | None = None) -> Sheet:
         members = group.first("members")
         for member in members.atoms() if members is not None else []:
             sheet.groups[member.value] = members
+        if members is not None:
+            sheet.group_nodes[id(members)] = group
     if wire_widths is not None:
         sheet.wire_widths = wire_widths
     return sheet
@@ -767,6 +771,11 @@ def _remove(sheet: Sheet, line: Line) -> None:
     # The commit removes the line from its group (SCH_COMMIT::pushSchEdit).
     if line.uuid in sheet.groups:
         sheet.group_changes.append((sheet.groups.pop(line.uuid), line.uuid, False))
+
+
+def remove_line(sheet: Sheet, line: Line) -> None:
+    """Remove a line of the sheet (a deleted wire or bus): _remove."""
+    _remove(sheet, line)
 
 
 def _can_merge(first: Line, second: Line) -> bool:
@@ -1229,3 +1238,131 @@ def change_symbol(
     merge_lines(
         sheet, kicad, is_bus_label, lambda line: line.start in at_points or line.end in at_points
     )
+
+
+def delete_junction(sheet: Sheet, point: Point, in_sheet: bool = True) -> list[str]:
+    """SCH_EDIT_FRAME::DeleteJunction of KiCad 10.0.8: remove one junction at the point,
+    then merge the wires and the buses with an end there.
+
+    For each pair of lines (alg::for_all_pairs, also with the merged lines that the loop
+    adds) that are parallel: two lines with the same ends leave one; else MergeOverlap
+    with no junction test gives one line, a copy of the first line of the pair (its
+    UUID and its stroke). KiCad takes the lines in the order of its R-tree
+    (Items().Overlapping), which the file does not give: the function takes them in
+    the order of the file. Thus KiCad can keep the UUID of the other line of a pair.
+
+    Args:
+        in_sheet: False for a junction that the caller removed from sheet.junctions
+            already (a deleted junction: delete_items); its node is still in
+            junction_nodes.
+
+    Returns:
+        The notes for the output: each merge with the UUID that the merged line keeps.
+
+    Raises:
+        UnknownJunctionError: Two lines to merge have different strokes (the stroke of
+            the first line of the R-tree stays), or a line of a group merges.
+    """
+    if in_sheet and point in sheet.junctions:
+        sheet.junctions.remove(point)
+    nodes = sheet.junction_nodes.get(point)
+    if nodes:
+        sheet.removed_junctions.append(nodes.pop(0))
+        if not nodes:
+            del sheet.junction_nodes[point]
+    lines = [line for line in sheet.lines if point in (line.start, line.end)]
+    deleted: set[int] = set()
+    notes = []
+    first_index = 0
+    while first_index < len(lines):
+        first = lines[first_index]
+        second_index = first_index + 1
+        while second_index < len(lines):
+            second = lines[second_index]
+            second_index += 1
+            if id(first) in deleted or id(second) in deleted or not _parallel(first, second):
+                continue
+            if {first.start, first.end} == {second.start, second.end}:
+                deleted.add(id(first))
+                continue
+            merged = merge_overlap(second, first)
+            if merged is None:
+                continue
+            if first.stroke != second.stroke:
+                raise UnknownJunctionError(
+                    f"two wires with different strokes merge at {_where(point)}: KiCad keeps "
+                    "the stroke of the first wire in the order of its R-tree, which the file "
+                    "does not give."
+                )
+            if first.uuid in sheet.groups or second.uuid in sheet.groups:
+                raise UnknownJunctionError(
+                    f"a wire of a group merges at {_where(point)}. KiCad keeps a copy of the "
+                    "merged wire, and its source does not decide if the copy stays in the group."
+                )
+            deleted.update((id(first), id(second)))
+            merged.new = first.new or second.new
+            lines.append(merged)
+            notes.append(
+                f"the wires {first.uuid} and {second.uuid} at {_where(point)} merge into one "
+                f"with the UUID {merged.uuid} (KiCad can keep the UUID of the other one: the "
+                "order of its R-tree)"
+            )
+        first_index += 1
+    survivors = [line for line in lines if id(line) not in deleted]
+    kept_nodes = {id(line.node) for line in survivors if line.node is not None}
+    for line in lines:
+        if id(line) not in deleted or line not in sheet.lines:
+            continue
+        if line.node is not None and id(line.node) in kept_nodes:
+            sheet.lines.remove(line)  # a merged copy keeps its node: no removal
+        else:
+            _remove(sheet, line)
+    for line in survivors:
+        if line not in sheet.lines:
+            sheet.lines.append(line)
+    return notes
+
+
+def delete_items(
+    sheet: Sheet,
+    points: list[Point],
+    deleted_junctions: list[Point],
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
+) -> list[str]:
+    """SCH_EDIT_TOOL::DoDelete of KiCad 10.0.8 after the caller removed the items from the
+    sheet, then the CleanUp of the commit.
+
+    AnalyzePoint does not see the deleted items (STRUCT_DELETED): the caller removes
+    them from the sheet first, also the deleted junctions (deleted_junctions: their
+    points; their nodes stay in junction_nodes). For each connection point of a deleted
+    item (points): a junction there that is deleted, or that the point no longer allows
+    (IsExplicitJunction), goes with DeleteJunction (delete_junction). Then
+    SCH_COMMIT::Push runs the CleanUp of the screen (LOCAL_CLEANUP: SCHEMATIC::CleanUp)
+    at the points (the sheet of the file had its CleanUp): step b, then the merge of the
+    lines with an end at a point.
+
+    Returns:
+        The notes of delete_junction.
+
+    Raises:
+        UnknownJunctionError: A decision depends on data that is not in the file.
+    """
+    notes = []
+    pending = list(deleted_junctions)
+    for point in dict.fromkeys(points):
+        if point in pending:
+            pending.remove(point)
+            notes += delete_junction(sheet, point, in_sheet=False)
+        elif point in sheet.junctions and not _decide(
+            sheet, point, kicad, is_bus_label, _explicit, False
+        ):
+            notes += delete_junction(sheet, point)
+    at_points = set(points)
+    for point in dict.fromkeys(points):
+        _remove_if_not_explicit(sheet, point, kicad, is_bus_label, installed)
+    merge_lines(
+        sheet, kicad, is_bus_label, lambda line: line.start in at_points or line.end in at_points
+    )
+    return notes

@@ -91,6 +91,21 @@ and the Properties panel), the visibility and the display of the field name.
 - A change of the position, the orientation or the justification removes the
   autoplace of the fields of the symbol, as a move of a field in KiCad.
 
+## Delete items
+
+`list_schematic_items` gives the items of a sheet with their UUIDs.
+`delete_schematic_items` deletes items of one sheet as the Delete of the schematic
+editor: each item by its UUID, or by its kind and its exact position.
+
+- At each connection point of a deleted item, a junction that the point no longer
+  needs goes, and the collinear wires there merge (`DeleteJunction`); the CleanUp of
+  KiCad runs at these points. The wires of a deleted symbol stay.
+- A merged wire keeps the UUID of one of its two wires. KiCad takes the first one in
+  the order of its R-tree, which the file does not give: the tool takes the first one
+  in the file and tells it. The geometry is the same.
+- The definition of a deleted symbol leaves `lib_symbols` when no other symbol of the
+  sheet uses it. A deleted item leaves its group; an empty group goes.
+
 ## The connection grid
 
 The connection grid is `schematic.connection_grid_size` of the project file (default

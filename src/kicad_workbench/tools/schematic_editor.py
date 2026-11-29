@@ -6,6 +6,7 @@ import itertools
 import math
 import threading
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
 from ..errors import InputError
@@ -796,12 +797,16 @@ def _line_text(line: Line) -> str:
     )
 
 
-def _apply_sheet(content: str, sheet: Sheet, version: int) -> str:
+def _apply_sheet(content: str, sheet: Sheet, version: int, removed: Sequence[Node] = ()) -> str:
     """Write the changes of a sheet (sch_junctions) into the text that it comes from.
 
     A changed line of the file gets its new ends, a removed line goes, and the new
     lines and junctions go to their place in the save order of KiCad, in the layout of
-    KiCad (_insert_in_save_order).
+    KiCad (_insert_in_save_order). A group with no members after the changes goes:
+    SCH_IO_KICAD_SEXPR::saveGroup does not write an empty group.
+
+    Args:
+        removed: Other items of the file that go (for example deleted items).
     """
     edits = []
     for line in sheet.lines:
@@ -809,7 +814,7 @@ def _apply_sheet(content: str, sheet: Sheet, version: int) -> str:
             pts = line.node.first("pts")
             text = f"(pts (xy {_xy(line.start)}) (xy {_xy(line.end)}))"
             edits.append((pts.start, pts.end, _relayout(content, pts, text)))
-    for node in [line.node for line in sheet.removed] + sheet.removed_junctions:
+    for node in [line.node for line in sheet.removed] + sheet.removed_junctions + list(removed):
         start = content.rfind("\n", 0, node.start) + 1
         if content[start : node.start].strip():
             start = node.start
@@ -826,6 +831,12 @@ def _apply_sheet(content: str, sheet: Sheet, version: int) -> str:
         elif member in names:
             names.remove(member)
     for members, names in members_of.values():
+        if not names and id(members) in sheet.group_nodes:
+            group = sheet.group_nodes[id(members)]
+            start = content.rfind("\n", 0, group.start) + 1
+            end = group.end + (1 if content[group.end : group.end + 1] == "\n" else 0)
+            edits.append((start, end, ""))
+            continue
         text = "(members" + "".join(f" {quote(name)}" for name in names) + ")"
         edits.append((members.start, members.end, _relayout(content, members, text)))
     for start, end, text in sorted(edits, reverse=True):

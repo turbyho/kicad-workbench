@@ -135,7 +135,7 @@ def find_placed(instances: list[PlacedInstance], reference: str, unit: int) -> P
     raise InputError(f"{name} has no unit {unit}: its units are {', '.join(map(str, units))}.")
 
 
-def _symbol_index(root: Node, symbol: Node) -> int:
+def symbol_index(root: Node, symbol: Node) -> int:
     """Return the place of a placed symbol in Sheet.symbols (read_sheet: the placed symbols
     with a definition in lib_symbols, in the order of the file)."""
     defs = definitions(root)
@@ -258,7 +258,7 @@ def _set_orientation_sync(
 
     settings = schematic_settings(project)
     sheet = read_sheet(root, settings.wire_widths)
-    index = _symbol_index(root, symbol)
+    index = symbol_index(root, symbol)
     # The connection points of the sheet without the symbol.
     others_sheet = read_sheet(root, settings.wire_widths)
     del others_sheet.symbols[index]

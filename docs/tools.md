@@ -1,6 +1,6 @@
 # Tools
 
-The server has 80 tools. Each tool returns Markdown text (the image tools also return
+The server has 81 tools. Each tool returns Markdown text (the image tools also return
 PNG images). An error starts with "❌", a warning with "⚠️". An error that the tool
 does not expect (a defect of the tool) also gives the traceback. The agent selects
 the tools: this list tells you what the agent can do, and with which limits.
@@ -33,6 +33,7 @@ below. Use their result as a start for a review, not as a fact.
 | Tool | What it does |
 |---|---|
 | `get_schematic_info(file_path)` | The title block, the counts of components and nets, the components by reference prefix, and the sheets |
+| `list_schematic_items(file_path, kinds?)` | The items of one sheet file with their UUIDs: the placed symbols (the references of each sheet path, the unit, the library ID, the position, the saved angle and mirror), the wires and buses (the two ends), the junctions, the no-connect flags and the labels. KiCad 10 only |
 | `list_schematic_components(file_path, filter_type?, filter_value?, filter_dnp?)` | The components, with a filter by the start of the reference (for example "R" or "U"), by value or by DNP |
 | `list_schematic_nets(file_path, filter_power?)` | The nets of the labels and the power symbols of one file. A net with no label of a sub-sheet needs the full hierarchy (the netlist tools). `filter_power` gives only the nets whose name has "gnd", "vcc", "vdd", "vss", "+" or "-" (heuristic) |
 | `search_symbols(file_path, pattern, search_fields?)` | The symbols whose reference, value or library ID matches a regular expression (the table has at most 50 rows) |

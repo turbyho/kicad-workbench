@@ -14,7 +14,8 @@ mcp = FastMCP(
     later patch release). The existing tools also work with KiCad 8 and 9, and a new
     tool gives an error with them.
 
-    - Schematics: components, nets, symbols, the sheet hierarchy, the netlist.
+    - Schematics: components, nets, symbols, the sheet hierarchy, the netlist, the
+      items of a sheet with their UUIDs.
     - Boards: footprints, tracks, nets, statistics.
     - Checks: ERC and DRC of kicad-cli, the pin conflicts of the ERC, the pin and
       pad checks, the library links.
@@ -79,6 +80,7 @@ from .tools import (  # noqa: F401, E402
     project_libraries,
     schematic,
     schematic_editor,
+    schematic_items,
     schematic_search,
     symbol_fields,
     symbol_orientation,

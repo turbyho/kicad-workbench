@@ -140,6 +140,28 @@ The connection grid is `schematic.connection_grid_size` of the project file (def
 The output gives the position that the tool writes, and each pin or wire end off the
 grid. It does not tell about these points when the project ignores the ERC check.
 
+## The text of a label
+
+`add_label`, `add_global_label` and `add_hierarchical_label` write the text as the label
+dialog of KiCad 10 saves it (`DIALOG_LABEL_PROPERTIES`):
+
+- "/" becomes `{slash}` (`EscapeString` with `CTX_NETNAME`). KiCad shows "/".
+- A reference to a field of an other symbol, for example `${R1:VALUE}`, gets the KIID
+  path of that symbol: `${/<sheet uuid>/<symbol uuid>:VALUE}`
+  (`SCHEMATIC::ConvertRefsToKIIDs`). Thus the reference stays correct when the symbols
+  get new references. A symbol of more than one unit has the unit letter in its
+  reference (`${U1A:VALUE}`). A reference that no symbol has stays as it is. The tool
+  refuses a reference that more than one symbol has (an annotation error: KiCad uses
+  the first symbol of its list, and the files do not give that order), and a
+  reference when it cannot read the full sheet hierarchy.
+- The text size is the default text size of the schematic
+  (`schematic.drawing.default_text_size` of the project, default 50 mils).
+
+The output gives the text of the file when it is not the given text. A file of KiCad 8
+or 9 gets the text as it is, with the size 1.27 mm.
+`spike/kicad-versions/label_text_check.py` compares the labels with the labels that the
+schematic editor of KiCad 10.0.8 and 10.0.7 places.
+
 ## Wires and junctions
 
 `add_wire` and `add_component_from_library` add junctions as the schematic editor of

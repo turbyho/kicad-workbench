@@ -64,10 +64,6 @@ from ..parsers.kicad_versions import (
     KicadFileError,
     file_text,
 )
-from ..parsers.sch_geometry import (
-    IU_PER_MIL,
-    kiround,
-)
 from ..parsers.sch_instances import PlacedInstance, SchematicFile, placed_instances
 from ..parsers.sexpr import (
     Node,
@@ -90,9 +86,9 @@ from ..utils.file_versions import with_schematic_versions
 from ..utils.footprint_filter import footprint_id_problem
 from ..utils.kicad_cli import get_kicad_version, installed_kicad_problem, kicad_10_problem
 from ..utils.kicad_lock import write_schematics
-from ..utils.kicad_text import KiCadEncodingError, read_kicad_json
-from ..utils.library_tables import kicad_environment
+from ..utils.kicad_text import KiCadEncodingError
 from ..utils.sch_hierarchy import AmbiguousRootError, schematic_project_file
+from ..utils.schematic_settings import default_text_size
 from ..utils.tool_errors import error_answer
 from ..utils.variants import file_variants, project_variants
 from .library import cell
@@ -100,9 +96,6 @@ from .schematic_editor import _field_error, _mm
 
 # DEFAULT_TEXT_SIZE of eeschema/default_values.h, in mils. The limits of the
 # project setting (SCHEMATIC_SETTINGS, PARAM_SCALED): 5 to 1000 mils.
-_DEFAULT_TEXT_SIZE_MILS = 50
-_TEXT_SIZE_LIMITS_MILS = (5, 1000)
-_IU_PER_MM = 10000
 
 
 class FieldChange(BaseModel):
@@ -230,44 +223,6 @@ def _field_text(prop: Node, record: SchematicFile) -> str:
     if record.rules.kicad == 10 and is_mandatory_property(prop, record.rules):
         return text.strip(WX_SPACE)
     return text
-
-
-def default_text_size(project: Path, kicad: str | None) -> float:
-    """Return the default text size of a schematic in mm (SCHEMATIC_SETTINGS::m_DefaultTextSize).
-
-    The project setting schematic.drawing.default_text_size (mils, 5 to 1000),
-    else the setting drawing.default_text_size of eeschema.json of the
-    installed KiCad, else 50 mils.
-    """
-    mils: float = _DEFAULT_TEXT_SIZE_MILS
-    if kicad is not None:
-        app = kicad_environment(kicad).config_dir / "eeschema.json"
-        value = _json_number(app, "drawing", "default_text_size")
-        if value is not None:
-            mils = value
-    value = _json_number(project, "schematic", "drawing", "default_text_size")
-    if value is not None:
-        iu = kiround(value * IU_PER_MIL)
-        low, high = (limit * IU_PER_MIL for limit in _TEXT_SIZE_LIMITS_MILS)
-        if low <= iu <= high:
-            return iu / _IU_PER_MM
-    return kiround(mils * IU_PER_MIL) / _IU_PER_MM
-
-
-def _json_number(path: Path, *keys: str) -> float | None:
-    if not path.is_file():
-        return None
-    try:
-        data = read_kicad_json(path)
-    except (OSError, InputError):
-        return None
-    for key in keys:
-        if not isinstance(data, dict):
-            return None
-        data = data.get(key)
-    if isinstance(data, int | float) and not isinstance(data, bool):
-        return float(data)
-    return None
 
 
 def _new_property(symbol: Node, name: str, value: str, size: float, version: int) -> str:

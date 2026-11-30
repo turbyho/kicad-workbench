@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..errors import InputError
 from ..parsers.bus_names import is_bus_label
+from ..parsers.cross_references import cross_references, refs_to_kiids, symbol_paths
 from ..parsers.kicad_fields import rules_for_version
 from ..parsers.kicad_versions import (
     KICAD8,
@@ -55,6 +56,7 @@ from ..parsers.sch_geometry import (
     symbol_unit,
     to_mm,
 )
+from ..parsers.sch_instances import placed_instances
 from ..parsers.sch_junctions import (
     Line,
     Sheet,
@@ -101,6 +103,7 @@ from ..utils.sch_hierarchy import (
 from ..utils.schematic_settings import (
     SchematicSettings,
     Severity,
+    default_text_size,
     off_grid_severity,
     schematic_settings,
 )
@@ -424,6 +427,97 @@ def label_justify(kind: str, angle: int) -> str:
     horizontal = "left" if angle in (0, 90) else "right"
     return f"{horizontal} bottom" if kind == "label" else horizontal
 
+
+def _project_files(path: Path) -> list[Path]:
+    """Return the project file of a schematic, or the project files of all its root
+    schematics when the schematic is in more than one project (AmbiguousRootError)."""
+    try:
+        return [schematic_project_file(path)]
+    except AmbiguousRootError as e:
+        return [root.with_suffix(PRO_SUFFIX) for root in e.roots]
+
+
+def _one_value(path: Path, values: list[str], what: str) -> str:
+    """Return the value that each project of the schematic gives, or raise InputError
+    when the projects give different values (the schematic editor uses the project
+    that the user opens)."""
+    if len(set(values)) > 1:
+        raise InputError(
+            f"{path.name} is in more than one project, and the projects give different "
+            f"{what} ({', '.join(repr(v) for v in dict.fromkeys(values))}): the value "
+            "depends on the project that the user opens in KiCad."
+        )
+    return values[0]
+
+
+def _dialog_text(path: Path, text: str) -> str:
+    """Return a text of a dialog of the schematic editor of KiCad 10 as KiCad saves it:
+    each reference to a field of an other symbol ("${R1:VALUE}") with the KIID path of
+    that symbol (SCHEMATIC::ConvertRefsToKIIDs, parsers/cross_references).
+
+    Raises:
+        InputError: The installed KiCad is not known, the tool cannot read the full
+            sheet hierarchy, the symbol of a reference is not known
+            (cross_references.symbol_paths), or the projects of the schematic give
+            different texts.
+    """
+    if not cross_references(text):
+        return text
+    kicad = kicad_cli_version_sync()
+    if kicad is None or (problem := installed_kicad_problem(kicad)):
+        raise InputError(
+            f"The text {text!r} refers to a field of an other symbol, and the tool needs the "
+            f"installed KiCad to find that symbol: {problem or 'KiCad is not found'}"
+        )
+    texts = []
+    for project in _project_files(path):
+        placed, _screens, problems = placed_instances(project, kicad, "gui")
+        if problems:
+            raise InputError(
+                f"The text {text!r} refers to a field of an other symbol, and the tool cannot "
+                f"read the full sheet hierarchy to find that symbol: {'; '.join(problems)}"
+            )
+        texts.append(refs_to_kiids(text, symbol_paths(placed)))
+    return _one_value(path, texts, "texts for the references to other symbols")
+
+
+@dataclasses.dataclass(frozen=True)
+class _LabelText:
+    """The text and the text size of a new label, as KiCad saves them."""
+
+    text: str
+    size: str  # mm
+
+    def note(self, given: str) -> str:
+        """The output note when the file has an other text than the given one."""
+        if self.text == given:
+            return ""
+        return (
+            f"\n\nThe file has the text {self.text!r}: the label dialog of KiCad saves "
+            '"/" as "{slash}", and a reference to a field of an other symbol with the KIID '
+            "path of that symbol (KiCad shows the given text)."
+        )
+
+
+def _default_text_size(path: Path) -> str:
+    """The default text size of the schematic in mm, as the file has it
+    (SCHEMATIC_SETTINGS::m_DefaultTextSize of its project)."""
+    kicad = kicad_cli_version_sync()
+    sizes = [_mm(default_text_size(project, kicad)) for project in _project_files(path)]
+    return _one_value(path, sizes, "default text sizes")
+
+
+def _label_text(path: Path, text: str, version: int) -> _LabelText:
+    """Return the text and the text size of a new label as the schematic editor of
+    KiCad 10 saves them: the default text size of the schematic
+    (SCH_DRAWING_TOOLS::createNewLabel), and the text of DIALOG_LABEL_PROPERTIES:
+    EscapeString with CTX_NETNAME ("/" as "{slash}"; the tools refuse a line break,
+    _multiline_label_error), then ConvertRefsToKIIDs (_dialog_text). A file of KiCad 8
+    or 9 keeps the text as it is and the size 1.27 mm (the rules of KiCad 10 only).
+    """
+    if release_of_schematic(version).series < 10:
+        return _LabelText(text, "1.27")
+    return _LabelText(_dialog_text(path, text.replace("/", "{slash}")), _default_text_size(path))
 
 def _intersheet_refs_field(point: Point, version: int) -> str:
     """The field of the references to the other sheets of a new global label, as the
@@ -1288,21 +1382,22 @@ def _add_pin_label_sync(
     version = writable_schematic_version(path, content)
     if isinstance(version, str):
         return version
+    saved = _label_text(path, name, version)
     # A global label has the field of the references to the other sheets.
     references = _intersheet_refs_field(point, version) if kind == "global_label" else ""
     entry = (
-        f"\t({kind} {quote(name)} (shape {shape}) (at {_xy(point)} {angle})\n"
-        f"\t\t(effects (font (size 1.27 1.27)) (justify {justify}))\n"
+        f"\t({kind} {quote(saved.text)} (shape {shape}) (at {_xy(point)} {angle})\n"
+        f"\t\t(effects (font (size {saved.size} {saved.size})) (justify {justify}))\n"
         f'\t\t(uuid "{uuid.uuid4()}")\n'
         f"{references}"
         f"\t)\n"
     )
     content = _insert_in_save_order(content, entry, version)
-    open_error, saved = _save(cancelled, path, content, stamp)
+    open_error, written = _save(cancelled, path, content, stamp)
     if open_error:
         return open_error
     word = "Global label" if kind == "global_label" else "Hierarchical label"
-    return f"✅ {word} '{name}' ({shape}) {where} angle {angle}°{note}{saved}"
+    return f"✅ {word} '{name}' ({shape}) {where} angle {angle}°{saved.note(name)}{note}{written}"
 
 
 @mcp.tool()
@@ -1338,6 +1433,16 @@ async def add_hierarchical_label(
     The tool finds the symbol by the Reference field in the file, not by the reference
     of each sheet path: in a sheet that the hierarchy uses more than one time, the
     reference of an other sheet path is not found.
+
+    The file gets the text as the label dialog of KiCad 10 saves it: "/" as "{slash}",
+    and a reference to a field of an other symbol ("${R1:VALUE}", the reference with the
+    unit letter for a symbol of more than one unit: "${U1A:VALUE}") with the KIID path of
+    that symbol, thus it stays correct when the symbols get new references. KiCad shows
+    the given text: this is correct, not a defect (the output gives the text of the
+    file). A reference that no symbol has stays. The tool refuses a reference that more
+    than one symbol has (an annotation error), and a reference when it cannot read the
+    full sheet hierarchy. The text size is the default text size of the schematic (the
+    project setting). A file of KiCad 8 or 9 gets the text as it is, with the size 1.27 mm.
 
     KiCad must not have the schematic open: the tool refuses the write (the lock file
     of KiCad). The tool also refuses the write when the file changed after the tool read
@@ -1413,6 +1518,16 @@ async def add_global_label(
     The tool finds the symbol by the Reference field in the file, not by the reference
     of each sheet path: in a sheet that the hierarchy uses more than one time, the
     reference of an other sheet path is not found.
+
+    The file gets the text as the label dialog of KiCad 10 saves it: "/" as "{slash}",
+    and a reference to a field of an other symbol ("${R1:VALUE}", the reference with the
+    unit letter for a symbol of more than one unit: "${U1A:VALUE}") with the KIID path of
+    that symbol, thus it stays correct when the symbols get new references. KiCad shows
+    the given text: this is correct, not a defect (the output gives the text of the
+    file). A reference that no symbol has stays. The tool refuses a reference that more
+    than one symbol has (an annotation error), and a reference when it cannot read the
+    full sheet hierarchy. The text size is the default text size of the schematic (the
+    project setting). A file of KiCad 8 or 9 gets the text as it is, with the size 1.27 mm.
 
     KiCad must not have the schematic open: the tool refuses the write (the lock file
     of KiCad). The tool also refuses the write when the file changed after the tool read
@@ -2021,21 +2136,23 @@ def _add_label_sync(
     if isinstance(found, str):
         return found
     point, where, note = found
-    label_entry = (
-        f"\t(label {quote(text)} (at {_xy(point)} {angle})\n"
-        f"\t\t(effects (font (size 1.27 1.27)) (justify {label_justify('label', angle)}))\n"
-        f'\t\t(uuid "{uuid.uuid4()}")\n'
-        "\t)\n"
-    )
     version = writable_schematic_version(path, content)
     if isinstance(version, str):
         return version
+    saved = _label_text(path, text, version)
+    label_entry = (
+        f"\t(label {quote(saved.text)} (at {_xy(point)} {angle})\n"
+        f"\t\t(effects (font (size {saved.size} {saved.size})) "
+        f"(justify {label_justify('label', angle)}))\n"
+        f'\t\t(uuid "{uuid.uuid4()}")\n'
+        "\t)\n"
+    )
     content = _insert_in_save_order(content, label_entry, version)
 
-    open_error, saved = _save(cancelled, path, content, stamp)
+    open_error, written = _save(cancelled, path, content, stamp)
     if open_error:
         return open_error
-    return f"✅ Label '{text}' added {where}{note}{saved}"
+    return f"✅ Label '{text}' added {where}{saved.note(text)}{note}{written}"
 
 
 def _add_no_connect_sync(
@@ -2154,6 +2271,16 @@ async def add_label(
     point is the connection point: put it on the end of a wire or on a pin. A label
     connects at each point of a wire, also in its middle: the tool adds no junction for
     it. A label on a bus names the bus.
+
+    The file gets the text as the label dialog of KiCad 10 saves it: "/" as "{slash}",
+    and a reference to a field of an other symbol ("${R1:VALUE}", the reference with the
+    unit letter for a symbol of more than one unit: "${U1A:VALUE}") with the KIID path of
+    that symbol, thus it stays correct when the symbols get new references. KiCad shows
+    the given text: this is correct, not a defect (the output gives the text of the
+    file). A reference that no symbol has stays. The tool refuses a reference that more
+    than one symbol has (an annotation error), and a reference when it cannot read the
+    full sheet hierarchy. The text size is the default text size of the schematic (the
+    project setting). A file of KiCad 8 or 9 gets the text as it is, with the size 1.27 mm.
 
     KiCad must not have the schematic open: the tool refuses the write (the lock file
     of KiCad). The tool also refuses the write when the file changed after the tool read

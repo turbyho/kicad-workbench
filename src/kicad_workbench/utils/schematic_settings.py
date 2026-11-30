@@ -27,13 +27,16 @@ from pathlib import Path
 
 from ..errors import InputError
 from ..parsers.rule_severity_keys import SeverityKeys, all_pre_keys, severity_keys
-from ..parsers.sch_geometry import IU_PER_MIL, kiround
+from ..parsers.sch_geometry import IU_PER_MIL, IU_PER_MM, kiround
 from .kicad_text import read_kicad_json
+from .library_tables import kicad_environment
 
 DEFAULT_CONNECTION_GRID_MILS = 50
 _GRID_LIMITS_MILS = (25, 10000)
 DEFAULT_OFF_GRID_SEVERITY = "warning"
 DEFAULT_WIRE_WIDTH_MILS = 6
+_DEFAULT_TEXT_SIZE_MILS = 50
+_TEXT_SIZE_LIMITS_MILS = (5, 1000)
 
 
 @dataclass(frozen=True)
@@ -386,3 +389,41 @@ def erc_exclusions(project_file: Path, kicad: int) -> ErcExclusions:
             if not isinstance(entry[1], str):
                 return stop(entry, "cannot read the comment of")
     return ErcExclusions(comments)
+
+
+def default_text_size(project: Path, kicad: str | None) -> float:
+    """Return the default text size of a schematic in mm (SCHEMATIC_SETTINGS::m_DefaultTextSize).
+
+    The project setting schematic.drawing.default_text_size (mils, 5 to 1000),
+    else the setting drawing.default_text_size of eeschema.json of the
+    installed KiCad, else 50 mils.
+    """
+    mils: float = _DEFAULT_TEXT_SIZE_MILS
+    if kicad is not None:
+        app = kicad_environment(kicad).config_dir / "eeschema.json"
+        value = _json_number(app, "drawing", "default_text_size")
+        if value is not None:
+            mils = value
+    value = _json_number(project, "schematic", "drawing", "default_text_size")
+    if value is not None:
+        iu = kiround(value * IU_PER_MIL)
+        low, high = (limit * IU_PER_MIL for limit in _TEXT_SIZE_LIMITS_MILS)
+        if low <= iu <= high:
+            return iu / IU_PER_MM
+    return kiround(mils * IU_PER_MIL) / IU_PER_MM
+
+
+def _json_number(path: Path, *keys: str) -> float | None:
+    if not path.is_file():
+        return None
+    try:
+        data = read_kicad_json(path)
+    except (OSError, InputError):
+        return None
+    for key in keys:
+        if not isinstance(data, dict):
+            return None
+        data = data.get(key)
+    if isinstance(data, int | float) and not isinstance(data, bool):
+        return float(data)
+    return None

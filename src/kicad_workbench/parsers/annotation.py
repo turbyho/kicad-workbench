@@ -1064,6 +1064,10 @@ class PlacedSymbol:
     value: str
     in_bom: bool  # no (in_bom no)
     has_library_symbol: bool  # SCH_SYMBOL::GetLibSymbolRef
+    kiid: Kiid  # the m_Uuid of the symbol
+    # SCH_SYMBOL::GetRef with the unit: the reference and, for a symbol of more than
+    # one unit with an instance for the sheet path, the text of its unit (SubReference).
+    reference_with_unit: str
 
     @property
     def file(self) -> Path:
@@ -1106,6 +1110,7 @@ def placed_symbols_after_load(
     state = _loaded_state(
         loaded.sheet_list, loaded.symbols, loaded.kicad, view, "all", loaded.project.stem, {}
     )
+    settings = subpart_settings(loaded.project.with_suffix(PRO_SUFFIX))
     placed = []
     for path in state.order:
         if path.screen is None:
@@ -1113,6 +1118,11 @@ def placed_symbols_after_load(
         for symbol in state.symbols[path.screen.key]:
             found = symbol.instance(path.kiids)
             in_bom = symbol.node.first("in_bom")
+            reference = symbol.get_ref(path.kiids)
+            with_unit = reference
+            # GetRef adds the text of the unit only from an instance of the sheet path.
+            if found is not None and symbol.definition is not None and symbol.unit_count > 1:
+                with_unit += _sub_reference(symbol, found.unit, loaded.kicad, settings)
             placed.append(
                 PlacedSymbol(
                     path.screen,
@@ -1120,12 +1130,14 @@ def placed_symbols_after_load(
                     path,
                     found.node if found is not None else None,
                     found.variants if found is not None else None,
-                    symbol.get_ref(path.kiids),
+                    reference,
                     symbol.unit_selection(path.kiids),
                     symbol.unit_count,
                     symbol.value,
                     in_bom is None or in_bom.value(0, "yes") != "no",
                     symbol.definition is not None,
+                    symbol.kiid,
+                    with_unit,
                 )
             )
     return placed, loaded.sheet_list.screens, list(loaded.sheet_list.problems)

@@ -233,7 +233,7 @@ class TestCheckSymbolFields:
             '"A", "MPN_Confirmed": ""}}`.' in out
         )
         assert "⚠️ no field Value_Confirmed: 2 symbols." in out
-        assert "⚠️ no field MPN_Confirmed: 1 symbols. A change of a part (an other MPN)" in out
+        assert "⚠️ no field MPN_Confirmed: 1 symbol. A change of a part (an other MPN)" in out
 
     async def test_no_check_mark_with_errors_or_warnings(self, project):
         """No ✅ when the units of a symbol that the BOM does not have (here the BOM of

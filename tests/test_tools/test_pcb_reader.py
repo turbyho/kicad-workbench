@@ -289,7 +289,7 @@ def test_text_reader_gives_the_gnd_layer_warning(no_pcbnew, tmp_path):
     board = tmp_path / "zones.kicad_pcb"
     board.write_text(ZONES_ONLY, encoding="utf-8")
     answer = run("analyze_pcb_power_integrity", board)
-    assert "**GND Coverage:** 1 zones across 2 layers" in answer, answer
+    assert "**GND Coverage:** 1 zone across 2 layers" in answer, answer
     assert "⚠️ GND zones only on 2 of 4 copper layers." in answer, answer
 
 
@@ -298,7 +298,7 @@ def test_text_reader_similar_nets_with_zones(no_pcbnew, tmp_path):
     board = tmp_path / "zones.kicad_pcb"
     board.write_text(ZONES_ONLY, encoding="utf-8")
     answer = run("find_tracks_by_net", board, net_name="gnd")
-    assert "- `GND` (0 segments, 0 vias, 1 copper zones)" in answer, answer
+    assert "- `GND` (0 segments, 0 vias, 1 copper zone)" in answer, answer
     answer = run("find_tracks_by_net", board, net_name="VCC")
     assert answer.startswith("No tracks, vias or copper zones found for net 'VCC'."), answer
 

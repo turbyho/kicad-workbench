@@ -121,7 +121,7 @@ def test_the_power_tool_counts_each_layer_of_a_zone(zone_board):
     answer = asyncio.run(pcb.analyze_pcb_power_integrity(str(zone_board)))
     assert "| GND | 1 | F.Cu, B.Cu (unfilled) |" in answer, answer
     assert "| +3V3 | 1 | In2.Cu (unfilled) |" in answer, answer
-    assert "**GND Coverage:** 1 zones across 2 layers (0 filled)" in answer, answer
+    assert "**GND Coverage:** 1 zone across 2 layers (0 filled)" in answer, answer
     assert "GND zones only on 2 of 4 copper layers" in answer, answer
 
 
@@ -135,7 +135,7 @@ def test_a_net_with_only_zones(zone_board):
     assert "| +3V3 | In2.Cu | No |" in answer, answer
     assert "**Track Layers:** N/A" in answer, answer
     similar = asyncio.run(pcb.find_tracks_by_net(str(zone_board), "3v3"))
-    assert "- `+3V3` (0 segments, 0 vias, 1 copper zones)" in similar, similar
+    assert "- `+3V3` (0 segments, 0 vias, 1 copper zone)" in similar, similar
 
 
 def test_the_standard_names_of_the_layers(tmp_path):

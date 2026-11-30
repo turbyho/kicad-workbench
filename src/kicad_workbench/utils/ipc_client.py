@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from ..errors import WorkbenchError
 from ..parsers.kicad_versions import version_triple
 from . import kicad_cli
+from .counts import count_of
 
 if TYPE_CHECKING:
     from kipy import KiCad
@@ -1094,7 +1095,7 @@ class IpcSession:
         ]
         if problems:
             raise IpcError(
-                f"KiCad deleted {len(ids) - len(problems)} of {len(ids)} items "
+                f"KiCad deleted {len(ids) - len(problems)} of {count_of(len(ids), 'item')} "
                 f"({'; '.join(problems)})."
             )
 
@@ -1150,7 +1151,7 @@ class IpcSession:
                     )
             if problems or len(created) != len(items):
                 raise IpcError(
-                    f"KiCad created {len(created)} of {len(items)} items"
+                    f"KiCad created {len(created)} of {count_of(len(items), 'item')}"
                     + (f" ({'; '.join(problems)})" if problems else "")
                     + "."
                 )

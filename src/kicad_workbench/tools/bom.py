@@ -40,6 +40,7 @@ from ..parsers.kicad_fields import GENERATED_FIELD
 from ..parsers.sexpr import SExprError
 from ..parsers.unit_fields import unit_conflicts
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_save import SaveFilesError, save_files
 from ..utils.file_versions import with_schematic_versions
 from ..utils.kicad_bom import (
@@ -296,7 +297,7 @@ def _bom_text(
     source = f"kicad-cli of KiCad {kicad} (`sch export bom`)"
     if variant:
         source += f", variant {variant!r}"
-    lines_out.append(f"{source}: {len(lines)} lines.")
+    lines_out.append(f"{source}: {count_of(len(lines), 'line')}.")
     if output is not None:
         state = "replaced" if replaced else "written"
         lines_out.append(f"The CSV file of kicad-cli is {state}: `{output}`")
@@ -446,7 +447,7 @@ async def _export_all_variants(
             "",
             f"## {name}",
             "",
-            f"{len(rows) - 1} lines. The CSV file is {state}: `{target}`",
+            f"{count_of(len(rows) - 1, 'line')}. The CSV file is {state}: `{target}`",
         ]
         lines_out += _file_warnings(export, rows, columns)
     lines_out += ["", _BOM_NOTE, ""]

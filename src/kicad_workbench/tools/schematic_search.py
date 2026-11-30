@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ..parsers.kicad_fields import with_field_rules_note
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_versions import with_schematic_versions
 from ..utils.tool_errors import error_answer
 from .netlist import components_of_file
@@ -85,7 +86,8 @@ async def search_components_by_type(
             return (
                 f"# No {component_type} components found\n\n"
                 f"Searched for patterns: {', '.join(patterns)}\n\n"
-                f"Found 0 matching components in {len(components)} components of {scope}."
+                "Found 0 matching components in "
+                f"{count_of(len(components), 'component')} of {scope}."
                 f"{notes}"
             )
 
@@ -93,7 +95,7 @@ async def search_components_by_type(
             f"# {component_type} Components Found",
             "",
             f"**File:** {file_path}",
-            f"**Searched:** {len(components)} components of {scope}",
+            f"**Searched:** {count_of(len(components), 'component')} of {scope}",
             f"**Total {component_type} components:** {len(matching_components)}",
             f"**Searched patterns:** {', '.join(patterns)}",
             "",
@@ -113,7 +115,8 @@ async def search_components_by_type(
                 for pin_num, net_name in component_nets[:10]:  # Show first 10 connections
                     lines.append(f"  - Pin {pin_num}: {net_name}")
                 if len(component_nets) > 10:
-                    lines.append(f"  - ... and {len(component_nets) - 10} more connections")
+                    more = count_of(len(component_nets) - 10, "more connection")
+                    lines.append(f"  - ... and {more}")
 
             lines.append("")
 

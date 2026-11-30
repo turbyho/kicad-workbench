@@ -33,6 +33,7 @@ from ..parsers.check_report_parser import (
 from ..parsers.kicad_versions import version_numbers
 from ..parsers.sexpr import SExprError
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_versions import (
     with_board_versions,
     with_library_versions,
@@ -332,7 +333,7 @@ def _footprint_lines(found: SchematicFootprints) -> tuple[list[str], int, dict[s
         "",
         "## Schematic footprints",
         "",
-        f"_The footprints of the {len(found.components)} symbols of the netlist of "
+        f"_The footprints of the {count_of(len(found.components), 'symbol')} of the netlist of "
         '"Update PCB from Schematic", as pcbnew finds them in the library tables._',
         "",
     ]

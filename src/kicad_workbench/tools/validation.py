@@ -27,6 +27,7 @@ from ..parsers.check_report_parser import (
 from ..parsers.sch_geometry import IU_PER_MM
 from ..parsers.sexpr import parse
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_save import save_files
 from ..utils.file_versions import with_board_versions, with_schematic_versions
 from ..utils.kicad_cli import (
@@ -314,7 +315,7 @@ def _unannotated_text(items: list[AnnotationItem]) -> str:
         for item in items[:UNANNOTATED_ROWS]
     ]
     more = (
-        f"\n\n*... and {len(items) - UNANNOTATED_ROWS} more symbols*"
+        f"\n\n*... and {count_of(len(items) - UNANNOTATED_ROWS, 'more symbol')}*"
         if len(items) > UNANNOTATED_ROWS
         else ""
     )
@@ -551,7 +552,10 @@ kicad-cli stopped with the exit code 0, but it wrote no report file
 
             if not any(not e.excluded for e in errors):
                 excluded_note = (
-                    f"\n\n{len(errors)} excluded violation(s) are not counted." if errors else ""
+                    f"\n\n{count_of(len(errors), 'excluded violation')} "
+                    f"{'is' if len(errors) == 1 else 'are'} not counted."
+                    if errors
+                    else ""
                 )
                 if result.passed:
                     title = "✅ **ERC Check Passed**"
@@ -571,7 +575,7 @@ No electrical violations detected!{excluded_note}{notes_text}{subsheet_note}{una
                 violations_table += _erc_row(error, description_limit=50)
 
             if len(errors) > 20:
-                violations_table += f"\n*... and {len(errors) - 20} more violations*\n"
+                violations_table += f"\n*... and {count_of(len(errors) - 20, 'more violation')}*\n"
 
             return f"""❌ **ERC Violations Detected**
 
@@ -745,7 +749,10 @@ kicad-cli stopped with the exit code 0, but it wrote no report file
 
             if not any(not e.excluded for e in errors):
                 excluded_note = (
-                    f"\n\n{len(errors)} excluded violation(s) are not counted." if errors else ""
+                    f"\n\n{count_of(len(errors), 'excluded violation')} "
+                    f"{'is' if len(errors) == 1 else 'are'} not counted."
+                    if errors
+                    else ""
                 )
                 return f"""✅ **DRC Check Passed**
 
@@ -772,12 +779,12 @@ No design rule violations detected!{excluded_note}"""
                 violations_table += _drc_row(error, description_limit=40)
 
             if len(errors) > 20:
-                violations_table += f"\n*... and {len(errors) - 20} more violations*\n"
+                violations_table += f"\n*... and {count_of(len(errors) - 20, 'more violation')}*\n"
 
             # Format type summary
             type_summary = "\n## Violation Summary\n\n"
             for vtype, count in sorted(type_counts.items()):
-                type_summary += f"- **{vtype}**: {count} violations\n"
+                type_summary += f"- **{vtype}**: {count_of(count, 'violation')}\n"
 
             return f"""❌ **DRC Violations Detected**
 
@@ -1142,12 +1149,13 @@ async def export_erc_report(
             notes.insert(
                 0,
                 f"⚠️ The report is the report of kicad-cli: it does not have the "
-                f"{len(active)} annotation error(s) of the ERC dialog. run_erc and "
+                f"{count_of(len(active), 'annotation error')} of the ERC dialog. run_erc and "
                 "get_erc_violations show them.",
             )
         if result.unannotated:
             notes.append(
-                f"⚠️ {len(result.unannotated)} symbol(s) are not annotated: run_erc and "
+                f"⚠️ {count_of(len(result.unannotated), 'symbol')} "
+                f"{'is' if len(result.unannotated) == 1 else 'are'} not annotated: run_erc and "
                 "get_erc_violations list them."
             )
         notes += [f"⚠️ {warning}" for warning in saved]

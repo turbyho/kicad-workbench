@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from ..errors import InputError
 from ..parsers.kicad_versions import RELEASES, version_triple
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_stamp import FileStamp, file_stamp
 from ..utils.file_versions import board_file_version
 from ..utils.ipc_client import (
@@ -154,11 +155,6 @@ NET_NOTE = (
 )
 
 
-def _count(number: int, noun: str) -> str:
-    """A number and a noun, for example "1 item" or "3 items"."""
-    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
-
-
 def _mm(nm: int) -> str:
     """A length in nm as mm, with no rounding (1 nm = 0.000001 mm)."""
     sign = "-" if nm < 0 else ""
@@ -201,7 +197,7 @@ def _get_selection(board_path: str) -> str:
     with open_session() as session:
         board = session.board(board_path)
         items = session.selection(board)
-    lines = [f"# Selection in the PCB editor: {_count(len(items), 'item')}", ""]
+    lines = [f"# Selection in the PCB editor: {count_of(len(items), 'item')}", ""]
     return "\n".join(lines + _items_text(items))
 
 
@@ -289,22 +285,25 @@ def _select_items(board_path: str, references: list[str], nets: list[str], mode:
         failed = [item_id for item_id in targets if item_id not in selected]
         changed = len([item_id for item_id in targets if item_id not in before_ids])
         if failed:
-            notes.append(f"⚠️ KiCad did not select {_count(len(failed), 'item')} (ID not found).")
+            notes.append(f"⚠️ KiCad did not select {count_of(len(failed), 'item')} (ID not found).")
         notes.append(FILTER_NOTE)
     elif mode == "remove":
         failed = [item_id for item_id in targets if item_id in selected]
         changed = len([item_id for item_id in targets if item_id in before_ids])
         if failed:
-            notes.append(f"⚠️ {_count(len(failed), 'item')} of the request are still selected.")
+            notes.append(
+                f"⚠️ {count_of(len(failed), 'item')} of the request "
+                f"{'is' if len(failed) == 1 else 'are'} still selected."
+            )
     else:
         failed, changed = [], len(before)
     mark = "⚠️" if failed else "✅"
-    size = _count(len(selection), "item")
+    size = count_of(len(selection), "item")
     title = {
         "replace": f"{mark} The selection has {size}",
-        "add": f"{mark} Added {_count(changed, 'item')}: the selection has {size}",
-        "remove": f"{mark} Removed {_count(changed, 'item')}: the selection has {size}",
-        "clear": f"{mark} Cleared the selection ({_count(changed, 'item')}): it has {size}",
+        "add": f"{mark} Added {count_of(changed, 'item')}: the selection has {size}",
+        "remove": f"{mark} Removed {count_of(changed, 'item')}: the selection has {size}",
+        "clear": f"{mark} Cleared the selection ({count_of(changed, 'item')}): it has {size}",
     }[mode]
     lines = [title, ""]
     if notes:
@@ -328,7 +327,7 @@ def _restore(session, board, before: list[BoardItem]) -> str:
     if len(ids) < len(before):
         return (
             "The tool set the selection of the start again, except "
-            f"{_count(len(before) - len(ids), 'item')} with no ID."
+            f"{count_of(len(before) - len(ids), 'item')} with no ID."
         )
     return "The tool set the selection of the start again."
 
@@ -477,7 +476,7 @@ def _place_footprints(
                     problems.append(
                         f"{placement.reference}: no footprint that the tool can read has this "
                         f"reference (references are case-sensitive; KiCad gave "
-                        f"{_count(unreadable, 'footprint')} that the tool cannot read)"
+                        f"{count_of(unreadable, 'footprint')} that the tool cannot read)"
                     )
                 else:
                     problems.append(
@@ -519,8 +518,9 @@ def _place_footprints(
     lines = []
     if unknown:
         lines.append(
-            f"⚠️ KiCad flipped {_count(unknown, 'item')} that the tool cannot read: the tool "
-            f"cannot tell which footprints they are. {_count(len(flips) - len(failed), 'footprint')} "
+            f"⚠️ KiCad flipped {count_of(unknown, 'item')} that the tool cannot read: the tool "
+            "cannot tell which footprints they are. "
+            f"{count_of(len(flips) - len(failed), 'footprint')} "
             'flipped for sure, in one undo step ("Flipped items via API"). Tell the user: '
             "look at the board in KiCad."
         )
@@ -529,9 +529,9 @@ def _place_footprints(
     elif failed:
         done = len(flips) - len(failed)
         lines.append(
-            f"⚠️ KiCad did not flip {_count(len(failed), 'footprint')}"
+            f"⚠️ KiCad did not flip {count_of(len(failed), 'footprint')}"
             + (
-                f". It flipped {_count(done, 'footprint')} in one undo step "
+                f". It flipped {count_of(done, 'footprint')} in one undo step "
                 '("Flipped items via API").'
                 if done
                 else ". The board did not change."
@@ -541,7 +541,8 @@ def _place_footprints(
             lines.append(f"Messages of KiCad: {'; '.join(messages)}.")
     elif flips:
         lines.append(
-            f'✅ Flipped {_count(len(flips), "footprint")} in one undo step ("Flipped items via API").'
+            f"✅ Flipped {count_of(len(flips), 'footprint')} in one undo step "
+            '("Flipped items via API").'
         )
     else:
         lines.append("✅ No change: each footprint is on the side of the request.")
@@ -962,7 +963,7 @@ def _add_tracks(
                     "at that point, and the tool does not copy this rule."
                 )
             raise InputError(
-                f"{_count(len(alone), 'via')} not at an end of a new track (first: "
+                f"{count_of(len(alone), 'via')} not at an end of a new track (first: "
                 f"{alone[0].x_mm:g}, {alone[0].y_mm:g}): {reason} Tell the user: add such a "
                 "via in the PCB editor. The tool changed nothing."
             )
@@ -1006,7 +1007,7 @@ def _add_tracks(
         created = session.commit_items(board, items, message)
     return "\n".join(
         [
-            f"✅ KiCad added {_count(len(tracks), 'track')} and {_count(len(vias), 'via')} on "
+            f"✅ KiCad added {count_of(len(tracks), 'track')} and {count_of(len(vias), 'via')} on "
             f'the net `{net}` in one undo step ("{message}").',
             "",
             *lines_sizes,
@@ -1270,26 +1271,26 @@ def _old_outline(
     if grouped:
         group = groups[grouped[0].id]
         raise InputError(
-            f"{_count(len(grouped), 'shape')} on Edge.Cuts {'is' if len(grouped) == 1 else 'are'} "
-            f"in a group (first: {grouped[0].id} in the group {group.text or group.id}): the "
-            "Delete of the PCB editor deletes the whole group, and the tool deletes no "
-            "group. Tell the user: delete the old outline in the PCB editor, or remove the "
-            "shapes from the group. The tool changed nothing."
+            f"{count_of(len(grouped), 'shape')} on Edge.Cuts "
+            f"{'is' if len(grouped) == 1 else 'are'} in a group (first: {grouped[0].id} in the "
+            f"group {group.text or group.id}): the Delete of the PCB editor deletes the whole "
+            "group, and the tool deletes no group. Tell the user: delete the old outline in the "
+            "PCB editor, or remove the shapes from the group. The tool changed nothing."
         )
     unknown = [shape for shape in existing if shape.locked is None]
     if unknown:
         raise InputError(
-            f"KiCad gave no lock state of {_count(len(unknown), 'shape')} on Edge.Cuts "
+            f"KiCad gave no lock state of {count_of(len(unknown), 'shape')} on Edge.Cuts "
             f"(first: {unknown[0].id}): the tool cannot do the lock check of the PCB "
             "editor. The tool changed nothing."
         )
     locked = [shape for shape in existing if shape.locked]
     if locked and not override_locks:
         raise InputError(
-            f"{_count(len(locked), 'shape')} on Edge.Cuts {'is' if len(locked) == 1 else 'are'} "
-            f"locked (first: {locked[0].id}): the PCB editor deletes a locked item only "
-            'with "Override locks". Tell the user: unlock the shapes, or call the tool with '
-            "override_locks. The tool changed nothing."
+            f"{count_of(len(locked), 'shape')} on Edge.Cuts "
+            f"{'is' if len(locked) == 1 else 'are'} locked (first: {locked[0].id}): the PCB "
+            'editor deletes a locked item only with "Override locks". Tell the user: unlock the '
+            "shapes, or call the tool with override_locks. The tool changed nothing."
         )
     return tuple(shape.id for shape in existing)
 
@@ -1307,14 +1308,14 @@ def _add_board_outline(
         existing, unreadable = session.edge_cuts_shapes(board)
         if unreadable:
             raise IpcError(
-                f"KiCad gave {_count(unreadable, 'shape')} of the board that the tool cannot "
+                f"KiCad gave {count_of(unreadable, 'shape')} of the board that the tool cannot "
                 "read: the tool cannot tell if they are on Edge.Cuts. The tool changed "
                 "nothing."
             )
         delete: tuple[str, ...] = ()
         if existing and not replace:
             raise InputError(
-                f"The board has {_count(len(existing), 'shape')} on Edge.Cuts. Without "
+                f"The board has {count_of(len(existing), 'shape')} on Edge.Cuts. Without "
                 "replace, the tool adds an outline only to a board with none. Tell the user: "
                 "delete the Edge.Cuts shapes in the PCB editor, or ask if the tool must "
                 "replace them (replace deletes all Edge.Cuts shapes of the board, also the "
@@ -1336,7 +1337,7 @@ def _add_board_outline(
     locked = sum(1 for shape in existing if shape.locked)
     if delete:
         action = (
-            f"✅ KiCad replaced the board outline: it deleted {_count(len(delete), 'shape')} "
+            f"✅ KiCad replaced the board outline: it deleted {count_of(len(delete), 'shape')} "
             f"on Edge.Cuts"
             + (f" ({locked} locked, override_locks)" if locked else "")
             + f" and added a polygon of {len(outline)} corners, in one undo step "

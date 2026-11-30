@@ -144,7 +144,7 @@ def test_search_of_the_root_finds_each_level(project):
 def test_search_of_the_root_file_only(project):
     result = search(project["dir"] / "root.kicad_sch", "10k", below=False)
     assert found(result) == ["R1"], result
-    assert "**Searched:** 1 components of the file" in result
+    assert "**Searched:** 1 component of the file" in result
 
 
 def test_search_of_a_sub_sheet_and_the_sheets_below_it(project):

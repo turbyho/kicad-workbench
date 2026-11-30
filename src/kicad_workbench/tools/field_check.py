@@ -38,6 +38,7 @@ from ..parsers.unit_fields import (
     variant_unit_conflicts,
 )
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_versions import with_schematic_versions
 from ..utils.kicad_bom import (
     bom_args,
@@ -215,10 +216,10 @@ def _messages(result: FieldCheck, own: dict[str, list[str]]) -> list[str]:
     ):
         if count:
             lines.append(
-                f"⚠️ no field {name}: {count} symbols. A change {what} is not found. Tell the "
-                f"user. When the user agrees, write the hidden field {name} into each symbol (the "
-                "text of the field that it copies, for a symbol whose fields are confirmed), with "
-                "set_symbol_fields, then run check_symbol_fields again."
+                f"⚠️ no field {name}: {count_of(count, 'symbol')}. A change {what} is not found. "
+                f"Tell the user. When the user agrees, write the hidden field {name} into each "
+                "symbol (the text of the field that it copies, for a symbol whose fields are "
+                "confirmed), with set_symbol_fields, then run check_symbol_fields again."
             )
     if result.no_mpn:
         lines.append(

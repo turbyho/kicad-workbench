@@ -4,6 +4,7 @@ from pathlib import Path
 
 from ..parsers.kicad_fields import with_field_rules_note
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_versions import with_schematic_versions
 from ..utils.name_filter import compile_filter, select
 from ..utils.tool_errors import error_answer
@@ -101,7 +102,7 @@ async def trace_hierarchical_connection(
             for net_name, connected in nets_of[pn]:
                 lines.append(f"**Net:** {net_name}")
                 if connected:
-                    lines.append(f"**Connected to ({len(connected)} pins):**")
+                    lines.append(f"**Connected to ({count_of(len(connected), 'pin')}):**")
                     for ref, p in connected[:15]:
                         lines.append(f"  - {ref}:{p}")
                     if len(connected) > 15:
@@ -204,7 +205,7 @@ async def analyze_hierarchical_nets(
             lines.append(f"### {title}")
             for net_name, net_info in sorted(group)[:limit]:
                 lines.append(f"**{net_name}** ({net_info['location']})")
-                lines.append(f"  Connections: {len(net_info['pins'])} pins")
+                lines.append(f"  Connections: {count_of(len(net_info['pins']), 'pin')}")
                 lines.append("")
             if len(group) > limit:
                 lines.append(f"*... and {len(group) - limit} more*")

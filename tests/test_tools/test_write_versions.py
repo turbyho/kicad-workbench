@@ -279,7 +279,7 @@ class TestComponent:
             schematic_editor.add_component_from_library(str(sch), "Device", "R_Small", "R1", "1k")
         )
         assert "✅" in result, result
-        assert "**Pins:** 1 pins detected" in result
+        assert "**Pins:** 1 pin detected" in result
         content = sch.read_text(encoding="utf-8")
         assert '(symbol "Device:R_Small"' in content
         assert '(symbol "R_Small_1_1"' in content

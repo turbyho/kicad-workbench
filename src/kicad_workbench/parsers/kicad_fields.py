@@ -32,6 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..errors import KicadParseError
+from ..utils.counts import count_of
 from .kicad_versions import KICAD9, KicadFileError, file_text, schematic_version
 from .sexpr import Node, property_field
 
@@ -345,8 +346,8 @@ def sheet_fields(sheet: Node, rules: FieldRules) -> dict[str, str]:
         fields.append((field_id, value))
     if len(fields) < len(_SHEET_NAMES):
         raise KicadFileError(
-            f"A sheet has {len(fields)} properties. KiCad 8 and 9 need two: the "
-            "sheet name and the sheet file."
+            f"A sheet has {count_of(len(fields), 'property', 'properties')}. KiCad 8 and 9 "
+            "need two: the sheet name and the sheet file."
         )
     # SCH_SHEET::SetFields of KiCad 8 and 9 sorts the fields by ID and then
     # reads the name and the file by index.

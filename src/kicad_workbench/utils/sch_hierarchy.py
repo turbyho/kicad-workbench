@@ -24,6 +24,7 @@ from pathlib import Path
 from ..errors import InputError, WorkbenchError
 from ..parsers.kicad_versions import version_triple
 from ..parsers.sheet_list import SheetList, build_sheet_list, kiid_text, screens_by_file
+from .counts import count_of
 from .kicad_project import (
     PRO_SUFFIX,
     SCH_SUFFIX,
@@ -174,9 +175,9 @@ def netlist_root(project: Path, kicad: str | None, output: str = "netlist") -> t
         )
     if not is_declared(named, tops):
         raise InputError(
-            f"The project {project} has {len(tops)} top-level sheets, but {named.name} is "
-            f"not one of them. kicad-cli writes the {output} of all top-level sheets only for "
-            "the schematic with the name of the project."
+            f"The project {project} has {count_of(len(tops), 'top-level sheet')}, but "
+            f"{named.name} is not one of them. kicad-cli writes the {output} of all top-level "
+            "sheets only for the schematic with the name of the project."
         )
     return named, len(tops)
 

@@ -69,7 +69,7 @@ def test_kicad_9_and_a_sheet_with_one_field_in_a_sub_sheet(tmp_path):
         sub.read_text(encoding="utf-8").replace("\t(symbol\n", sheet + "\t(symbol\n", 1),
         encoding="utf-8",
     )
-    with pytest.raises(KicadFileError, match=f"{re.escape(str(sub))}: A sheet has 1 properties"):
+    with pytest.raises(KicadFileError, match=f"{re.escape(str(sub))}: A sheet has 1 property"):
         placed_components(path, "9.0.9", project_wide=True)
 
 

@@ -158,7 +158,7 @@ def test_a_junction_where_two_wires_cross(sch, monkeypatch, kicad, kept):
     result = wire(sch, [(10.16, 10.16), (30.48, 10.16)])
     assert result.startswith("✅"), result
     assert junctions(sch) == (["20.32 10.16"] if kept else [])
-    assert ("**Junctions removed:** 1 junctions" in result) is not kept, result
+    assert ("**Junctions removed:** 1 junction where" in result) is not kept, result
     # The wires cross with no break.
     assert sorted(wire_points(sch)) == [
         ["10.16 10.16", "30.48 10.16"],

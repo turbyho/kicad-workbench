@@ -11,6 +11,7 @@ from ..errors import InputError, WorkbenchError
 from ..parsers.netlist_parser import NetlistComponent, NetlistParser
 from ..parsers.sheet_list import str_num_cmp
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_versions import with_schematic_versions
 from ..utils.kicad_cli import KicadCliError, cli_root, cli_sheet_paths, export_with_kicad_cli
 from ..utils.name_filter import compile_filter, select
@@ -443,7 +444,7 @@ async def get_netlist_nets(
         for net_name, net in shown:
             lines.append(f"### {net_name}")
             lines.append(f"**Code:** {net.code}")
-            lines.append(f"**Connections:** {len(net.pins)} pins")
+            lines.append(f"**Connections:** {count_of(len(net.pins), 'pin')}")
 
             if net.pins:
                 lines.append("")

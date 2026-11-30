@@ -9,6 +9,7 @@ from ..errors import WorkbenchError
 from ..parsers.pcb_items import PCBTrack, PCBVia, PCBZone, net_track_stats, via_stats
 from ..server import mcp
 from ..utils import kicad_cli
+from ..utils.counts import count_of
 from ..utils.file_versions import with_board_versions
 from ..utils.kicad_python import KicadPythonError, check_same_kicad
 from ..utils.pcbnew_thread import in_pcbnew_thread
@@ -302,7 +303,8 @@ def analyze_pcb_nets(file_path: str) -> str:
             "",
             "## Overview",
             f"**Board:** {board}",
-            f"**Tracks:** {len(tracks)} segments across {len(net_stats)} nets",
+            f"**Tracks:** {count_of(len(tracks), 'segment')} across "
+            f"{count_of(len(net_stats), 'net')}",
             f"**Vias:** {vias['count']}",
             f"**Zones:** {len(parser.get_zones())} copper zones",
         ]
@@ -619,7 +621,8 @@ def analyze_pcb_power_integrity(file_path: str) -> str:
         lines = [
             f"# Power Integrity Analysis: {file_path}",
             "",
-            f"**Board:** {copper_layers} layers, {parser.get_board_thickness():.3f} mm thick",
+            f"**Board:** {count_of(copper_layers, 'layer')}, "
+            f"{parser.get_board_thickness():.3f} mm thick",
         ]
 
         power_zones = [z for z in zones if any(kw in z.net_name.upper() for kw in _POWER_WORDS)]
@@ -662,7 +665,10 @@ def analyze_pcb_power_integrity(file_path: str) -> str:
                 lines.append(f"| {net} | {len(layer_info)} | {layers_str} |")
 
             gnd_layers = {layer for z in gnd_zones for layer in z.layers}
-            coverage = f"**GND Coverage:** {len(gnd_zones)} zones across {len(gnd_layers)} layers"
+            coverage = (
+                f"**GND Coverage:** {count_of(len(gnd_zones), 'zone')} across "
+                f"{count_of(len(gnd_layers), 'layer')}"
+            )
             if all(z.filled is not None for z in gnd_zones):
                 coverage += f" ({sum(1 for z in gnd_zones if z.filled)} filled)"
             lines += ["", coverage]
@@ -807,14 +813,11 @@ def _similar_nets(net_name: str, tracks: list[str], vias: list[str], zones: list
     similar = [name for name in names if net_name.lower() in name.lower()]
     if not similar:
         return f"No tracks, vias or copper zones found for net '{net_name}'."
-    return (
-        f"# Tracks for '{net_name}'\n\n"
-        "Exact match not found. Similar nets:\n"
-        + "\n".join(
-            f"- `{name}` ({tracks.count(name)} segments, {vias.count(name)} vias, "
-            f"{zones.count(name)} copper zones)"
-            for name in similar
-        )
+    return f"# Tracks for '{net_name}'\n\nExact match not found. Similar nets:\n" + "\n".join(
+        f"- `{name}` ({count_of(tracks.count(name), 'segment')}, "
+        f"{count_of(vias.count(name), 'via')}, "
+        f"{count_of(zones.count(name), 'copper zone')})"
+        for name in similar
     )
 
 

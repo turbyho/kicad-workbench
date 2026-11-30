@@ -25,6 +25,7 @@ from ..errors import InputError
 from ..parsers.board_netlist import CvpcbPart, read_cvpcb_parts
 from ..parsers.sexpr import SExprError
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_versions import with_library_versions, with_schematic_versions
 from ..utils.footprint_filter import filter_matches
 from ..utils.kicad_cli import KicadCliError
@@ -197,8 +198,9 @@ async def _footprint_checks(
             )
         if part.pin_count != pads:
             warnings.append(
-                f'{change.reference} has {part.pin_count} pins, and "{change.footprint}" has '
-                f"{pads} pads: CvPcb does not show it in the list of the pin count."
+                f"{change.reference} has {count_of(part.pin_count, 'pin')}, and "
+                f'"{change.footprint}" has {count_of(pads, "pad")}: CvPcb does not show it in '
+                "the list of the pin count."
             )
     if len(lines) == 2:
         return [], warnings

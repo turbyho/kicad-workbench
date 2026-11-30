@@ -77,6 +77,7 @@ from ..parsers.sexpr import (
 from ..parsers.sheet_list import kiid, kiid_path
 from ..server import mcp
 from ..utils import file_versions
+from ..utils.counts import count_of
 from ..utils.file_stamp import FileStamp, read_for_write_stamped
 from ..utils.file_versions import (
     FileVersionError,
@@ -862,8 +863,8 @@ def _junction_report(sheet: Sheet) -> str:
         )
     if sheet.removed_junctions:
         text += (
-            f"\n**Junctions removed:** {len(sheet.removed_junctions)} junctions where fewer "
-            "than three wire directions meet (KiCad: CleanUp).\n"
+            f"\n**Junctions removed:** {count_of(len(sheet.removed_junctions), 'junction')} "
+            "where fewer than three wire directions meet (KiCad: CleanUp).\n"
         )
     changed = [line for line in sheet.lines if line.edited_in_file]
     pieces = [line for line in sheet.lines if line.node is None and not line.new]
@@ -1655,7 +1656,7 @@ def _add_component_from_library_sync(
 **Lib ID:** {lib_id}
 **Sheet:** {sheet.shown}
 **Symbol definition:** {definition}
-**Pins:** {len(pins)} pins detected
+**Pins:** {count_of(len(pins), "pin")} detected
 {_junction_report(items)}{off_grid_text}{_grid_note(settings)}{shared}{saved}
 """
 

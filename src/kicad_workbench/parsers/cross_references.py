@@ -17,13 +17,19 @@ symbols get new references. The rules of KiCad 10.0.8:
   colon with SCH_SYMBOL::GetRef with the unit ("U1A" for unit A of a symbol of more
   than one unit) of each symbol of the hierarchy that has a library symbol, in each
   sheet path, and uses the first symbol that has it. A name that no symbol has stays.
+
+The dialogs show the texts with the references (SCHEMATIC::ConvertKIIDsToRefs): the
+same escaped expressions, but the name of a variable ends at the first "}" (no levels).
+The part before the first colon is read as a KIID path; when its last KIID is the KIID
+of a symbol, the part becomes SCH_SYMBOL::GetRef with the unit for the sheet path of the
+other KIIDs (with one KIID: the sheet path where KiCad finds the symbol).
 """
 
 from collections.abc import Callable, Iterator, Sequence
 
 from ..errors import InputError
 from .annotation import PlacedSymbol
-from .sheet_list import kiid_text
+from .sheet_list import Kiid, kiid_path, kiid_text
 
 # The markup characters before a "{" that opens one more level of a variable name.
 _MARKUP = "_^~"
@@ -63,6 +69,47 @@ def _pieces(text: str) -> Iterator[tuple[bool, str]]:
         else:
             yield False, char
             i += 1
+
+
+def _ref_pieces(text: str) -> Iterator[tuple[bool, str]]:
+    """The pieces of a text for ConvertKIIDsToRefs: as _pieces, but the name of a
+    variable ends at the first "}"."""
+    size = len(text)
+    i = 0
+    while i < size:
+        if text[i] == "\\" and i + 2 < size and text[i + 1] in "$@" and text[i + 2] == "{":
+            piece = next(_pieces(text[i:]))
+            yield piece
+            i += len(piece[1])
+        elif text[i] == "$" and i + 1 < size and text[i + 1] == "{":
+            end = text.find("}", i + 2)
+            end = size if end < 0 else end
+            yield True, text[i + 2 : end]
+            i = end + 1
+        else:
+            yield False, text[i]
+            i += 1
+
+
+def kiids_to_refs(text: str, symbol_reference: Callable[[str], str | None]) -> str:
+    """Return the text as the dialogs show it (SCHEMATIC::ConvertKIIDsToRefs).
+
+    Args:
+        symbol_reference: The reference with the unit of the symbol of a KIID path text,
+            or None when the path names no symbol.
+    """
+    parts = []
+    for is_name, piece in _ref_pieces(text):
+        if not is_name:
+            parts.append(piece)
+            continue
+        if ":" in piece:
+            path, rest = piece.split(":", 1)
+            reference = symbol_reference(path)
+            if reference is not None:
+                piece = f"{reference}:{rest}"
+        parts.append("${" + piece + "}")
+    return "".join(parts)
 
 
 def cross_references(text: str) -> list[str]:
@@ -128,3 +175,52 @@ def symbol_paths(placed: Sequence[PlacedSymbol]) -> Callable[[str], str | None]:
         return "".join(f"/{t}" for t in texts)
 
     return path_of
+
+
+def symbol_references(placed: Sequence[PlacedSymbol]) -> Callable[[str], str | None]:
+    """Return the function for kiids_to_refs: the reference with the unit of the symbol
+    of a KIID path text, in the placed symbols of a project (placed_symbols_after_load,
+    view "gui"), or None when the last KIID of the path is not the KIID of a symbol.
+
+    The function raises InputError when KiCad can find more than one symbol for the KIID
+    (SCHEMATIC::ResolveItem gives the first one), and when the reference depends on a
+    sheet path that the files do not give: a path of one KIID for a symbol in more than
+    one sheet path, or a path whose sheets do not hold the symbol.
+    """
+    by_kiid: dict[Kiid, list[PlacedSymbol]] = {}
+    for symbol in placed:
+        if kiid_text(symbol.kiid) is not None:  # a random KIID is equal to no text
+            by_kiid.setdefault(symbol.kiid, []).append(symbol)
+
+    def reference_of(path_text: str) -> str | None:
+        path = kiid_path(path_text)
+        if not path:
+            raise InputError(
+                f"The text has the reference {path_text!r}, which is no KIID: KiCad reads "
+                "no KIID from it (KIID_PATH). Give a reference or a KIID path."
+            )
+        symbols = by_kiid.get(path[-1], [])
+        if not symbols:
+            return None
+        if len({symbol.key for symbol in symbols}) > 1:
+            raise InputError(
+                f"More than one symbol has the KIID of {path_text!r}: KiCad uses the first "
+                "one that it finds. Open and save the schematic in KiCad first."
+            )
+        if len(path) == 1:
+            if len(symbols) > 1:
+                raise InputError(
+                    f"The KIID path {path_text!r} has no sheet, and the symbol is in more than "
+                    "one sheet path: its reference depends on the sheet path where KiCad "
+                    "finds it first."
+                )
+            return symbols[0].reference_with_unit
+        found = [symbol for symbol in symbols if symbol.sheet.kiids == path[:-1]]
+        if not found:
+            raise InputError(
+                f"The sheets of the KIID path {path_text!r} do not hold the symbol: the tool "
+                "cannot tell the reference that KiCad shows."
+            )
+        return found[0].reference_with_unit
+
+    return reference_of

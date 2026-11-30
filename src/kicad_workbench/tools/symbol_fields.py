@@ -48,12 +48,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..errors import InputError
 from ..parsers.annotation import kicad_major, split_reference
+from ..parsers.cross_references import (
+    kiids_to_refs,
+    refs_to_kiids,
+    symbol_paths,
+    symbol_references,
+)
 from ..parsers.kicad_fields import (
     SIM_LEGACY_FIELDS,
     SYMBOL_FIELD_NAMES,
     WX_SPACE,
     is_mandatory_property,
+    symbol_field_nodes,
     symbol_field_props,
+    symbol_user_field_nodes,
 )
 from ..parsers.kicad_versions import (
     EMPTY_TEXT_MARKER,
@@ -525,6 +533,208 @@ class _Plan:
     # The attribute tokens of each symbol whose attributes change: (when KiCad loaded
     # the file, after the change).
     tokens: dict[tuple[str, int], tuple[dict[str, bool], dict[str, bool]]]
+    # The texts of the existing fields (by the file and the offset of the (property ...)):
+    # [the property, the text of the file, the text after the changes]. _plan writes
+    # the changed ones at the end: two changes of one field give one edit.
+    props: dict[tuple[Path, int], list]
+    # The new fields of each symbol (PlacedSymbol.key): (the file, the symbol, the name,
+    # the file version, the text size). _plan writes them at the end with their texts
+    # of base.
+    new_fields: dict[tuple[str, int], list[tuple[Path, Node, str, int, float]]]
+    # The references to other symbols as the dialogs of KiCad 10 convert them (the steps
+    # of the dialog use them only for a file with the rules of KiCad 10).
+    refs: "_Refs"
+
+
+@dataclass(frozen=True)
+class _Refs:
+    """SCHEMATIC::ConvertKIIDsToRefs (k2r, when the Symbol Properties dialog opens) and
+    ConvertRefsToKIIDs (r2k) for the placed symbols of the project."""
+
+    k2r: Callable[[str], str]
+    r2k: Callable[[str], str]
+
+    @staticmethod
+    def of(instances: list[PlacedInstance]) -> "_Refs":
+        reference_of = symbol_references(instances)
+        path_of = symbol_paths(instances)
+        return _Refs(
+            lambda text: kiids_to_refs(text, reference_of),
+            lambda text: refs_to_kiids(text, path_of),
+        )
+
+
+def _text_now(plan: _Plan, instance: PlacedInstance, record: SchematicFile, prop: Node) -> str:
+    """The text of an existing field after the changes of the plan so far."""
+    entry = plan.props.get((instance.file, prop.start))
+    return entry[2] if entry is not None else _field_text(prop, record)
+
+
+def _set_text(
+    plan: _Plan, instance: PlacedInstance, record: SchematicFile, prop: Node, text: str
+) -> None:
+    """Set the text of an existing field (_plan writes it at the end)."""
+    entry = plan.props.setdefault((instance.file, prop.start), [prop, _field_text(prop, record)])
+    del entry[2:]
+    entry.append(text)
+
+
+def _dialog_fields(symbol: Node, record: SchematicFile) -> list[tuple[str, list[Node]]]:
+    """The fields of the Symbol Properties dialog of KiCad 10 (m_fields): each mandatory
+    field but the Reference (the dialog sets it with SetRef), then each user field, with
+    the (property ...) items that set it."""
+    names = [n for n in symbol_field_nodes(symbol, record.rules) if n != "Reference"]
+    names += [name for name, _text, _prop in symbol_user_field_nodes(symbol, record.rules) or []]
+    return [
+        (name, symbol_field_props(symbol, name, record.rules)[1]) for name in dict.fromkeys(names)
+    ]
+
+
+def _default_text(
+    plan: _Plan, instance: PlacedInstance, record: SchematicFile, name: str, props: list[Node]
+) -> str:
+    texts = plan.base.get(instance.key, {})
+    return texts[name] if name in texts else _text_now(plan, instance, record, props[-1])
+
+
+def _set_default(
+    plan: _Plan,
+    instance: PlacedInstance,
+    record: SchematicFile,
+    name: str,
+    props: list[Node],
+    text: str,
+    label: str,
+) -> None:
+    """Set the text of a field of the symbol (not of a variant)."""
+    if props:
+        if len(props) > 1:
+            raise InputError(
+                f"The symbol {label} has the field {name!r} more than one time. Correct it in "
+                "KiCad first."
+            )
+        _set_text(plan, instance, record, props[0], text)
+    plan.base.setdefault(instance.key, {})[name] = text
+
+
+def _dialog_symbol(
+    plan: _Plan,
+    instance: PlacedInstance,
+    record: SchematicFile,
+    requested: set[str],
+    unit_text: str,
+) -> list[str]:
+    """The OK of the Symbol Properties dialog of KiCad 10 with no variant for the fields
+    that the change does not set: the dialog shows each text with ConvertKIIDsToRefs
+    (TransferDataToWindow) and saves the shown text (*tmp = field), with no
+    ConvertRefsToKIIDs (a defect of KiCad 10; KiCad 9 converted the texts back). Thus a
+    reference to an other symbol as a KIID path becomes the reference text. Return the
+    names of the fields that change."""
+    if record.rules.kicad != 10:
+        return []
+    label = f"{instance.reference}{unit_text}"
+    changed = []
+    for name, props in _dialog_fields(instance.symbol, record):
+        if name in requested:
+            continue
+        before = _default_text(plan, instance, record, name, props)
+        after = plan.refs.k2r(before)
+        if after != before:
+            _set_default(plan, instance, record, name, props, after, label)
+            plan.rows.append(
+                _Row(instance.reference, unit_text, "", name, before, after, instance.file)
+            )
+            changed.append(name)
+    return changed
+
+
+def dialog_reference_texts(
+    instance: PlacedInstance, record: SchematicFile, instances: list[PlacedInstance]
+) -> list[tuple[str, Node, str, str]]:
+    """Return the fields of a placed symbol that the OK of the Symbol Properties dialog of
+    KiCad 10 with no variant changes (_dialog_symbol): (the name, the (property ...), the
+    text, the new text). Empty for a KiCad 8 or 9.
+
+    Raises:
+        InputError: A changed field has more than one property, or a reference of a text
+            is not known (cross_references).
+    """
+    if record.rules.kicad != 10:
+        return []
+    refs = _Refs.of(instances)
+    found = []
+    for name, props in _dialog_fields(instance.symbol, record):
+        before = _field_text(props[-1], record)
+        after = refs.k2r(before)
+        if after != before:
+            if len(props) > 1:
+                raise InputError(
+                    f"The symbol {instance.reference} has the field {name!r} more than one time. "
+                    "Correct it in KiCad first."
+                )
+            found.append((name, props[0], before, after))
+    return found
+
+
+def converted_note(label: str, names: list[str]) -> str:
+    """The warning for the fields that the dialog of KiCad 10 changes (_dialog_symbol)."""
+    return (
+        f"The Symbol Properties dialog of KiCad 10 saves each reference to an other symbol in "
+        f"the fields of {label} as the reference text ({', '.join(names)}): it shows the KIID "
+        "path as the reference and does not convert it back (a defect of KiCad 10; KiCad 9 "
+        "kept the KIID path). The tool does as KiCad. When that symbol gets an other "
+        "reference, the text no longer finds it."
+    )
+
+
+def _dialog_variant(
+    plan: _Plan,
+    instance: PlacedInstance,
+    record: SchematicFile,
+    variant: str,
+    values: dict[str, str],
+    fields: dict[str, str],
+    unit_text: str,
+) -> None:
+    """The OK of the Symbol Properties dialog of KiCad 10 with a variant
+    (DIALOG_SYMBOL_PROPERTIES::TransferDataFromWindow): for each existing field, the text
+    of the symbol gets ConvertRefsToKIIDs, and the text of the variant is
+    ConvertRefsToKIIDs of the shown text (values: the texts of the change by the field
+    name; else ConvertKIIDsToRefs of the text of the variant, or of the symbol). A text
+    of the variant equal to the text of the symbol is no differential
+    (SCH_SYMBOL::SetFieldText). fields: the differentials of the variant, changed in
+    place.
+    """
+    refs = plan.refs
+    label = f"{instance.reference}{unit_text}"
+    found = _dialog_fields(instance.symbol, record)
+    names = [name for name, _props in found]
+    # The new fields of this call (no property yet).
+    names += [n for n in plan.base.get(instance.key, {}) if n not in names and n != "Reference"]
+    props_of = dict(found)
+    old = {
+        name: _default_text(plan, instance, record, name, props_of.get(name, [])) for name in names
+    }
+    shown = {name: fields.get(name, old[name]) for name in names}
+    for name in names:
+        new = refs.r2k(old[name])
+        if new != old[name]:
+            _set_default(plan, instance, record, name, props_of.get(name, []), new, label)
+            plan.rows.append(
+                _Row(instance.reference, unit_text, "", name, old[name], new, instance.file)
+            )
+    for name in names:
+        default = plan.base.get(instance.key, {}).get(name, old[name])
+        before = fields.get(name, default)
+        text = refs.r2k(values[name] if name in values else refs.k2r(shown[name]))
+        if text == default:
+            fields.pop(name, None)  # no differential (SCH_SYMBOL::SetFieldText)
+        else:
+            fields[name] = text
+        if name in values or fields.get(name, default) != before:
+            plan.rows.append(
+                _Row(instance.reference, unit_text, variant, name, before, text, instance.file)
+            )
 
 
 def _plan(
@@ -564,7 +774,7 @@ def _plan(
         groups.setdefault(instance.reference.upper(), []).append(instance)
         references.setdefault(instance.key, set()).add(instance.reference)
 
-    plan = _Plan(files, {}, [], {}, {}, {})
+    plan = _Plan(files, {}, [], {}, {}, {}, {}, {}, _Refs.of(instances))
     warnings: list[str] = []
     done: dict[tuple[str, int], list[_Row]] = {}  # the symbols that got their changes
     for (key, variant), change in sorted(by_key.items(), key=lambda item: item[0][1] != ""):
@@ -586,9 +796,7 @@ def _plan(
                 if isinstance(change, AttributeChange):
                     _plan_attribute_variant(change, instance, record, plan, unit_text)
                 else:
-                    _plan_variant(
-                        change, instance, record, plan.base, plan.variants, plan.rows, unit_text
-                    )
+                    _plan_variant(change, instance, record, plan, unit_text)
                 continue
             _check_shared(change, instance, references, by_key)
             if isinstance(change, FootprintChange):
@@ -601,17 +809,35 @@ def _plan(
                 ]
                 continue
             start = len(plan.rows)
+            converted: list[str] = []
             if isinstance(change, FootprintChange):
                 _plan_footprint_symbol(change, instance, record, plan, unit_text)
             elif isinstance(change, AttributeChange):
                 _plan_attribute_symbol(change, instance, record, plan, unit_text)
+                converted = _dialog_symbol(plan, instance, record, set(), unit_text)
             else:
-                _plan_symbol(
-                    change, instance, record, size, plan.base, plan.edits, plan.rows, unit_text
-                )
+                converted = _plan_symbol(change, instance, record, size, plan, unit_text)
+            if converted:
+                warnings.append(converted_note(f"{reference}{unit_text}", converted))
             done[instance.key] = plan.rows[start:]
             if any(r.before != r.after for r in plan.rows[start:]):
                 warnings += _other_projects(instance, project.stem, change.what)
+    for (path, _offset), (prop, text, new) in plan.props.items():
+        if new != text:
+            atoms = property_atoms(prop)
+            if len(atoms) > 1:
+                plan.edits.setdefault(path, []).append((atoms[1].start, atoms[1].end, quote(new)))
+            else:
+                plan.edits.setdefault(path, []).append(
+                    (atoms[0].end, atoms[0].end, " " + quote(new))
+                )
+    for key, new_fields in plan.new_fields.items():
+        path, symbol = new_fields[0][0], new_fields[0][1]
+        text = "\n".join(
+            _new_property(symbol, name, plan.base[key][name], size, version)
+            for _path, _symbol, name, version, size in new_fields
+        )
+        plan.edits.setdefault(path, []).append(_insert_after(symbol.children("property")[-1], text))
     for state in plan.variants.values():
         before, after = plan.tokens.get(state.symbol, (None, None))
         if before is None:
@@ -723,15 +949,14 @@ def _plan_symbol(
     instance: PlacedInstance,
     record: SchematicFile,
     size: float,
-    base: dict[tuple[Path, int], dict[str, str]],
-    edits: dict[Path, list[tuple[int, int, str]]],
-    rows: list[_Row],
+    plan: _Plan,
     unit_text: str,
-) -> None:
-    file_edits = edits.setdefault(instance.file, [])
+) -> list[str]:
+    """Plan the fields of a symbol (no variant). Return the names of the other fields
+    that the dialog of KiCad 10 changes (_dialog_symbol)."""
     symbol = instance.symbol
-    texts = base.setdefault(instance.key, {})
-    new_props = []
+    texts = plan.base.setdefault(instance.key, {})
+    requested_names = set()
     for requested, value in change.fields.items():
         # The name as KiCad loads the field: get_symbol_details gives these names (a
         # second "MPN" of the file is "MPN_1").
@@ -743,18 +968,16 @@ def _plan_symbol(
             )
         _check_text(instance, record, value)
         if nodes:
-            before = _field_text(nodes[0], record)
-            atoms = property_atoms(nodes[0])
-            if before != value:
-                if len(atoms) > 1:
-                    file_edits.append((atoms[1].start, atoms[1].end, quote(value)))
-                else:
-                    file_edits.append((atoms[0].end, atoms[0].end, " " + quote(value)))
+            before = _text_now(plan, instance, record, nodes[0])
+            _set_text(plan, instance, record, nodes[0], value)
         else:
             before = None
-            new_props.append(_new_property(symbol, requested, value, size, record.version))
+            plan.new_fields.setdefault(instance.key, []).append(
+                (instance.file, symbol, requested, record.version, size)
+            )
         texts[name] = value
-        rows.append(
+        requested_names.add(name)
+        plan.rows.append(
             _Row(
                 instance.reference,
                 unit_text,
@@ -765,18 +988,14 @@ def _plan_symbol(
                 instance.file,
             )
         )
-    if new_props:
-        last = symbol.children("property")[-1]
-        file_edits.append(_insert_after(last, "\n".join(new_props)))
+    return _dialog_symbol(plan, instance, record, requested_names, unit_text)
 
 
 def _plan_variant(
     change: FieldChange,
     instance: PlacedInstance,
     record: SchematicFile,
-    base: dict[tuple[Path, int], dict[str, str]],
-    variants: dict[tuple[Path, int], _Variants],
-    rows: list[_Row],
+    plan: _Plan,
     unit_text: str,
 ) -> None:
     label = f"{instance.reference}{unit_text}"
@@ -790,11 +1009,12 @@ def _plan_variant(
             f"The symbol {label} has no instance for its sheet path, thus it has no variants. "
             "Open and save the schematic in KiCad first."
         )
-    state = variants.setdefault(
+    state = plan.variants.setdefault(
         (instance.file, instance.path.start), _instance_variants(instance, record)
     )
     tokens, fields = state.new.get(change.variant, ({}, {}))
-    texts = base.get(instance.key, {})
+    texts = plan.base.get(instance.key, {})
+    values = {}
     for requested, value in change.fields.items():
         name, nodes = symbol_field_props(instance.symbol, requested, record.rules)
         if len(nodes) > 1:
@@ -802,25 +1022,18 @@ def _plan_variant(
                 f"The symbol {label} has the field {name!r} more than one time. Correct it in "
                 "KiCad first."
             )
-        if nodes:
-            # KiCad finds the field of a variant by the name of the field as KiCad
-            # loads it (GetName).
-            symbol_text = texts.get(name, _field_text(nodes[0], record))
-        elif requested in texts:  # a new field of the symbol in this call
-            name, symbol_text = requested, texts[requested]
-        else:
-            raise InputError(
-                f"The symbol {label} has no field {requested!r}. A variant can set only a field "
-                "that the symbol has: write the field for the symbol first (no variant)."
-            )
-        before = fields.get(name, symbol_text)
-        if value == symbol_text:
-            fields.pop(name, None)  # no differential (SCH_SYMBOL::SetFieldText)
-        else:
-            fields[name] = value
-        rows.append(
-            _Row(instance.reference, unit_text, change.variant, name, before, value, instance.file)
-        )
+        # KiCad finds the field of a variant by the name of the field as KiCad loads it
+        # (GetName).
+        if not nodes:
+            if requested not in texts:
+                raise InputError(
+                    f"The symbol {label} has no field {requested!r}. A variant can set only a "
+                    "field that the symbol has: write the field for the symbol first (no "
+                    "variant)."
+                )
+            name = requested  # a new field of the symbol in this call
+        values[name] = value
+    _dialog_variant(plan, instance, record, change.variant, values, fields, unit_text)
     state.new[change.variant] = (tokens, fields)
 
 
@@ -927,6 +1140,7 @@ def _plan_attribute_variant(
                 instance.file,
             )
         )
+    _dialog_variant(plan, instance, record, change.variant, {}, fields, unit_text)
     state.new[change.variant] = (tokens, fields)
 
 
@@ -1257,6 +1471,18 @@ async def set_symbol_fields(schematic_path: str, changes: list[FieldChange]) -> 
     as KiCad adds it. In a file of KiCad 8, a new field is visible on the body of the
     symbol: this is correct, not a defect.
 
+    References to other symbols (KiCad 10), as the OK of the Symbol Properties dialog of
+    KiCad 10.0.8 saves them. The dialog shows each field text with the reference of a
+    KIID path ("${/<uuid>/<uuid>:VALUE}" as "${R1:VALUE}"). With no variant it saves
+    the shown texts: each other field of the symbol with a KIID path then gets the
+    reference text, and a given text stays as it is. This is a defect of KiCad 10 (KiCad
+    9 kept the KIID path), and the tool does as KiCad: the output gives each changed
+    field and a warning. With a variant, the dialog saves the text of each field of the
+    symbol and of the variant with the KIID path of each reference (the reference with
+    the unit letter for a symbol of more than one unit: "${U1A:VALUE}"). The tool
+    refuses a reference that more than one symbol has, and a KIID path whose reference
+    it cannot tell.
+
     Use it for the fields that project_check of datasheet-lens or
     check_symbol_fields gives (MPN_Confirmed and Value_Confirmed for a
     confirmation; Value, MPN, MPN_Confirmed and Value_Confirmed for the move of
@@ -1298,6 +1524,12 @@ async def set_symbol_attributes(schematic_path: str, changes: list[AttributeChan
     change the variants: KiCad keeps the old value in each variant (the variant starts
     with the attributes of the symbol when KiCad loads the file), thus the file then
     has the old value as a token of each variant. This is correct, not a defect.
+
+    The OK of the dialog also changes the references to other symbols in the fields
+    (KiCad 10): with no variant, each field with a KIID path ("${/<uuid>/<uuid>:VALUE}")
+    gets the reference text ("${R1:VALUE}"), a defect of KiCad 10 that the tool copies
+    (the output gives each changed field and a warning); with a variant, each field of
+    the symbol and of the variant gets the KIID path of each reference.
 
     A symbol in a sheet that the hierarchy uses more than one time has one set of
     attributes for all its references (U201 and U301): give the same attributes for each

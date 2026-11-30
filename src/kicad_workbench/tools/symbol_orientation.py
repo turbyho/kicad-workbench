@@ -39,7 +39,7 @@ from ..parsers.sch_geometry import (
 )
 from ..parsers.sch_instances import PlacedInstance, SchematicFile, placed_instances
 from ..parsers.sch_junctions import UnknownJunctionError, change_symbol, junction_symbol, read_sheet
-from ..parsers.sexpr import Node, edited, parse
+from ..parsers.sexpr import Node, edited, parse, property_atoms, quote
 from ..parsers.symbol_info import letter_reference
 from ..server import mcp
 from ..utils.file_versions import with_schematic_versions
@@ -60,10 +60,12 @@ from .schematic_editor import (
     _shown,
     _xy,
 )
-from .symbol_fields import screens_of_files
+from .symbol_fields import converted_note, dialog_reference_texts, screens_of_files
 
 
-def oriented_symbol(symbol: Node, old: Placement, new: Placement) -> str:
+def oriented_symbol(
+    symbol: Node, old: Placement, new: Placement, texts: dict[int, str] | None = None
+) -> str:
     """Return the text of a placed symbol with the orientation of new, as the Symbol
     Properties dialog of KiCad 10.0.8 sets it (module docstring).
 
@@ -72,6 +74,8 @@ def oriented_symbol(symbol: Node, old: Placement, new: Placement) -> str:
     file has old position + T_old * offset, thus the offset is the inverse of T_old (the
     transpose: a TRANSFORM is a rotation or a mirror) of the file offset, and the new
     position is new position + T_new * offset. The text angle of the field stays.
+    texts: the new text of a field by the offset of its (property ...)
+    (dialog_reference_texts).
 
     Raises:
         InputError: An (at ...) of the symbol or of a field is not a number.
@@ -89,6 +93,12 @@ def oriented_symbol(symbol: Node, old: Placement, new: Placement) -> str:
     elif mirror_text:
         edits.append((at.end, at.end, " " + mirror_text))
     for prop in symbol.children("property"):
+        if texts and prop.start in texts:
+            atoms = property_atoms(prop)
+            if len(atoms) > 1:
+                edits.append((atoms[1].start, atoms[1].end, quote(texts[prop.start])))
+            else:
+                edits.append((atoms[0].end, atoms[0].end, " " + quote(texts[prop.start])))
         field_at = prop.first("at")
         if field_at is None:
             continue
@@ -159,6 +169,7 @@ class PlacedForEdit:
     name: str  # the reference
     unit_text: str  # the letters of the unit of a package with more units, else ""
     others: list[str]  # the other references of the symbol (a shared sheet)
+    instances: list[PlacedInstance]  # the placed symbols of the project
 
 
 def placed_for_edit(
@@ -210,6 +221,7 @@ def placed_for_edit(
         name,
         letter_reference(instance.unit) if instance.unit_count > 1 else "",
         sorted({i.reference for i in instances if i.key == instance.key} - {name}),
+        instances,
     )
 
 
@@ -249,12 +261,15 @@ def _set_orientation_sync(
         return f"❌ {name} has no definition in the lib_symbols of {instance.file}."
     old = placement(symbol)
     new = Placement(old.x, old.y, angle, mirror)
-    if symbol_transform(old) == symbol_transform(new):
+    converted = dialog_reference_texts(instance, screen, found.instances)
+    if symbol_transform(old) == symbol_transform(new) and not converted:
         return (
             f"✅ No change: {name}{unit_text} has the orientation "
             f"{_orientation_text(new)} already. The tool did not write the file."
         )
-    new_text = oriented_symbol(symbol, old, new)
+    new_text = oriented_symbol(
+        symbol, old, new, {prop.start: after for _name, prop, _before, after in converted}
+    )
 
     settings = schematic_settings(project)
     sheet = read_sheet(root, settings.wire_widths)
@@ -311,9 +326,18 @@ def _set_orientation_sync(
     if open_error:
         return open_error
 
+    if symbol_transform(old) == symbol_transform(new):
+        heading = (
+            f"✅ {name}{unit_text} has the orientation already; the OK of the Symbol "
+            "Properties dialog of KiCad changes its fields (see the warning)"
+        )
+    else:
+        heading = (
+            f"✅ Orientation of {name}{unit_text} changed (as the Symbol Properties dialog "
+            "of KiCad sets it)"
+        )
     text = (
-        f"✅ Orientation of {name}{unit_text} changed (as the Symbol Properties dialog of "
-        "KiCad sets it)\n\n"
+        f"{heading}\n\n"
         f"**File:** {instance.file}\n"
         f"**Position:** {_shown((old.x, old.y))}\n"
         f"**Before:** {_orientation_text(old)}\n"
@@ -350,6 +374,13 @@ def _set_orientation_sync(
             "default) places them again; the tool keeps their offsets to the symbol, as "
             'KiCad with that setting off. To place them, use "Autoplace Fields" in KiCad.\n'
         )
+    if converted:
+        text += "\n⚠️ " + converted_note(f"{name}{unit_text}", [n for n, *_ in converted]) + "\n"
+        if instance.unit_count > 1:
+            text += (
+                "The OK of the dialog also copies the fields to the other units of "
+                f"{name} (SyncOtherUnits): the tool changes only this unit.\n"
+            )
     text += shared_note(found, "orientation")
     return text + _grid_note(settings) + saved
 
@@ -390,6 +421,11 @@ async def set_symbol_orientation(
     has autoplaced fields, KiCad places them again after the dialog when the setting
     "Automatically place symbol fields" is on (the default): the tool cannot do this,
     and keeps the field offsets (the output tells it).
+
+    The OK of the dialog of KiCad 10.0.8 also saves each field of the unit with a
+    reference to an other symbol as a KIID path ("${/<uuid>/<uuid>:VALUE}") with the
+    reference text ("${R1:VALUE}"): a defect of KiCad 10 that the tool copies, also when
+    the orientation does not change (the output gives a warning).
 
     The tool finds the reference in the full project (the references of the schematic
     editor). It refuses a reference that is not in the project, a duplicate reference, a

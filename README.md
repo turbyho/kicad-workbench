@@ -78,8 +78,8 @@ See [docs/datasheet-lens.md](https://github.com/turbyho/kicad-workbench/blob/mai
   change.
 - **BOM.** The BOM of kicad-cli with the fields, the groups, the DNP filter and the
   variants of KiCad 10.
-- **Edits.** New projects, symbols from the libraries, wires, labels and junctions as
-  the schematic editor makes them, and the fields and the attributes (DNP, the
+- **Edits.** New projects, symbols from the libraries, wires, labels, junctions,
+  rectangles and texts as the schematic editor makes them, and the fields and the attributes (DNP, the
   exclusions from the BOM, the board, the position files and the simulation) of
   placed symbols, their footprints as CvPcb assigns them (with the checks of the
   footprint filters and of the pin count), and the update of placed symbols from

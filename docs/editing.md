@@ -162,6 +162,34 @@ or 9 gets the text as it is, with the size 1.27 mm.
 `spike/kicad-versions/label_text_check.py` compares the labels with the labels that the
 schematic editor of KiCad 10.0.8 and 10.0.7 places.
 
+## Rectangles and texts
+
+`add_schematic_rectangle` and `add_schematic_text` add the graphic items of a sheet, as
+the schematic editor of KiCad 10 draws them. A graphic item connects to nothing: the
+commit of KiCad runs no CleanUp for it, thus no other item of the sheet changes. The
+tools do not move the points to a grid.
+
+- A rectangle has the top left corner as its start and the bottom right corner as its
+  end, also when the user draws it from an other corner: the point editor of KiCad
+  normalizes it after the drawing (`SCH_SHAPE::Normalize`). With no style argument it
+  has the stroke and the fill of the drawing tool: width 0 (the default line width),
+  the style `default`, no fill. A style argument gives the values of the Shape
+  Properties dialog: the dialog has no `default` style (it shows it as "Solid"), thus
+  the file gets `solid` when no style is given. `border=False` gives the width -1
+  (`-0.0001` mm in the file). A fill (`solid` or a hatch) with no color has the color
+  `0 0 0 0` (not specified).
+- A text has the default text size of the schematic, or a size of 0.01 to 1000 mm. A
+  reference to a field of an other symbol gets the KIID path of that symbol, as for a
+  label (see "The text of a label"). A bold text of the KiCad font gets the pen width
+  size / 5 (`EDA_TEXT::SetBold`), thus the file has `(thickness ...)`. The justification
+  is at the point (center and center by default), and the angle is 0 or 90 (vertical).
+  The tool has no hyperlink and no font face.
+
+`spike/kicad-versions/graphics_check.py` compares the two tools with the schematic
+editor of KiCad 10.0.8 and 10.0.7: a text of two lines with a reference, a rectangle
+drawn from the bottom right corner, and the forms of the dialogs that `kicad-cli sch
+upgrade --force` keeps.
+
 ## Wires and junctions
 
 `add_wire` and `add_component_from_library` add junctions as the schematic editor of

@@ -1,6 +1,6 @@
 # Tools
 
-The server has 83 tools. Each tool returns Markdown text (the image tools also return
+The server has 85 tools. Each tool returns Markdown text (the image tools also return
 PNG images). An error starts with "❌", a warning with "⚠️". An error that the tool
 does not expect (a defect of the tool) also gives the traceback. The agent selects
 the tools: this list tells you what the agent can do, and with which limits.
@@ -186,10 +186,12 @@ KiCad. `create_kicad_project` makes new files. See [editing.md](editing.md).
 | `create_kicad_project(project_path, project_name, title?, company?, template?, overwrite?)` | A new project as the project manager of the installed KiCad makes it: "New Project", or "New Project from Template" (see [editing.md](editing.md)) |
 | `add_component_from_library(file_path, library_name, symbol_name, reference, value, footprint?, x?, y?, unit?, sheet_path?, snap_to_grid?, angle?, mirror?)` | Places a symbol of a library, as the schematic editor places it, also rotated and mirrored (the fields turn with the body) |
 | `add_wire(file_path, points, snap_to_grid?)` | A wire through two or more points, with the junctions and the wire changes of the schematic editor |
-| `add_label(file_path, text, x, y, orientation?, snap_to_grid?)` | A local label |
+| `add_label(file_path, text, x, y, orientation?, snap_to_grid?)` | A local label, with the text and the text size of the label dialog of KiCad 10 (see [editing.md](editing.md)) |
 | `add_no_connect(file_path, reference?, pin?, x?, y?, snap_to_grid?)` | A no-connect flag on a pin of a component, or at x and y, in the save order of KiCad. No second flag at one point; a warning when no pin and no wire end is at the point (ERC: `no_connect_dangling`) |
 | `add_global_label(file_path, reference, pin, label_name, shape?, x?, y?, snap_to_grid?)` | A global label on a pin of a component |
 | `add_hierarchical_label(file_path, reference, pin, label_name?, shape?, x?, y?, snap_to_grid?)` | A hierarchical label on a pin of a component |
+| `add_schematic_rectangle(file_path, start, end, line_width?, line_style?, line_color?, border?, fill?, fill_color?)` | A rectangle (a frame of a block), as the schematic editor draws it: the top left corner is the start; the stroke and the fill of the drawing tool, or of the Shape Properties dialog. KiCad 10 only |
+| `add_schematic_text(file_path, text, x, y, size?, bold?, italic?, justify_h?, justify_v?, vertical?, color?, exclude_from_sim?)` | A text (a title, a note), as the Text Properties dialog saves it: the default text size of the schematic, a reference to a field of an other symbol as the KIID path of that symbol, the pen width of a bold text. KiCad 10 only |
 | `set_symbol_fields(schematic_path, changes)` | Writes fields of placed symbols, as KiCad writes them: each unit of a reference, a new field hidden, the fields of a variant of KiCad 10. It checks all changes and files first |
 | `set_symbol_attributes(schematic_path, changes)` | Writes the attributes of placed symbols as the Symbol Properties dialog: Do not populate, Exclude from BOM, board, position files and simulation, for each unit, also of a variant of KiCad 10. A variant keeps the old value of a changed attribute of the symbol, as KiCad. KiCad 10 only |
 | `set_symbol_orientation(schematic_path, reference, angle, mirror?, unit?)` | Sets the orientation of one unit of a placed symbol as the Symbol Properties dialog: the pins and the fields turn with the body around the symbol position, the wires do not move; the CleanUp of KiCad removes the junctions and merges the wires that the old pins no longer need. The output tells the pins that leave or get a connection. KiCad 10 only |

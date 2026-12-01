@@ -732,6 +732,10 @@ def _project_settings(path: Path) -> SchematicSettings | _NoGrid:
             connection_grid=found[0].connection_grid,
             problem=" ".join(problems) or None,
             wire_widths=widths,
+            bus_widths=(
+                min(item.bus_widths[0] for item in found),
+                max(item.bus_widths[1] for item in found),
+            ),
             erc_severities=tuple(pair for item in found for pair in item.erc_severities),
         )
 

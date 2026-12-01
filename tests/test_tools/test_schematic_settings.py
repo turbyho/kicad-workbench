@@ -122,6 +122,15 @@ def test_wire_widths_of_the_net_classes(tmp_path):
     assert schematic_settings(path).wire_widths == (4 * 254, 12 * 254)
 
 
+def test_bus_widths_of_the_net_classes(tmp_path):
+    # DEFAULT_BUS_WIDTH_MILS of KiCad: 12 mils for a class with no bus width.
+    path = project(tmp_path, {"net_settings": {"classes": [{"name": "Power"}]}})
+    assert schematic_settings(path).bus_widths == (12 * 254, 12 * 254)
+    classes = [{"name": "Default", "bus_width": 20}, {"name": "Thin", "bus_width": 8}]
+    path = project(tmp_path, {"net_settings": {"classes": classes}})
+    assert schematic_settings(path).bus_widths == (8 * 254, 20 * 254)
+
+
 def keys_around(version: str) -> tuple[str, str]:
     """A key that KiCad reads before endpoint_off_grid, and one that it reads after it.
 

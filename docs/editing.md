@@ -117,7 +117,38 @@ are not in the list stay. A wire to a pin of a moved symbol thus stays where it 
   move of a junction with the end of its moved wire (`migrateHiddenJunctions`), the
   junctions that the new points need, then the CleanUp (a moved wire that touches a
   collinear wire merges with it).
-- The drag (the key G, the wire ends follow) is not in the tool.
+- For a drag (the key G, the wire ends follow), use `drag_schematic_items`.
+
+## Drag items
+
+`drag_schematic_items` drags items of one sheet as the key G of the schematic editor of
+KiCad 10.0.8 (`SCH_MOVE_TOOL` in the mode DRAG): the wires at the dragged points follow
+them with one end.
+
+- The result depends on the path of the cursor. Each cursor step moves first on X, then
+  on Y, and the wires get their bends at each step: one step (5.08, 2.54) does not give
+  the same wires as the steps (0, 2.54) then (5.08, 0). The argument `steps` gives the
+  cursor steps (their sum is the delta); with no `steps`, the drag is one step. In
+  KiCad, an arrow key during the drag is one step of the grid of the selection.
+- With the line mode 90 or 45 degrees, a wire that follows with one end stays
+  horizontal or vertical: it extends a connected wire in the direction of the step, or
+  it gets a bend one wire grid from the dragged end (two grids for the second wire of
+  the same step). With the free line mode, the wire end follows the step.
+- The line mode and the wire grid are settings of the schematic editor, not of the
+  project, thus the tool takes them as arguments (`line_mode`, `wire_grid`). The
+  defaults of KiCad are 90 degrees and 1.27 mm (50 mil).
+- A junction that is not dragged keeps its wires, and a new wire connects it to the
+  dragged item. A pin or a label at a dragged point gets such a wire too. A dragged
+  label in the middle of a wire gets a new wire, and the wire splits there with a
+  junction. A label on a wire that follows with one end stays on the wire.
+- After the drag: the junctions, the trim of a wire between two pins of a dragged
+  symbol, then the CleanUp of KiCad. A part of a wire that a new junction breaks and
+  that then dangles goes (`trimDanglingLines`).
+- The tool refuses a drag whose result depends on an order that the file does not
+  give (for example two wires at one point that can both follow), and sheets, sheet
+  pins and bus entries at a dragged point.
+- `spike/kicad-versions/drag_check.py` compares the tool with the key G of the editor
+  of KiCad 10.0.8 and 10.0.7.
 
 ## The connection grid
 

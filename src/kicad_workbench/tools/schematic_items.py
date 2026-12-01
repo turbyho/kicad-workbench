@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..errors import InputError
 from ..parsers.bus_names import is_bus_label
 from ..parsers.kicad_versions import release_of_schematic
+from ..parsers.sch_drag import DragItem, UnknownDragError, drag
 from ..parsers.sch_geometry import (
     Point,
     definition_key,
@@ -33,9 +34,12 @@ from ..parsers.sch_geometry import (
 )
 from ..parsers.sch_instances import PlacedInstance, SchematicFile, placed_instances
 from ..parsers.sch_junctions import (
+    Label,
+    Line,
     Sheet,
     UnknownJunctionError,
     delete_items,
+    finish_drag,
     finish_move,
     hidden_junctions,
     junction_symbol,
@@ -44,6 +48,7 @@ from ..parsers.sch_junctions import (
 )
 from ..parsers.sexpr import Node, edited, parse
 from ..server import mcp
+from ..utils.counts import count_of
 from ..utils.file_versions import with_schematic_versions
 from ..utils.kicad_cli import get_kicad_version, kicad_10_problem, kicad_cli_version_sync
 from ..utils.kicad_lock import write_schematic, write_with_warning
@@ -874,5 +879,402 @@ async def move_schematic_items(
         return f"❌ {e}. Give the root schematic of the project."
     except UnknownJunctionError as e:
         return f"❌ Cannot move the items: {e}"
+    except Exception as e:
+        return error_answer(e, "Error")
+
+
+class DragSelector(ItemSelector):
+    """One item to drag: as ItemSelector, and for a wire or a bus only one of its ends."""
+
+    only_end: list[float] | None = Field(
+        default=None,
+        description=(
+            "A wire or a bus: drag only this end [x, y] in mm, as a click near that end in "
+            "KiCad (the other end stays). Empty: the full line."
+        ),
+    )
+
+
+LineMode = Literal["90", "45", "free"]
+
+
+def _drag_items(
+    root: Node,
+    sheet: Sheet,
+    nodes: list[Node],
+    selectors: list[DragSelector],
+) -> tuple[list[DragItem], dict[int, Node]]:
+    """The items of the drag model for the selected nodes, and the node of each label of
+    the sheet by the id of its Label.
+
+    Raises:
+        InputError: An item that the drag cannot take.
+    """
+    label_nodes: dict[int, Node] = {}
+    for label in sheet.labels:
+        found = [
+            n
+            for head in KINDS[label.kind]
+            for n in root.children(head)
+            if (at := n.first("at")) is not None
+            and node_point(at) == label.position
+            and n.value(0, "") == label.text
+        ]
+        if len(found) == 1:
+            label_nodes[id(label)] = found[0]
+    items: list[DragItem] = []
+    for node, selector in zip(nodes, selectors, strict=True):
+        head = "directive_label" if node.head == "netclass_flag" else node.head
+        if selector.only_end is not None and head not in ("wire", "bus"):
+            raise InputError(f"only_end is for a wire or a bus, not for {_describe(node)}.")
+        if head == "symbol":
+            units = placed_units(node)
+            if len(units) > 1:
+                raise InputError(
+                    f"The symbol {_describe(node)} shows an other unit for each sheet path: "
+                    "KiCad uses the pins of the unit of the sheet that the editor shows. "
+                    "Drag it in KiCad."
+                )
+            items.append(
+                DragItem("symbol", symbol=symbol_index(root, node), unit=next(iter(units)))
+            )
+        elif head in ("wire", "bus"):
+            line = next(ln for ln in sheet.lines if ln.node is node)
+            start = end = True
+            if selector.only_end is not None:
+                point = _point(selector.only_end, "only_end")
+                if point not in (line.start, line.end):
+                    raise InputError(f"{point_text_iu(point)} is not an end of {_describe(node)}.")
+                if line.start == line.end:
+                    raise InputError(f"{_describe(node)} has length zero.")
+                start, end = point == line.start, point == line.end
+            items.append(DragItem("line", line=line, start=start, end=end))
+        elif head == "junction":
+            point = node_point(node.first("at"))
+            if len(sheet.junction_nodes.get(point, [])) > 1:
+                raise InputError(
+                    f"The sheet has more than one junction at {point_text_iu(point)}: the "
+                    "CleanUp of KiCad removes the copies. Save the schematic in KiCad first."
+                )
+            items.append(DragItem("junction", point=point))
+        elif head == "no_connect":
+            point = node_point(node.first("at"))
+            if sheet.no_connects.count(point) > 1:
+                raise InputError(
+                    f"The sheet has more than one no-connect flag at {point_text_iu(point)}: "
+                    "the CleanUp of KiCad removes the copies. Save the schematic in KiCad first."
+                )
+            items.append(DragItem("no_connect", point=point))
+        else:
+            label = next((lb for lb in sheet.labels if label_nodes.get(id(lb)) is node), None)
+            if label is None:
+                raise InputError(
+                    f"The sheet has more than one label like {_describe(node)} at its point. "
+                    "Give an other label, or drag it in KiCad."
+                )
+            items.append(DragItem("label", label=label))
+    return items, label_nodes
+
+
+def _without(
+    sheet: Sheet,
+    lines: list[Line],
+    items: list[DragItem],
+    labels: list[Label],
+    no_connects: list[Point],
+) -> Sheet:
+    """The sheet with no item of the drag (recordRedundantJunctions: STRUCT_DELETED)."""
+    symbols = {item.symbol for item in items if item.kind == "symbol"}
+    junctions = [item.point for item in items if item.kind == "junction"]
+    gone_labels = {id(label) for label in labels}
+    gone_ncs = no_connects + [item.point for item in items if item.kind == "no_connect"]
+    other = Sheet(
+        [ln for ln in sheet.lines if not any(ln is moved for moved in lines)],
+        [j for j in sheet.junctions if j not in junctions],
+        sheet.entries,
+        [s for i, s in enumerate(sheet.symbols) if i not in symbols],
+        sheet.sheet_pins,
+        [lb for lb in sheet.labels if id(lb) not in gone_labels],
+        [nc for nc in sheet.no_connects if nc not in gone_ncs],
+        sheet.graphic_ends,
+        sheet.wire_widths,
+    )
+    other.bus_widths = sheet.bus_widths
+    return other
+
+
+def _drag_sync(
+    cancelled: threading.Event,
+    path: Path,
+    selectors: list[DragSelector],
+    steps: list[Point],
+    line_mode: str,
+    grid: int,
+    kicad: str,
+) -> str:
+    """The work of drag_schematic_items (blocks: run it off the event loop)."""
+    found = _sheet_for_edit(path, kicad)
+    if isinstance(found, str):
+        return found
+    project, screen, symbols = found
+    version = screen.version
+    root = screen.root
+    content = root.source
+    nodes: list[Node] = []
+    for selector in selectors:
+        node = _select(root, selector, symbols)
+        if any(n is node for n in nodes):
+            raise InputError(f"The item {_describe(node)} is in the list two times.")
+        nodes.append(node)
+    settings = schematic_settings(project)
+    sheet = read_sheet(root, settings.wire_widths)
+    sheet.bus_widths = settings.bus_widths
+    items, label_nodes = _drag_items(root, sheet, nodes, selectors)
+    rules = _junction_rules(version)
+    nc_nodes = {node_point(n.first("at")): n for n in root.children("no_connect")}
+
+    def hidden(lines, drag_items, labels, no_connects):
+        without = _without(sheet, lines, drag_items, labels, no_connects)
+        return hidden_junctions(without, lines, rules, is_bus_label)
+
+    junction_nodes = {node_point(n.first("at")): n for n in nodes if n.head == "junction"}
+    result = drag(sheet, items, steps, grid, line_mode != "free", is_bus_label, hidden)
+    dx, dy = result.delta
+    texts: dict[str, str] = {}  # The new text of a moved item by its UUID.
+    moved_symbols = []
+    # The connection points of the items of the selection of the user that are not
+    # lines (AddJunctionsIfNeeded), and the other points of the change (CleanUp).
+    new_points: list[Point] = []
+    other_points: list[Point] = []
+    others: list[str] = []
+    for node in nodes:
+        if node.head != "symbol":
+            continue
+        index = symbol_index(root, node)
+        text = _shifted(node, dx, dy)
+        definition = definitions(root).get(definition_key(node))
+        pins = junction_symbol(parse(text), definition)
+        sheet.symbols[index] = pins
+        moved_symbols.append(pins)
+        new_points += pins.points
+        texts[item_uuid(node)] = text
+        references = sorted({i.reference for i in symbols.get(node.start, [])})
+        if len(references) > 1:
+            others.append(", ".join(references))
+    selected_labels = {id(item.label) for item in items if item.kind == "label"}
+    for label, old in result.labels:
+        node = label_nodes.get(id(label))
+        if node is None:
+            raise UnknownJunctionError(
+                f"the drag moves the label {label.text!r} at {point_text_iu(old)}, and the "
+                "sheet has more than one such label at that point."
+            )
+        moved = (label.position[0] - old[0], label.position[1] - old[1])
+        texts[item_uuid(node)] = _shifted(node, *moved)
+        (new_points if id(label) in selected_labels else other_points).append(label.position)
+    selected_ncs = {item.point for item in items if item.kind == "no_connect"}
+    for old, new in result.no_connects:
+        node = nc_nodes[old]
+        texts[item_uuid(node)] = _shifted(node, new[0] - old[0], new[1] - old[1])
+        (new_points if old in selected_ncs else other_points).append(new)
+    for old, new in result.junctions:
+        node = junction_nodes[old]
+        texts[item_uuid(node)] = _shifted(node, new[0] - old[0], new[1] - old[1])
+        new_points.append(new)
+    line_points = [p for line in result.cleanup_lines for p in (line.start, line.end)]
+    _check_near_junctions(sheet, result.internal_points + new_points + other_points + line_points)
+    moves, gone = finish_drag(
+        sheet,
+        result.internal_points,
+        new_points,
+        moved_symbols,
+        result.lines,
+        other_points,
+        result.cleanup_lines,
+        result.hidden,
+        result.selected,
+        result.moving,
+        result.new,
+        result.selected_junctions,
+        rules,
+        is_bus_label,
+        kicad_cli_version_sync,
+    )
+    # A junction that migrateHiddenJunctions moves keeps its UUID: its new (at ...).
+    for _old, new in moves:
+        for junction in sheet.junction_nodes.get(new, []):
+            if item_uuid(junction) not in texts:
+                old_at = node_point(junction.first("at"))
+                texts[item_uuid(junction)] = _shifted(
+                    junction, new[0] - old_at[0], new[1] - old_at[1]
+                )
+    removed = {item_uuid(n) for n in sheet.removed_junctions}
+    content = _apply_sheet(content, sheet, version)
+    for uuid_text, text in texts.items():
+        if uuid_text in removed:
+            continue
+        for node in parse(content).children():
+            if item_uuid(node) == uuid_text and node.head not in ("wire", "bus"):
+                content = (
+                    content[: node.start] + _relayout(content, node, text) + content[node.end :]
+                )
+                break
+    if cancelled.is_set():
+        return "❌ The tool call was cancelled: the tool did not change the file."
+    open_error, saved = write_with_warning(write_schematic, screen.file, content, screen.stamp)
+    if open_error:
+        return open_error
+    path_text = " then ".join(f"({mm_text(x)}, {mm_text(y)})" for x, y in steps)
+    answer = (
+        f"✅ Dragged {count_of(len(nodes), 'item')} by ({mm_text(dx)}, {mm_text(dy)}) mm with "
+        f"the cursor steps {path_text} (as the drag of the schematic editor of KiCad, the key "
+        f"G; line mode {line_mode}, wire grid {mm_text(grid)} mm)\n\n**File:** {screen.file}\n\n"
+        + "".join(f"- {_describe(n)}\n" for n in nodes)
+    )
+    new_lines = [ln for ln in sheet.lines if ln.new]
+    if new_lines:
+        answer += (
+            "\n**New wires of the drag:** "
+            + ", ".join(f"{point_text_iu(ln.start)} to {point_text_iu(ln.end)}" for ln in new_lines)
+            + ".\n"
+        )
+    answer += _junction_report(sheet)
+    for old, new in moves:
+        answer += (
+            f"\n**Note:** the junction at {point_text_iu(old)} moves to {point_text_iu(new)} "
+            "with the end of its wire (migrateHiddenJunctions).\n"
+        )
+    for line in gone:
+        answer += (
+            f"\n**Note:** the wire from {point_text_iu(line.start)} to "
+            f"{point_text_iu(line.end)} dangles after the drag and goes, as in KiCad "
+            "(trimDanglingLines: a broken wire or a new wire of the drag).\n"
+        )
+    for label, old in result.labels:
+        answer += (
+            f"\n**Label:** {label.text!r} moves from {point_text_iu(old)} to "
+            f"{point_text_iu(label.position)}.\n"
+        )
+    for group in others:
+        answer += (
+            f"\n**Note:** the dragged symbol has the references {group}: the sheet is used "
+            "more than one time, and KiCad keeps one symbol for all of them.\n"
+        )
+    return answer + saved
+
+
+@mcp.tool()
+@with_schematic_versions("file_path", write=True)
+async def drag_schematic_items(
+    file_path: str,
+    items: list[DragSelector],
+    dx: float,
+    dy: float,
+    line_mode: LineMode,
+    wire_grid: float,
+    steps: list[list[float]] | None = None,
+) -> str:
+    """Drag items of one schematic sheet, as the drag of the schematic editor of KiCad 10
+    (the key G, not the move M): the wires at the dragged points follow them.
+
+    Give each item by its UUID (list_schematic_items), or by its kind and position, as for
+    move_schematic_items: placed symbols, wires and buses (the full line, or one end with
+    only_end), junctions, no-connect flags and labels.
+
+    The result of KiCad depends on the path of the cursor: each cursor step of the drag
+    moves first on X, then on Y, and the wires get their bends at each step. A drag by
+    (5.08, 2.54) in one step does not give the same wires as two steps (0, 2.54) then
+    (5.08, 0). Give the steps of the cursor in steps (their sum must be the delta). With no
+    steps, the drag is one cursor step by the delta. In KiCad, each arrow key during the
+    drag is one step of the grid of the selection (the largest grid of its items: with a
+    wire in the drag, the wire grid when it is larger).
+
+    The drag, as KiCad 10.0.8 (SCH_MOVE_TOOL in the mode DRAG):
+    - A wire or a bus with an end at a dragged point follows with that end. When a junction
+      that is not dragged is at the point, the wires there stay, and a new wire connects
+      the junction to the dragged item. A pin, a junction or a label at the point of a
+      dragged item gets such a new wire too. A no-connect flag at the point follows.
+    - A dragged label in the middle of a wire gets a new wire, and the wire splits at the
+      label with a new junction. A label on a wire that follows with one end stays on the
+      wire at its place relative to the fixed end.
+    - With the line mode "90" or "45", a wire that follows with one end stays horizontal or
+      vertical: it extends a connected wire in the direction of the step, or it gets two
+      new wires that make a bend one wire grid from the dragged end (two grids for the
+      second wire of the same step). A wire with no connection at its two ends moves
+      with the step. With the line mode "free", the wire end follows the step (a sloped
+      wire).
+    - After the drag: the junctions that the points need (a new junction breaks the wires
+      through it), the trim of a wire between two pins of a dragged symbol (not a wire of
+      the drag), then the CleanUp of KiCad (the junctions that are not needed go, the
+      wires of length zero go, collinear wires merge). A part of a broken wire that then
+      dangles goes (trimDanglingLines): for example a free wire that a dragged wire end
+      meets in its middle goes. The output tells each wire that goes. The UUIDs of the
+      dragged items stay; new wires get new UUIDs.
+
+    line_mode and wire_grid are settings of the schematic editor, not of the project, and
+    the tool cannot read them: give the settings of the KiCad of the user. The defaults of
+    KiCad are the line mode "90" (Preferences, Schematic Editor, Editing Options) and the
+    wire grid 1.27 mm. The wire grid is the grid override for wires (View, Grid
+    Properties: on by default, 50 mil); with the grid overrides off, it is the current
+    grid. The tool takes one value for X and Y: it does not support a grid with other X
+    and Y values.
+
+    The tool refuses a drag whose result depends on an order that the file does not give
+    (for example two wires at one point that can both follow, or a label at a dragged
+    point on a wire that follows), sheets, sheet pins and bus entries at a dragged point
+    or on a dragged line, a symbol that shows an other unit in each sheet path, a
+    file of KiCad 8 or 9, and a decision that depends on data that is not in the file. The
+    installed KiCad must be KiCad 10.0. KiCad must not have the file open, and the tool
+    refuses the write when the file changed after the tool read it.
+
+    Args:
+        file_path: The .kicad_sch file of the sheet.
+        items: The items, as for move_schematic_items; only_end drags one end of a wire.
+        dx, dy: The delta in mm (the Y axis goes down on the sheet).
+        line_mode: The line mode of the schematic editor: "90", "45" or "free".
+        wire_grid: The wire grid of the schematic editor in mm (KiCad default: 1.27).
+        steps: The cursor steps [dx, dy] in mm, in their order (sum: the delta). Empty:
+            one step.
+
+    Returns:
+        The dragged items, the new and changed wires, the junctions, the labels that
+        moved, and the notes.
+    """
+    if not items:
+        return "❌ items is empty. Give the items to drag."
+    path = Path(file_path)
+    if path.suffix != ".kicad_sch" or not path.is_file():
+        return f"❌ The schematic {file_path} does not exist or is not a .kicad_sch file."
+    try:
+        delta = iu(dx), iu(dy)
+        grid = iu(wire_grid)
+        cursor = [(iu(s[0]), iu(s[1])) if len(s) == 2 else None for s in steps or [[dx, dy]]]
+    except (InputError, TypeError):
+        return "❌ The delta, the steps and the wire grid must be numbers in mm."
+    if None in cursor:
+        return "❌ Give each step as [dx, dy] in mm."
+    if delta == (0, 0):
+        return "❌ The delta is (0, 0): nothing moves."
+    if grid <= 0:
+        return f"❌ The wire grid {wire_grid} mm is not a length."
+    if (sum(s[0] for s in cursor), sum(s[1] for s in cursor)) != delta:
+        return f"❌ The sum of the steps is not the delta ({dx}, {dy})."
+    if any(s == (0, 0) for s in cursor):
+        return "❌ A step of (0, 0) is not a cursor step: remove it."
+    kicad = await get_kicad_version()
+    if kicad_problem := kicad_10_problem(kicad, "drag_schematic_items has"):
+        return f"❌ {kicad_problem}"
+    cancelled = threading.Event()
+    try:
+        return await asyncio.to_thread(
+            _drag_sync, cancelled, path, items, cursor, line_mode, grid, kicad
+        )
+    except asyncio.CancelledError:
+        cancelled.set()
+        raise
+    except AmbiguousRootError as e:
+        return f"❌ {e}. Give the root schematic of the project."
+    except (UnknownJunctionError, UnknownDragError) as e:
+        return f"❌ Cannot drag the items: {e}"
     except Exception as e:
         return error_answer(e, "Error")

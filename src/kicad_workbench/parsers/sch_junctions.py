@@ -151,6 +151,11 @@ class Line:
     changed: bool = False
     stroke_text: str = "(stroke (width 0) (type default))"
     original: tuple[Point, Point] | None = None  # The ends in the file.
+    # IS_BROKEN: BreakSegment broke the line (the two parts have it).
+    broken: bool = False
+    # The dangling state that KiCad keeps for the start and the end (m_startIsDangling,
+    # m_endIsDangling): the state of the last test. A part of a broken line has a copy.
+    dangling: tuple[bool, bool] = (False, False)
 
     @property
     def edited_in_file(self) -> bool:
@@ -293,6 +298,8 @@ class Sheet:
     graphic_ends: list[Point]  # The ends of graphic lines (GetConnectionPoints, no connection).
     # The lowest and the highest wire width of the net classes of the project.
     wire_widths: tuple[int, int] = (6 * IU_PER_MIL, 6 * IU_PER_MIL)
+    # The lowest and the highest bus width of the net classes of the project.
+    bus_widths: tuple[int, int] = (12 * IU_PER_MIL, 12 * IU_PER_MIL)
     added_junctions: list[Point] = field(default_factory=list)
     removed: list[Line] = field(default_factory=list)
     # The (junction ...) of the file by position, and those that the changes remove.
@@ -731,6 +738,16 @@ def _new_uuid() -> str:
     return str(uuidlib.uuid4())
 
 
+# The stroke of a new SCH_LINE: the width 0, the style default, no color.
+_DEFAULT_STROKE = (0, "solid", (0.0, 0.0, 0.0, 0.0))
+
+
+def new_line(start: Point, end: Point, bus: bool) -> Line:
+    """A new wire or bus as KiCad makes it (new SCH_LINE): the default stroke, a new
+    UUID."""
+    return Line(start, end, bus, _DEFAULT_STROKE, _new_uuid(), new=True)
+
+
 def break_segments(sheet: Sheet, point: Point) -> None:
     """BreakSegments: split each wire and bus that has the point in its middle
     (SCH_LINE::BreakAt)."""
@@ -960,7 +977,9 @@ def _remove_if_not_explicit(
 
 
 def _break_at(sheet: Sheet, line: Line, point: Point) -> Line:
-    """SCH_LINE::BreakAt: the line goes to the point, the new piece (a new UUID) from it."""
+    """BreakSegment (SCH_LINE::BreakAt): the line goes to the point, the new piece (a new
+    UUID, a copy of the line) from it. The two parts get IS_BROKEN."""
+    line.broken = True
     piece = replace(line, start=point, uuid=_new_uuid(), node=None, changed=True, original=None)
     line.end = point
     line.changed = True
@@ -972,18 +991,21 @@ def _break_at(sheet: Sheet, line: Line, point: Point) -> Line:
     return piece
 
 
-def trim_wire(sheet: Sheet, a: Point, b: Point, only_new: bool) -> bool:
+def trim_wire(
+    sheet: Sheet, a: Point, b: Point, only_new: bool, moving: frozenset[int] = frozenset()
+) -> bool:
     """SCH_EDIT_FRAME::TrimWire: remove the part between a and b of the first wire that
     holds both, when the wire is not exactly [a, b].
 
     The wire breaks at a, the piece that holds b breaks at b, and the piece
     that holds a goes. A piece of length 0 also goes (the CleanUp of the
-    commit removes it). only_new: only a new wire.
+    commit removes it). only_new: only a new wire. moving: the ids of the lines with
+    IS_MOVING (the items of a move or a drag), which TrimWire does not change.
     """
     if a == b:
         return False
     for line in list(sheet.lines):
-        if line.bus or (only_new and not line.new):
+        if line.bus or (only_new and not line.new) or id(line) in moving:
             continue
         if not (on_segment(a, (line.start, line.end)) and on_segment(b, (line.start, line.end))):
             continue
@@ -1165,13 +1187,16 @@ def finish_wire(
     _clean_up_at(sheet, candidates + trims, kicad, is_bus_label, installed)
 
 
-def trim_symbol_wires(sheet: Sheet, symbol: SymbolPins, what: str) -> None:
+def trim_symbol_wires(
+    sheet: Sheet, symbol: SymbolPins, what: str, moving: frozenset[int] = frozenset()
+) -> None:
     """SCH_LINE_WIRE_BUS_TOOL::TrimOverLappingWires for a symbol of the selection: a wire
     that holds exactly two connection points of the symbol loses the part between them
-    (TrimWire).
+    (TrimWire). TrimWire does not change a line with IS_MOVING.
 
     Args:
         what: The symbol for the message ("new", "moved").
+        moving: The ids of the lines with IS_MOVING.
 
     Raises:
         UnknownJunctionError: Two hidden pins outside the box of the symbol are on a wire.
@@ -1180,7 +1205,7 @@ def trim_symbol_wires(sheet: Sheet, symbol: SymbolPins, what: str) -> None:
     points = [p for unit_points in symbol.unit_points.values() for p in unit_points]
     for line in list(sheet.lines):
         on = [p for p in points if on_segment(p, (line.start, line.end))][:3]
-        if len(on) == 2 and not line.bus:  # TrimWire cuts only wires.
+        if len(on) == 2 and not line.bus and id(line) not in moving:  # Only wires.
             # KiCad tests only the lines in the box of the selection.
             if all(p in symbol.hidden_outside for p in on):
                 raise UnknownJunctionError(
@@ -1188,7 +1213,7 @@ def trim_symbol_wires(sheet: Sheet, symbol: SymbolPins, what: str) -> None:
                     "wire between them only when the wire is in the box of the selection, "
                     "which the file does not give."
                 )
-            trim_wire(sheet, on[0], on[1], only_new=False)
+            trim_wire(sheet, on[0], on[1], only_new=False, moving=moving)
 
 
 def place_symbol(
@@ -1497,3 +1522,183 @@ def finish_move(
         lambda line: id(line) in moved or line.start in at_points or line.end in at_points,
     )
     return moves
+
+
+def _clean_up(
+    sheet: Sheet,
+    points: list[Point],
+    keep: set[Point],
+    active: Callable[[Line], bool],
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
+) -> None:
+    """SCHEMATIC::CleanUp at the points of a change (the sheet of the file had its
+    CleanUp): step b at each point (not at a point in keep: a selected junction), then
+    each line of length zero goes, then the merge of the active lines."""
+    for point in points:
+        if point not in keep:
+            _remove_if_not_explicit(sheet, point, kicad, is_bus_label, installed)
+    for line in [line for line in sheet.lines if line.null]:
+        _remove(sheet, line)
+    merge_lines(sheet, kicad, is_bus_label, active)
+
+
+def dangling_end(sheet: Sheet, line: Line, point: Point) -> bool:
+    """SCH_LINE::UpdateDanglingState for one end of a wire: no other end point of an item
+    is at the point. The ends of a bus do not count. A (bus_entry ...) of the file is a
+    bus wire entry (KiCad saves a bus bus entry as a bus): its two ends are
+    WIRE_ENTRY_END, and they count."""
+    if any(point in (entry.position, entry.end) for entry in sheet.entries):
+        return False
+    for other in sheet.lines:
+        if other is not line and not other.bus and point in (other.start, other.end):
+            return False
+    if point in sheet.junctions or point in sheet.no_connects:
+        return False
+    if any(label.position == point for label in sheet.labels):
+        return False
+    if any(point in symbol.points for symbol in sheet.symbols):
+        return False
+    return not any(point in pins for pins in sheet.sheet_pins)
+
+
+def _trim_dangling(sheet: Sheet, selected: frozenset[int], new: frozenset[int]) -> list[Line]:
+    """trimDanglingLines after its CleanUp: TestDanglingEnds calls the handler for each
+    wire whose dangling state changes. A broken line (IS_BROKEN) that dangles now goes,
+    and a new line (IS_NEW, not broken) that dangles at its two ends goes. A selected
+    line stays. Return the lines that go."""
+    gone = []
+    for line in list(sheet.lines):
+        if line.bus:
+            continue
+        state = (dangling_end(sheet, line, line.start), dangling_end(sheet, line, line.end))
+        changed = state != line.dangling
+        line.dangling = state
+        if not changed or id(line) in selected:
+            continue
+        if (line.broken and any(state)) or (id(line) in new and not line.broken and all(state)):
+            gone.append(line)
+    for line in gone:
+        _remove(sheet, line)
+    return gone
+
+
+def finish_drag(
+    sheet: Sheet,
+    internal_points: list[Point],
+    new_points: list[Point],
+    symbols: list[SymbolPins],
+    lines: list[Line],
+    cleanup_points: list[Point],
+    cleanup_lines: list[Line],
+    hidden: list[tuple[Point, Line, bool]],
+    selected: frozenset[int],
+    moving: frozenset[int],
+    new: frozenset[int],
+    selected_junctions: list[Point],
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
+) -> tuple[list[tuple[Point, Point]], list[Line]]:
+    """SCH_MOVE_TOOL::finalizeMoveOperation of KiCad 10.0.8 for a drag (the key G), after
+    the steps of the drag (sch_drag). The items that the drag added leave the selection
+    first (RemoveItemsFromSel).
+
+    1. A junction at an end point of an item of the drag before it (aInternalPoints)
+       where the point needs one now (IsExplicitJunctionNeeded): AddJunction.
+    2. TrimOverLappingWires for each dragged symbol (trim_symbol_wires): TrimWire does
+       not change a line with IS_MOVING.
+    3. migrateHiddenJunctions (as finish_move).
+    4. AddJunctionsIfNeeded for the selection of the user, the new lines and the changed
+       lines (GetNeededJunctions).
+    5. trimDanglingLines: a CleanUp that keeps the selected junctions, then the dangling
+       broken lines and new lines go (_trim_dangling).
+    6. The CleanUp of the commit.
+
+    Args:
+        internal_points: The end points of the items of the drag before it.
+        new_points: The connection points of the items of the selection of the user that
+            are not lines, after the drag.
+        symbols: The pins of each dragged symbol after the drag.
+        lines: The lines of the selection of the user, the new lines and the changed
+            lines (m_newDragLines, m_changedDragLines).
+        cleanup_points: The other points that the drag changed.
+        cleanup_lines: All lines that the drag changed or made.
+        hidden: The junctions of recordRedundantJunctions.
+        selected: The ids of the lines of the selection of the user.
+        moving: The ids of the lines with IS_MOVING (the lines of the drag).
+        new: The ids of the new lines with IS_NEW (getConnectedDragItems).
+        selected_junctions: The new points of the selected junctions.
+
+    Returns:
+        The moves of junctions (old point, new point) of step 3, and the lines that
+        trimDanglingLines removed.
+
+    Raises:
+        UnknownJunctionError: A decision depends on data that is not in the file.
+    """
+
+    def needed(point: Point) -> bool:
+        return junction_needed(sheet, point, kicad, is_bus_label)
+
+    added: list[Point] = []
+    for point in dict.fromkeys(internal_points):
+        if needed(point):
+            add_junction(sheet, point)
+            added.append(point)
+    for symbol in symbols:
+        trim_symbol_wires(sheet, symbol, "dragged", moving)
+    moves: list[tuple[Point, Point]] = []
+    for point, line, at_start in hidden:
+        new_point = line.start if at_start else line.end
+        if (
+            line in sheet.lines
+            and new_point != point
+            and point in sheet.junctions
+            and not _decide(sheet, point, kicad, is_bus_label, _explicit, False)
+            and needed(new_point)
+        ):
+            sheet.junctions[sheet.junctions.index(point)] = new_point
+            nodes = sheet.junction_nodes.get(point, [])
+            if nodes:
+                node = nodes.pop(0)
+                if not nodes:
+                    del sheet.junction_nodes[point]
+                sheet.junction_nodes.setdefault(new_point, []).append(node)
+            moves.append((point, new_point))
+    candidates = list(new_points)
+    connections = sheet.connections()
+    for line in lines:
+        if line in sheet.lines:
+            candidates += [line.start, line.end]
+            candidates += [p for p in connections if on_segment(p, (line.start, line.end))]
+    for point in sorted(set(candidates)):
+        if needed(point):
+            add_junction(sheet, point)
+            added.append(point)
+    changed = lines + cleanup_lines
+    ends = [p for line in changed if line in sheet.lines for p in (line.start, line.end)]
+    points = list(
+        dict.fromkeys(
+            internal_points
+            + new_points
+            + cleanup_points
+            + ends
+            + added
+            + [p for m in moves for p in m]
+        )
+    )
+    at_points = set(points)
+    ids = {id(line) for line in changed}
+
+    def active(line: Line) -> bool:
+        return id(line) in ids or line.start in at_points or line.end in at_points
+
+    _clean_up(sheet, points, set(selected_junctions), active, kicad, is_bus_label, installed)
+    gone = _trim_dangling(sheet, selected, new)
+    for line in gone:
+        points += [line.start, line.end]
+    at_points.update(points)
+    _clean_up(sheet, points, set(), active, kicad, is_bus_label, installed)
+    return moves, gone

@@ -35,6 +35,7 @@ DEFAULT_CONNECTION_GRID_MILS = 50
 _GRID_LIMITS_MILS = (25, 10000)
 DEFAULT_OFF_GRID_SEVERITY = "warning"
 DEFAULT_WIRE_WIDTH_MILS = 6
+DEFAULT_BUS_WIDTH_MILS = 12
 _DEFAULT_TEXT_SIZE_MILS = 50
 _TEXT_SIZE_LIMITS_MILS = (5, 1000)
 
@@ -59,6 +60,11 @@ class SchematicSettings:
     wire_widths: tuple[int, int] = (
         DEFAULT_WIRE_WIDTH_MILS * IU_PER_MIL,
         DEFAULT_WIRE_WIDTH_MILS * IU_PER_MIL,
+    )
+    # The lowest and the highest bus width of the net classes, in IU.
+    bus_widths: tuple[int, int] = (
+        DEFAULT_BUS_WIDTH_MILS * IU_PER_MIL,
+        DEFAULT_BUS_WIDTH_MILS * IU_PER_MIL,
     )
     # The path of each project file and its "erc.rule_severities" as the file has it
     # (None: no value). off_grid_severity reads them for a KiCad version. The JSON
@@ -104,7 +110,8 @@ def schematic_settings(project_file: Path) -> SchematicSettings:
     return SchematicSettings(
         connection_grid=grid,
         problem=None,
-        wire_widths=_wire_widths(data),
+        wire_widths=_widths(data, "wire_width", DEFAULT_WIRE_WIDTH_MILS),
+        bus_widths=_widths(data, "bus_width", DEFAULT_BUS_WIDTH_MILS),
         erc_severities=((str(project_file), _value(data, "erc", "rule_severities")),),
     )
 
@@ -143,23 +150,25 @@ def off_grid_severity(
     return Severity(None, text, tuple(sorted(set().union(*(p for _n, p in found)))))
 
 
-def _wire_widths(data: object) -> tuple[int, int]:
-    """Return the lowest and the highest wire width (IU) of the net classes.
+def _widths(data: object, key: str, default_mils: int) -> tuple[int, int]:
+    """Return the lowest and the highest width (IU) of the net classes for a key of the
+    project file ("wire_width", "bus_width").
 
-    A net class without a wire width gets the width of the Default class (6
-    mils when the file does not give it), thus these widths give the range.
+    A net class without the width gets the width of the Default class
+    (default_mils when the file does not give it, DEFAULT_WIRE_WIDTH_MILS and
+    DEFAULT_BUS_WIDTH_MILS of KiCad), thus these widths give the range.
     """
-    default = DEFAULT_WIRE_WIDTH_MILS * IU_PER_MIL
+    default = default_mils * IU_PER_MIL
     widths = {}
     classes = _value(data, "net_settings", "classes")
     for entry in classes if isinstance(classes, list) else []:
-        mils = entry.get("wire_width") if isinstance(entry, dict) else None
+        mils = entry.get(key) if isinstance(entry, dict) else None
         if isinstance(mils, int | float) and not isinstance(mils, bool):
             try:
                 widths[entry.get("name")] = kiround(float(mils) * IU_PER_MIL)
             except (OverflowError, ValueError):
                 continue
-    # A class without a wire width gets the width of the Default class.
+    # A class without the width gets the width of the Default class.
     values = set(widths.values()) | {widths.get("Default", default)}
     return min(values), max(values)
 

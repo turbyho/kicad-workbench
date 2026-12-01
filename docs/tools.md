@@ -1,6 +1,6 @@
 # Tools
 
-The server has 85 tools. Each tool returns Markdown text (the image tools also return
+The server has 86 tools. Each tool returns Markdown text (the image tools also return
 PNG images). An error starts with "❌", a warning with "⚠️". An error that the tool
 does not expect (a defect of the tool) also gives the traceback. The agent selects
 the tools: this list tells you what the agent can do, and with which limits.
@@ -36,6 +36,7 @@ below. Use their result as a start for a review, not as a fact.
 | `list_schematic_items(file_path, kinds?)` | The items of one sheet file with their UUIDs: the placed symbols (the references of each sheet path, the unit, the library ID, the position, the saved angle and mirror), the wires and buses (the two ends), the junctions, the no-connect flags and the labels. KiCad 10 only |
 | `delete_schematic_items(file_path, items)` | Deletes items of one sheet (symbols, wires, buses, junctions, no-connect flags, labels; each by its UUID or by its kind and position) as the Delete of the schematic editor: the junctions that the connection points no longer need go and their collinear wires merge, the CleanUp runs, an unused definition leaves lib_symbols. KiCad 10 only |
 | `move_schematic_items(file_path, items, dx, dy)` | Moves items of one sheet by a delta as the move of the schematic editor (the key M, no drag): symbols with their fields, wires, buses, junctions, no-connect flags, labels; then the junctions, the trim of a wire between two pins and the CleanUp of KiCad. KiCad 10 only |
+| `drag_schematic_items(file_path, items, dx, dy, line_mode, wire_grid, steps)` | Drags items of one sheet as the drag of the schematic editor (the key G): the wires at the dragged points follow, with the bends of the line mode for each cursor step; a wire end alone (`only_end`); then the junctions, the trim and the CleanUp of KiCad. The line mode and the wire grid are settings of the editor (arguments). KiCad 10 only |
 | `list_schematic_components(file_path, filter_type?, filter_value?, filter_dnp?)` | The components, with a filter by the start of the reference (for example "R" or "U"), by value or by DNP |
 | `list_schematic_nets(file_path, filter_power?)` | The nets of the labels and the power symbols of one file. A net with no label of a sub-sheet needs the full hierarchy (the netlist tools). `filter_power` gives only the nets whose name has "gnd", "vcc", "vdd", "vss", "+" or "-" (heuristic) |
 | `search_symbols(file_path, pattern, search_fields?)` | The symbols whose reference, value or library ID matches a regular expression (the table has at most 50 rows) |

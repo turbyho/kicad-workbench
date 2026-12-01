@@ -626,10 +626,12 @@ def _dialog_symbol(
 ) -> list[str]:
     """The OK of the Symbol Properties dialog of KiCad 10 with no variant for the fields
     that the change does not set: the dialog shows each text with ConvertKIIDsToRefs
-    (TransferDataToWindow) and saves the shown text (*tmp = field), with no
-    ConvertRefsToKIIDs (a defect of KiCad 10; KiCad 9 converted the texts back). Thus a
-    reference to an other symbol as a KIID path becomes the reference text. Return the
-    names of the fields that change."""
+    (TransferDataToWindow), and the tool saves the shown text with ConvertRefsToKIIDs.
+    KiCad 9.0.9 and the dialog of KiCad 10.0.8 with a variant save the texts so
+    (user decision, 2026-12-01). The dialog of KiCad 10.0.8 with no variant saves the
+    shown text with no conversion (a defect of KiCad 10): the tool does not copy that
+    defect. Thus a reference text becomes the KIID path of the symbol. Return the names
+    of the fields that change."""
     if record.rules.kicad != 10:
         return []
     label = f"{instance.reference}{unit_text}"
@@ -638,7 +640,7 @@ def _dialog_symbol(
         if name in requested:
             continue
         before = _default_text(plan, instance, record, name, props)
-        after = plan.refs.k2r(before)
+        after = plan.refs.r2k(plan.refs.k2r(before))
         if after != before:
             _set_default(plan, instance, record, name, props, after, label)
             plan.rows.append(
@@ -652,8 +654,9 @@ def dialog_reference_texts(
     instance: PlacedInstance, record: SchematicFile, instances: list[PlacedInstance]
 ) -> list[tuple[str, Node, str, str]]:
     """Return the fields of a placed symbol that the OK of the Symbol Properties dialog of
-    KiCad 10 with no variant changes (_dialog_symbol): (the name, the (property ...), the
-    text, the new text). Empty for a KiCad 8 or 9.
+    KiCad 10 with no variant changes (_dialog_symbol: ConvertKIIDsToRefs, then
+    ConvertRefsToKIIDs): (the name, the (property ...), the text, the new text). Empty
+    for a KiCad 8 or 9.
 
     Raises:
         InputError: A changed field has more than one property, or a reference of a text
@@ -665,7 +668,7 @@ def dialog_reference_texts(
     found = []
     for name, props in _dialog_fields(instance.symbol, record):
         before = _field_text(props[-1], record)
-        after = refs.k2r(before)
+        after = refs.r2k(refs.k2r(before))
         if after != before:
             if len(props) > 1:
                 raise InputError(
@@ -677,13 +680,15 @@ def dialog_reference_texts(
 
 
 def converted_note(label: str, names: list[str]) -> str:
-    """The warning for the fields that the dialog of KiCad 10 changes (_dialog_symbol)."""
+    """The warning for the fields whose references to other symbols the tool converts
+    (_dialog_symbol, _plan_symbol)."""
     return (
-        f"The Symbol Properties dialog of KiCad 10 saves each reference to an other symbol in "
-        f"the fields of {label} as the reference text ({', '.join(names)}): it shows the KIID "
-        "path as the reference and does not convert it back (a defect of KiCad 10; KiCad 9 "
-        "kept the KIID path). The tool does as KiCad. When that symbol gets an other "
-        "reference, the text no longer finds it."
+        f"The tool saves each reference to an other symbol in the fields of {label} as the "
+        f"KIID path of that symbol ({', '.join(names)}), as KiCad 9 and the Symbol "
+        "Properties dialog of KiCad 10 with a variant (ConvertRefsToKIIDs): the KIID path "
+        "stays correct when the symbols get new references. The dialog of KiCad 10.0.8 "
+        "with no variant saves the reference text, which then finds an other symbol or no "
+        "symbol (a defect of KiCad 10)."
     )
 
 
@@ -952,12 +957,14 @@ def _plan_symbol(
     plan: _Plan,
     unit_text: str,
 ) -> list[str]:
-    """Plan the fields of a symbol (no variant). Return the names of the other fields
-    that the dialog of KiCad 10 changes (_dialog_symbol)."""
+    """Plan the fields of a symbol (no variant). With KiCad 10, a given text gets
+    ConvertRefsToKIIDs (_dialog_symbol). Return the names of the fields whose
+    references the tool converts: the given fields, then the other fields."""
     symbol = instance.symbol
     texts = plan.base.setdefault(instance.key, {})
     requested_names = set()
-    for requested, value in change.fields.items():
+    converted = []
+    for requested, given in change.fields.items():
         # The name as KiCad loads the field: get_symbol_details gives these names (a
         # second "MPN" of the file is "MPN_1").
         name, nodes = symbol_field_props(symbol, requested, record.rules)
@@ -966,7 +973,10 @@ def _plan_symbol(
                 f"The symbol {instance.reference}{unit_text} has the field {name!r} more than "
                 "one time. Correct it in KiCad first."
             )
-        _check_text(instance, record, value)
+        _check_text(instance, record, given)
+        value = plan.refs.r2k(given) if record.rules.kicad == 10 else given
+        if value != given:
+            converted.append(name)
         if nodes:
             before = _text_now(plan, instance, record, nodes[0])
             _set_text(plan, instance, record, nodes[0], value)
@@ -988,7 +998,7 @@ def _plan_symbol(
                 instance.file,
             )
         )
-    return _dialog_symbol(plan, instance, record, requested_names, unit_text)
+    return converted + _dialog_symbol(plan, instance, record, requested_names, unit_text)
 
 
 def _plan_variant(
@@ -1471,17 +1481,19 @@ async def set_symbol_fields(schematic_path: str, changes: list[FieldChange]) -> 
     as KiCad adds it. In a file of KiCad 8, a new field is visible on the body of the
     symbol: this is correct, not a defect.
 
-    References to other symbols (KiCad 10), as the OK of the Symbol Properties dialog of
-    KiCad 10.0.8 saves them. The dialog shows each field text with the reference of a
-    KIID path ("${/<uuid>/<uuid>:VALUE}" as "${R1:VALUE}"). With no variant it saves
-    the shown texts: each other field of the symbol with a KIID path then gets the
-    reference text, and a given text stays as it is. This is a defect of KiCad 10 (KiCad
-    9 kept the KIID path), and the tool does as KiCad: the output gives each changed
-    field and a warning. With a variant, the dialog saves the text of each field of the
-    symbol and of the variant with the KIID path of each reference (the reference with
-    the unit letter for a symbol of more than one unit: "${U1A:VALUE}"). The tool
-    refuses a reference that more than one symbol has, and a KIID path whose reference
-    it cannot tell.
+    References to other symbols (KiCad 10): the tool saves each reference to a field of
+    an other symbol ("${R1:VALUE}") as the KIID path of that symbol
+    ("${/<uuid>/<uuid>:VALUE}"), in the given texts and in the other fields of the
+    symbol, also with no variant. Thus the reference stays correct when the symbols get
+    new references. A symbol of more than one unit has the unit letter in its reference
+    ("${U1A:VALUE}"). A reference that no symbol has stays as it is. With a variant, the
+    tool saves the text of each field of the symbol and of the variant so. KiCad 9 and
+    the Symbol Properties dialog of KiCad 10 with a variant do the same. The dialog of
+    KiCad 10.0.8 with no variant saves the reference text, and the reference then finds
+    an other symbol or no symbol (a defect of KiCad 10). The tool does not copy this
+    defect, and the output gives each changed field and a warning. The tool refuses a
+    reference that more than one symbol has, and a KIID path whose reference it cannot
+    tell.
 
     Use it for the fields that project_check of datasheet-lens or
     check_symbol_fields gives (MPN_Confirmed and Value_Confirmed for a
@@ -1526,10 +1538,11 @@ async def set_symbol_attributes(schematic_path: str, changes: list[AttributeChan
     has the old value as a token of each variant. This is correct, not a defect.
 
     The OK of the dialog also changes the references to other symbols in the fields
-    (KiCad 10): with no variant, each field with a KIID path ("${/<uuid>/<uuid>:VALUE}")
-    gets the reference text ("${R1:VALUE}"), a defect of KiCad 10 that the tool copies
-    (the output gives each changed field and a warning); with a variant, each field of
-    the symbol and of the variant gets the KIID path of each reference.
+    (KiCad 10): each reference text ("${R1:VALUE}") in a field of the symbol (and of the
+    variant) gets the KIID path of that symbol ("${/<uuid>/<uuid>:VALUE}"), thus it stays
+    correct when the symbols get new references. The output gives each changed field and
+    a warning. The dialog of KiCad 10.0.8 with no variant saves the reference text (a
+    defect of KiCad 10): the tool does not copy this defect.
 
     A symbol in a sheet that the hierarchy uses more than one time has one set of
     attributes for all its references (U201 and U301): give the same attributes for each

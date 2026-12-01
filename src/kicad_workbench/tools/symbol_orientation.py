@@ -422,10 +422,12 @@ async def set_symbol_orientation(
     "Automatically place symbol fields" is on (the default): the tool cannot do this,
     and keeps the field offsets (the output tells it).
 
-    The OK of the dialog of KiCad 10.0.8 also saves each field of the unit with a
-    reference to an other symbol as a KIID path ("${/<uuid>/<uuid>:VALUE}") with the
-    reference text ("${R1:VALUE}"): a defect of KiCad 10 that the tool copies, also when
-    the orientation does not change (the output gives a warning).
+    The OK of the dialog also saves each reference text to an other symbol
+    ("${R1:VALUE}") in the fields of the unit as the KIID path of that symbol
+    ("${/<uuid>/<uuid>:VALUE}"), thus it stays correct when the symbols get new
+    references. The tool does this also when the orientation does not change, and the
+    output gives a warning. The dialog of KiCad 10.0.8 saves the reference text (a
+    defect of KiCad 10): the tool does not copy this defect.
 
     The tool finds the reference in the full project (the references of the schematic
     editor). It refuses a reference that is not in the project, a duplicate reference, a

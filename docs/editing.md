@@ -238,15 +238,17 @@ there. Make sure that a new connection is in the netlist: `generate_netlist` and
   fields for all its references (`U201` and `U301`). Give the same fields for each
   of these references, or write different fields through a variant. Else the tool
   refuses the change.
-- References to other symbols (KiCad 10): the Symbol Properties dialog of KiCad 10.0.8
-  shows each field text with the reference of a KIID path (`${/<uuid>/<uuid>:VALUE}` as
-  `${R1:VALUE}`). With no variant, its OK saves the shown texts: each field with a KIID
-  path gets the reference text. This is a defect of KiCad 10 (KiCad 9 kept the KIID
-  path); `set_symbol_fields`, `set_symbol_attributes` and `set_symbol_orientation` do
-  as KiCad (user decision), and the output gives a warning. With a variant, the dialog
-  saves the texts of the symbol and of the variant with the KIID path of each reference
-  (`ConvertRefsToKIIDs`). `spike/kicad-versions/symbol_dialog_check.py` compares this
-  with the dialog of KiCad 10.0.8 and 10.0.7.
+- References to other symbols (KiCad 10): `set_symbol_fields`, `set_symbol_attributes`
+  and `set_symbol_orientation` save each reference to a field of an other symbol
+  (`${R1:VALUE}`) as the KIID path of that symbol (`${/<uuid>/<uuid>:VALUE}`), in the
+  fields of the symbol and of the variant (`ConvertRefsToKIIDs`). Thus the reference
+  stays correct when the symbols get new references. KiCad 9 and the Symbol Properties
+  dialog of KiCad 10 with a variant save the texts so. The dialog of KiCad 10.0.8 with
+  no variant saves the reference text, and after a new annotation that text finds an
+  other symbol or no symbol. This is a defect of KiCad 10, and the tools do not copy it
+  (user decision). The output gives each changed field and a warning.
+  `spike/kicad-versions/symbol_dialog_check.py` compares the KIID paths with the
+  dialog of KiCad 10.0.8 and 10.0.7.
 
 ## Projects and boards
 

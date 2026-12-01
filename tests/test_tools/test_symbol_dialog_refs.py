@@ -1,9 +1,10 @@
 """Tests of the references to other symbols in the fields after the tools of the Symbol
 Properties dialog of KiCad 10 (set_symbol_fields, set_symbol_attributes,
-set_symbol_orientation): the dialog shows each text with ConvertKIIDsToRefs; with no
-variant it saves the shown text (a defect of KiCad 10.0.8), with a variant it saves the
-texts with ConvertRefsToKIIDs (spike/kicad-versions/symbol_dialog_check.py compares the
-rules with the GUI of KiCad 10.0.8 and 10.0.7)."""
+set_symbol_orientation): the dialog shows each text with ConvertKIIDsToRefs and the
+tools save the texts with ConvertRefsToKIIDs, also with no variant (user decision,
+2026-12-01: the dialog of KiCad 10.0.8 with no variant saves the shown text, a defect of
+KiCad 10 that the tools do not copy). spike/kicad-versions/symbol_dialog_check.py
+compares the KIID paths with the GUI of KiCad 10.0.8 and 10.0.7."""
 
 import asyncio
 import json
@@ -128,17 +129,32 @@ def fields(path: Path, variant: str = "", **values: str) -> str:
 
 
 class TestSymbolProperties:
-    def test_no_variant_saves_the_reference_text(self, tmp_path):
+    def test_no_variant_keeps_the_kiid_path(self, tmp_path):
         path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, KIID))
         out = fields(path, Value="2k")
-        assert "| R2 | - | - | Note | " in out, out
-        assert "a defect of KiCad 10" in out
-        assert note_and_variants(path) == ("${R1:VALUE}", [])
+        assert "| R2 | - | - | Note | " not in out, out
+        assert "KIID path" not in out
+        assert note_and_variants(path) == (KIID, [])
 
-    def test_a_given_text_stays_as_it_is_with_no_variant(self, tmp_path):
+    def test_no_variant_converts_a_reference_text(self, tmp_path):
+        path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, "${R1:VALUE}"))
+        out = fields(path, Value="2k")
+        assert "| R2 | - | - | Note | " in out, out
+        assert "as the KIID path of that symbol (Note)" in out
+        assert note_and_variants(path) == (KIID, [])
+
+    def test_a_given_text_gets_the_kiid_path(self, tmp_path):
         path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, "x"))
-        fields(path, Note="${R1:VALUE}")
-        assert note_and_variants(path) == ("${R1:VALUE}", [])
+        out = fields(path, Note="R1 is ${R1:VALUE}")
+        assert "as the KIID path of that symbol (Note)" in out, out
+        assert note_and_variants(path) == (f"R1 is {KIID}", [])
+
+    def test_an_unknown_reference_stays(self, tmp_path):
+        path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, "${R9:VALUE}"))
+        out = fields(path, Value="2k", MPN="${R8:VALUE}")
+        assert "KIID path" not in out, out
+        content = path.read_text(encoding="utf-8")
+        assert '"${R9:VALUE}"' in content and '"${R8:VALUE}"' in content
 
     def test_a_variant_converts_the_texts(self, tmp_path):
         path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, "${R1:VALUE}"))
@@ -157,15 +173,22 @@ class TestSymbolProperties:
         ]
 
     def test_attributes_with_no_variant(self, tmp_path):
-        path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, KIID))
+        path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, "${R1:VALUE}"))
         change = AttributeChange(reference="R2", attributes=SymbolAttributes(dnp=True))
         out = asyncio.run(set_symbol_attributes(str(path), [change]))
-        assert "a defect of KiCad 10" in out, out
-        assert note_and_variants(path) == ("${R1:VALUE}", [])
+        assert "as the KIID path of that symbol (Note)" in out, out
+        assert note_and_variants(path) == (KIID, [])
 
-    def test_orientation(self, tmp_path):
-        path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, KIID))
+    def test_orientation_converts_a_reference_text(self, tmp_path):
+        path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, "${R1:VALUE}"))
         out = asyncio.run(symbol_orientation.set_symbol_orientation(str(path), "R2", 0))
         assert out.startswith("✅ R2 has the orientation already"), out
-        assert "a defect of KiCad 10" in out
-        assert note_and_variants(path) == ("${R1:VALUE}", [])
+        assert "as the KIID path of that symbol (Note)" in out
+        assert note_and_variants(path) == (KIID, [])
+
+    def test_orientation_keeps_the_kiid_path(self, tmp_path):
+        path = write_project(tmp_path, symbol("R1", R1) + symbol("R2", R2, KIID))
+        before = path.read_text(encoding="utf-8")
+        out = asyncio.run(symbol_orientation.set_symbol_orientation(str(path), "R2", 0))
+        assert out.startswith("✅ No change"), out
+        assert path.read_text(encoding="utf-8") == before

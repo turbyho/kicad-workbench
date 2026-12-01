@@ -29,7 +29,7 @@ mcp = FastMCP(
       fields, the attributes, the footprints, the orientation and the placement of the
       fields of placed symbols, the delete, the move and the drag of items, the
       properties of labels, the update of placed symbols from the libraries, new
-      projects and boards.
+      projects and boards, the placement of footprints in a closed board.
     - Exports: SVG, 3D view, STEP, Gerber.
 
     An error starts with "❌", a warning with "⚠️". When a tool gives a step for the
@@ -69,6 +69,7 @@ from .tools import (  # noqa: F401, E402
     field_check,
     field_placement,
     footprint_assignment,
+    footprint_placement,
     hierarchical_analysis,
     ipc,
     jobs,

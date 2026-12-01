@@ -113,8 +113,8 @@ schematic editor (a move, not a drag): each item moves as one piece, and the ite
 are not in the list stay. A wire to a pin of a moved symbol thus stays where it is.
 
 - After the move, as `SCH_MOVE_TOOL::finalizeMoveOperation`: a junction where an old end
-  point still needs one, the trim of a wire between two pins of a moved symbol, the
-  move of a junction with the end of its moved wire (`migrateHiddenJunctions`), the
+  point still needs one, the trim of a wire between two pins of a moved symbol (not of
+  a moved wire: `TrimWire` skips the items of the move), the move of a junction with the end of its moved wire (`migrateHiddenJunctions`), the
   junctions that the new points need, then the CleanUp (a moved wire that touches a
   collinear wire merges with it).
 - For a drag (the key G, the wire ends follow), use `drag_schematic_items`.

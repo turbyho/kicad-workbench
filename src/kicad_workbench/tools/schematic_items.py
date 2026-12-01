@@ -831,14 +831,16 @@ async def move_schematic_items(
 
     After the move, as KiCad (SCH_MOVE_TOOL::finalizeMoveOperation): a junction comes
     where an end point of a moved item was and three wire directions still meet there;
-    a wire that holds two pins of a moved symbol loses the part between them; a junction
-    at the end of a moved wire that is not needed there goes with the wire end when the
-    new end needs one; a junction comes at each connection point of the moved items that
-    needs one (also a pin or a wire end of the sheet on a moved wire); then the CleanUp
-    of KiCad removes the junctions that are not needed and merges collinear wires that
-    touch (also a moved wire with a wire that it touches now). The output tells each
-    change. The UUIDs of the moved items stay. Move by a multiple of the connection grid
-    (1.27 mm by default) to keep the pins and the wire ends on the grid.
+    a wire that holds two pins of a moved symbol loses the part between them (a line
+    that holds exactly two pins, also a bus or a moved wire, cuts a wire that holds
+    these two pins too), but a moved wire stays whole (TrimWire skips IS_MOVING); a
+    junction at the end of a moved wire that is not needed there goes with the wire end
+    when the new end needs one; a junction comes at each connection point of the moved
+    items that needs one (also a pin or a wire end of the sheet on a moved wire); then
+    the CleanUp of KiCad removes the junctions that are not needed and merges collinear
+    wires that touch (also a moved wire with a wire that it touches now). The output
+    tells each change. The UUIDs of the moved items stay. Move by a multiple of the
+    connection grid (1.27 mm by default) to keep the pins and the wire ends on the grid.
 
     A symbol in a sheet that the hierarchy uses more than one time is one item for all
     its references: the tool moves it for all of them (the output tells it). The tool

@@ -6,6 +6,13 @@ import asyncio
 
 import pytest
 
+from kicad_workbench.parsers.sch_junctions import (
+    Sheet,
+    SymbolPins,
+    UnknownJunctionError,
+    new_line,
+    trim_symbol_wires,
+)
 from kicad_workbench.parsers.sexpr import parse
 from kicad_workbench.tools import schematic_editor, schematic_items
 
@@ -260,3 +267,72 @@ class TestMove:
             "❌ The delta is (0, 0)"
         )
         assert move(sch, 1, 1).startswith("❌ items is empty")
+
+    def test_a_wire_through_two_pins_that_moves_with_the_symbol(self, tmp_path, lib):  # noqa: F811
+        # TrimWire does not change a line with IS_MOVING: the moved wire stays whole, and
+        # the junctions at the pins break it (move_check.py: as KiCad 10.0.8 and 10.0.7).
+        sch = write_schematic(tmp_path, 20260306)
+        assert "✅" in add(sch)
+        # The tools cut such a wire when they add it: write it as text.
+        text = sch.read_text(encoding="utf-8")
+        wire = (
+            "\t(wire\n\t\t(pts\n\t\t\t(xy 100 40.64) (xy 100 59.69)\n\t\t)\n\t\t(stroke\n"
+            '\t\t\t(width 0)\n\t\t\t(type default)\n\t\t)\n\t\t(uuid "11111111-2222-4333-8444-'
+            '555555555555")\n\t)\n'
+        )
+        sch.write_text(text[: text.rindex(")")] + wire + ")\n", encoding="utf-8")
+        answer = move(
+            sch,
+            2.54,
+            0,
+            Sel(kind="symbol", reference="R1"),
+            Sel(kind="wire", start=[100, 40.64], end=[100, 59.69]),
+        )
+        assert answer.startswith("✅"), answer
+        assert wires(sch) == [
+            ("102.54,40.64", "102.54,46.19"),
+            ("102.54,46.19", "102.54,53.81"),
+            ("102.54,53.81", "102.54,59.69"),
+        ]
+        assert len(uuids(sch, "junction")) == 2
+
+
+def trim_sheet(trigger_is_bus: bool):
+    """A wire through three pins of a symbol, and a line on two of them (a bus, or a
+    wire of the selection)."""
+    wire = new_line((0, -25400), (0, 76200), False)
+    line = new_line((0, 25400), (0, 50800), trigger_is_bus)
+    pins = SymbolPins({1: [(0, 0), (0, 25400), (0, 50800)]}, set(), set())
+    return Sheet([wire, line], [], [], [pins], [], [], [], []), line, pins
+
+
+@pytest.mark.parametrize("trigger_is_bus", [True, False])
+def test_trim_wire_for_a_line_that_it_does_not_change(trigger_is_bus):
+    # TrimOverLappingWires calls TrimWire for each line on two points of the symbol, also
+    # a bus and a line with IS_MOVING. TrimWire cuts the wire that is not moved.
+    sheet, line, pins = trim_sheet(trigger_is_bus)
+    moving = frozenset() if trigger_is_bus else frozenset({id(line)})
+    trim_symbol_wires(sheet, pins, "moved", moving)
+    ends = sorted((ln.start, ln.end) for ln in sheet.lines if not ln.bus and ln is not line)
+    assert ends == [((0, -25400), (0, 25400)), ((0, 50800), (0, 76200))]
+    assert line in sheet.lines and (line.start, line.end) == ((0, 25400), (0, 50800))
+
+
+def test_hidden_pins_outside_the_box_of_the_symbol():
+    # A line through two hidden pins outside the box of the symbol: KiCad calls TrimWire
+    # only when the line is in the box of the selection.
+    sheet, line, pins = trim_sheet(True)
+    pins.hidden_outside = {(0, 25400), (0, 50800)}
+    with pytest.raises(UnknownJunctionError, match="hidden pins"):
+        trim_symbol_wires(sheet, pins, "moved")
+    # A line of the selection is in the box.
+    sheet, line, pins = trim_sheet(False)
+    pins.hidden_outside = {(0, 25400), (0, 50800)}
+    trim_symbol_wires(sheet, pins, "moved", frozenset({id(line)}))
+    assert len(sheet.lines) == 3
+    # TrimWire changes no wire: the result is the same in the two cases.
+    sheet, line, pins = trim_sheet(True)
+    pins.hidden_outside = {(0, 25400), (0, 50800)}
+    sheet.lines.remove(sheet.lines[0])
+    trim_symbol_wires(sheet, pins, "moved")
+    assert sheet.lines == [line]

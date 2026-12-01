@@ -1002,25 +1002,35 @@ def trim_wire(
     commit removes it). only_new: only a new wire. moving: the ids of the lines with
     IS_MOVING (the items of a move or a drag), which TrimWire does not change.
     """
-    if a == b:
+    line = _trim_target(sheet, a, b, only_new, moving)
+    if line is None:
         return False
-    for line in list(sheet.lines):
+    piece = _break_at(sheet, line, a)
+    holder = line if on_segment(b, (line.start, line.end)) else piece
+    other = _break_at(sheet, holder, b)
+    middle = holder if on_segment(a, (holder.start, holder.end)) else other
+    _remove(sheet, middle)
+    for part in (line, piece, other):
+        if part in sheet.lines and part.null:
+            _remove(sheet, part)
+    return True
+
+
+def _trim_target(
+    sheet: Sheet, a: Point, b: Point, only_new: bool, moving: frozenset[int]
+) -> Line | None:
+    """The wire that TrimWire changes for the points a and b (trim_wire), or None."""
+    if a == b:
+        return None
+    for line in sheet.lines:
         if line.bus or (only_new and not line.new) or id(line) in moving:
             continue
         if not (on_segment(a, (line.start, line.end)) and on_segment(b, (line.start, line.end))):
             continue
         if {line.start, line.end} == {a, b}:
             continue
-        piece = _break_at(sheet, line, a)
-        holder = line if on_segment(b, (line.start, line.end)) else piece
-        other = _break_at(sheet, holder, b)
-        middle = holder if on_segment(a, (holder.start, holder.end)) else other
-        _remove(sheet, middle)
-        for part in (line, piece, other):
-            if part in sheet.lines and part.null:
-                _remove(sheet, part)
-        return True
-    return False
+        return line
+    return None
 
 
 _OLD_LINES = (
@@ -1190,28 +1200,36 @@ def finish_wire(
 def trim_symbol_wires(
     sheet: Sheet, symbol: SymbolPins, what: str, moving: frozenset[int] = frozenset()
 ) -> None:
-    """SCH_LINE_WIRE_BUS_TOOL::TrimOverLappingWires for a symbol of the selection: a wire
-    that holds exactly two connection points of the symbol loses the part between them
-    (TrimWire). TrimWire does not change a line with IS_MOVING.
+    """SCH_LINE_WIRE_BUS_TOOL::TrimOverLappingWires for a symbol of the selection: each
+    line that holds exactly two connection points of the symbol calls TrimWire for these
+    two points. The line can be a bus or a line with IS_MOVING. TrimWire then removes
+    the part between the points of a wire that holds the two, and it does not change a
+    bus or a line with IS_MOVING (trim_wire).
 
     Args:
-        what: The symbol for the message ("new", "moved").
-        moving: The ids of the lines with IS_MOVING.
+        what: The symbol for the message ("new", "moved", "dragged").
+        moving: The ids of the lines with IS_MOVING (lines of the selection).
 
     Raises:
-        UnknownJunctionError: Two hidden pins outside the box of the symbol are on a wire.
+        UnknownJunctionError: Two hidden pins outside the box of the symbol are on a line
+            that is not in the selection, and TrimWire changes a wire for them.
     """
     # GetConnectionPoints of the symbol: two pins at one point count two times.
     points = [p for unit_points in symbol.unit_points.values() for p in unit_points]
     for line in list(sheet.lines):
         on = [p for p in points if on_segment(p, (line.start, line.end))][:3]
-        if len(on) == 2 and not line.bus and id(line) not in moving:  # Only wires.
-            # KiCad tests only the lines in the box of the selection.
-            if all(p in symbol.hidden_outside for p in on):
+        if len(on) == 2:
+            # KiCad tests only the lines in the box of the selection. A line of the
+            # selection (IS_MOVING) is in it.
+            if (
+                id(line) not in moving
+                and all(p in symbol.hidden_outside for p in on)
+                and _trim_target(sheet, on[0], on[1], False, moving) is not None
+            ):
                 raise UnknownJunctionError(
-                    f"two hidden pins of the {what} symbol are on a wire. KiCad removes the "
-                    "wire between them only when the wire is in the box of the selection, "
-                    "which the file does not give."
+                    f"two hidden pins of the {what} symbol are on a line and on a wire. "
+                    "KiCad removes the part of the wire between them only when the line is "
+                    "in the box of the selection, which the file does not give."
                 )
             trim_wire(sheet, on[0], on[1], only_new=False, moving=moving)
 
@@ -1450,7 +1468,8 @@ def finish_move(
 
     1. A junction at an end point of a moved item before the move (aInternalPoints)
        where the point needs one now (IsExplicitJunctionNeeded): AddJunction.
-    2. TrimOverLappingWires for each moved symbol (trim_symbol_wires).
+    2. TrimOverLappingWires for each moved symbol (trim_symbol_wires): TrimWire does
+       not change a moved line (IS_MOVING).
     3. migrateHiddenJunctions: a hidden junction (hidden_junctions) goes to the new end of
        its line when it is not at it, its old point is no longer a junction
        (IsExplicitJunction) and the new end needs one.
@@ -1481,8 +1500,11 @@ def finish_move(
         if needed(point):
             add_junction(sheet, point)
             added.append(point)
+    # initializeMoveOperation gives each item of the selection IS_MOVING: TrimWire does
+    # not change a moved line.
+    moving = frozenset(id(line) for line in lines)
     for symbol in symbols:
-        trim_symbol_wires(sheet, symbol, "moved")
+        trim_symbol_wires(sheet, symbol, "moved", moving)
     moves: list[tuple[Point, Point]] = []
     for point, line, at_start in hidden:
         new = line.start if at_start else line.end

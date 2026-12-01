@@ -150,6 +150,44 @@ them with one end.
 - `spike/kicad-versions/drag_check.py` compares the tool with the key G of the editor
   of KiCad 10.0.8 and 10.0.7.
 
+## Label properties
+
+`set_label_properties` sets the text, the shape or the orientation of a label, a global
+label or a hierarchical label, as the Label Properties dialog of the schematic editor of
+KiCad 10.0.8 (the key E, then OK).
+
+- To move a global label to an other pin (a swap of pins, a new GPIO), first move it
+  with `move_schematic_items`. The move does not turn the label: KiCad does not save
+  the flag "Auto-rotate on placement", thus it is off after the load. Then give the
+  orientation `auto` to `set_label_properties`.
+- The orientation `auto` is "Auto-rotate on placement" (global and hierarchical labels
+  only, `SCH_SCREEN::GetLabelOrientationForPoint`). A pin of a symbol at the point of
+  the label gives the direction away from the body, with the rotation and the mirror
+  of the symbol (`GetPinSpinStyle`). A wire, a bus or a graphic line gives its
+  direction. With no such item, the label keeps its orientation. When the orientation
+  changes, each other global label of the sheet with the same text gets its fields
+  placed again, as KiCad does.
+- The text gets the rules of "The text of a label". With no text, the dialog saves the
+  text of the label again: an escape other than `{slash}` (for example `{colon}`)
+  becomes the character.
+- The fields of a label that the user draws in KiCad are autoplaced
+  (`fields_autoplaced`): KiCad places them again after OK
+  (`SCH_LABEL_BASE::AutoplaceFields`). The intersheet references field of a global
+  label goes after the end of the label body, and the body length comes from the
+  width of the text in the font of KiCad. The tool measures it in the SVG that
+  kicad-cli draws of the label.
+- A new text or new Netclass fields change the connections: KiCad then runs its CleanUp
+  at the point of the label (`SCH_COMMIT::Push`).
+- The tool refuses a directive label, a change of the shape of a hierarchical label
+  (KiCad also changes the sheet pins in the parent sheets), a hierarchical label when an
+  other hierarchical label or a parent sheet pin with its text has an other shape (at
+  each OK, KiCad gives them the shape of the label: `SetLabelShape`), two items at the point
+  that give different orientations (KiCad takes the last one in the order of its
+  R-tree, which is not in the file), a bus entry at the point, and the place of the
+  intersheet references field of a global label with a variable in its text.
+- `spike/kicad-versions/label_properties_check.py` compares the tool with the dialog of
+  the editor of KiCad 10.0.8 and 10.0.7.
+
 ## The connection grid
 
 The connection grid is `schematic.connection_grid_size` of the project file (default

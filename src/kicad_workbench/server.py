@@ -27,8 +27,9 @@ mcp = FastMCP(
     - BOM: the BOM of kicad-cli, and the check of the confirmed MPNs.
     - Edits: symbols, wires, labels, no-connect flags, rectangles and texts, the
       fields, the attributes, the footprints, the orientation and the placement of the
-      fields of placed symbols, the delete, the move and the drag of items, the update
-      of placed symbols from the libraries, new projects and boards.
+      fields of placed symbols, the delete, the move and the drag of items, the
+      properties of labels, the update of placed symbols from the libraries, new
+      projects and boards.
     - Exports: SVG, 3D view, STEP, Gerber.
 
     An error starts with "❌", a warning with "⚠️". When a tool gives a step for the
@@ -71,6 +72,7 @@ from .tools import (  # noqa: F401, E402
     hierarchical_analysis,
     ipc,
     jobs,
+    label_properties,
     library,
     netlist,
     parts_registry,

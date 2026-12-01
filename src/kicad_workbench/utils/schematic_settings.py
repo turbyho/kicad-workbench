@@ -38,6 +38,12 @@ DEFAULT_WIRE_WIDTH_MILS = 6
 DEFAULT_BUS_WIDTH_MILS = 12
 _DEFAULT_TEXT_SIZE_MILS = 50
 _TEXT_SIZE_LIMITS_MILS = (5, 1000)
+# SCHEMATIC_SETTINGS: drawing.default_line_thickness (DEFAULT_LINE_WIDTH_MILS, 5 to 1000
+# mils) and drawing.text_offset_ratio (DEFAULT_TEXT_OFFSET_RATIO, 0 to 2).
+_DEFAULT_LINE_WIDTH_MILS = 6
+_LINE_WIDTH_LIMITS_MILS = (5, 1000)
+DEFAULT_TEXT_OFFSET_RATIO = 0.15
+_TEXT_OFFSET_RATIO_LIMITS = (0.0, 2.0)
 
 
 @dataclass(frozen=True)
@@ -420,6 +426,39 @@ def default_text_size(project: Path, kicad: str | None) -> float:
         if low <= iu <= high:
             return iu / IU_PER_MM
     return kiround(mils * IU_PER_MIL) / IU_PER_MM
+
+
+def default_line_width(project: Path, kicad: str | None) -> int:
+    """Return the default line width of a schematic in IU (SCHEMATIC_SETTINGS::
+    m_DefaultLineWidth): the pen of a graphic line with no stroke width.
+
+    The project setting schematic.drawing.default_line_thickness (mils, 5 to 1000),
+    else the setting drawing.default_line_thickness of eeschema.json of the installed
+    KiCad, else 6 mils.
+    """
+    mils: float = _DEFAULT_LINE_WIDTH_MILS
+    if kicad is not None:
+        app = kicad_environment(kicad).config_dir / "eeschema.json"
+        value = _json_number(app, "drawing", "default_line_thickness")
+        if value is not None:
+            mils = value
+    value = _json_number(project, "schematic", "drawing", "default_line_thickness")
+    if value is not None:
+        width = kiround(value * IU_PER_MIL)
+        low, high = (limit * IU_PER_MIL for limit in _LINE_WIDTH_LIMITS_MILS)
+        if low <= width <= high:
+            return width
+    return kiround(mils * IU_PER_MIL)
+
+
+def text_offset_ratio(project: Path) -> float:
+    """Return the text offset ratio of a schematic (SCHEMATIC_SETTINGS::m_TextOffsetRatio):
+    the project setting schematic.drawing.text_offset_ratio (0 to 2), else 0.15."""
+    value = _json_number(project, "schematic", "drawing", "text_offset_ratio")
+    low, high = _TEXT_OFFSET_RATIO_LIMITS
+    if value is not None and low <= value <= high:
+        return value
+    return DEFAULT_TEXT_OFFSET_RATIO
 
 
 def _json_number(path: Path, *keys: str) -> float | None:

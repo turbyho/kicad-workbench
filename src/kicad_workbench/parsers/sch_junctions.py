@@ -1288,7 +1288,25 @@ def change_symbol(
     """
     old = sheet.symbols[index]
     sheet.symbols[index] = symbol
-    points = list(dict.fromkeys(old.points + symbol.points))
+    clean_up_points(sheet, old.points + symbol.points, kicad, is_bus_label, installed)
+
+
+def clean_up_points(
+    sheet: Sheet,
+    points: list[Point],
+    kicad: int,
+    is_bus_label: Callable[[str], bool],
+    installed: Callable[[], str | None],
+) -> None:
+    """The CleanUp of the screen that SCH_COMMIT::Push runs for a change with an effect on
+    the connections (LOCAL_CLEANUP: SCHEMATIC::CleanUp), for a sheet of a file that had its
+    CleanUp: only the points of the change can change. Step b removes a junction there
+    that the point does not allow. Step d merges the lines with an end at such a point.
+
+    Raises:
+        UnknownJunctionError: The decision depends on data that is not in the file.
+    """
+    points = list(dict.fromkeys(points))
     for point in points:
         _remove_if_not_explicit(sheet, point, kicad, is_bus_label, installed)
     at_points = set(points)

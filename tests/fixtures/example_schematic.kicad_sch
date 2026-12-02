@@ -111,7 +111,7 @@
 			(font
 				(size 1.27 1.27)
 			)
-			(justify left)
+			(justify left bottom)
 		)
 		(uuid "dddddddd-dddd-dddd-dddd-ffffffffffff")
 	)

@@ -73,6 +73,14 @@ KINDS: dict[str, tuple[str, ...]] = {
     # KiCad reads "netclass_flag" as a directive label (SCH_DIRECTIVE_LABEL).
     "directive_label": ("directive_label", "netclass_flag"),
 }
+# The graphic items that move_schematic_items moves (by their UUID): a rectangle
+# (SCH_SHAPE, EDA_SHAPE::move: its start and its end) and a text (SCH_TEXT::Move:
+# EDA_TEXT::Offset of its position). The other tools do not take them.
+GRAPHICS: dict[str, tuple[str, ...]] = {
+    "rectangle": ("rectangle",),
+    "text": ("text",),
+}
+LIST_KINDS = {**KINDS, **GRAPHICS}
 
 
 def item_uuid(node: Node) -> str:
@@ -142,8 +150,8 @@ def _list_sync(path: Path, kinds: list[str], kicad: str) -> str:
             "a file of KiCad 10 or later."
         )
     lines = [f"# Items of {path.name}", ""]
-    for kind in kinds or list(KINDS):
-        heads = KINDS[kind]
+    for kind in kinds or list(LIST_KINDS):
+        heads = LIST_KINDS[kind]
         nodes = [n for head in heads for n in root.children(head)]
         if kind == "symbol":
             nodes = list(placed_symbols(root))
@@ -174,6 +182,21 @@ def _list_sync(path: Path, kinds: list[str], kicad: str) -> str:
             lines += ["| UUID | Position |", "|---|---|"]
             for node in nodes:
                 lines.append(f"| {item_uuid(node)} | {point_text(node.first('at'))} |")
+        elif kind == "rectangle":
+            lines += ["| UUID | Start | End |", "|---|---|---|"]
+            for node in nodes:
+                lines.append(
+                    f"| {item_uuid(node)} | {point_text(node.first('start'))} "
+                    f"| {point_text(node.first('end'))} |"
+                )
+        elif kind == "text":
+            lines += ["| UUID | Text | Position | Angle |", "|---|---|---|---|"]
+            for node in nodes:
+                at = node.first("at")
+                lines.append(
+                    f"| {item_uuid(node)} | {cell(node.value(0, ''))} | {point_text(at)} "
+                    f"| {at.value(2, '0') if at is not None else ''} |"
+                )
         else:
             lines += ["| UUID | Text | Position | Angle | Shape |", "|---|---|---|---|---|"]
             for node in nodes:
@@ -195,7 +218,10 @@ def _list_sync(path: Path, kinds: list[str], kicad: str) -> str:
 @with_schematic_versions("file_path")
 async def list_schematic_items(file_path: str, kinds: list[str] | None = None) -> str:
     """List the items of one schematic sheet file with their UUIDs: the placed symbols,
-    the wires, the buses, the junctions, the no-connect flags and the labels.
+    the wires, the buses, the junctions, the no-connect flags, the labels, the
+    rectangles and the texts (move_schematic_items moves a rectangle or a text by its
+    UUID). The tool does not list the other graphic items (lines, circles, arcs, text
+    boxes, images, tables).
 
     The UUID is the (uuid ...) of the item in the file; KiCad keeps it when it saves the
     file. Other tools can find an item by this UUID. A placed symbol has the references
@@ -214,17 +240,21 @@ async def list_schematic_items(file_path: str, kinds: list[str] | None = None) -
     Args:
         file_path: The .kicad_sch file of the sheet.
         kinds: The kinds to list: "symbol", "wire", "bus", "junction", "no_connect",
-            "label", "global_label", "hierarchical_label", "directive_label". Empty:
-            all.
+            "label", "global_label", "hierarchical_label", "directive_label",
+            "rectangle", "text". Empty: all.
 
     Returns:
         A table for each kind with items: the UUID and the position (the two ends of a
-        wire or a bus), the reference, the unit and the library ID of a symbol, the
-        text, the angle and the shape of a label.
+        wire or a bus, the two corners of a rectangle), the reference, the unit and the
+        library ID of a symbol, the text, the angle and the shape of a label, the text
+        and the angle of a text.
     """
-    unknown = sorted(set(kinds or []) - set(KINDS))
+    unknown = sorted(set(kinds or []) - set(LIST_KINDS))
     if unknown:
-        return f"❌ The kinds {', '.join(unknown)} are not kinds of items: use {', '.join(KINDS)}."
+        return (
+            f"❌ The kinds {', '.join(unknown)} are not kinds of items: use "
+            f"{', '.join(LIST_KINDS)}."
+        )
     path = Path(file_path)
     if path.suffix != ".kicad_sch" or not path.is_file():
         return f"❌ The schematic {file_path} does not exist or is not a .kicad_sch file."
@@ -253,6 +283,8 @@ Kind = Literal[
     "global_label",
     "hierarchical_label",
     "directive_label",
+    "rectangle",
+    "text",
 ]
 _LABELS = ("label", "global_label", "hierarchical_label", "directive_label")
 
@@ -289,14 +321,25 @@ def _describe(node: Node) -> str:
     if head in ("wire", "bus"):
         ends = line_ends(node)
         where = f"{point_text(ends[0])} to {point_text(ends[1])}" if ends else ""
+    elif head == "rectangle":
+        where = f"{point_text(node.first('start'))} to {point_text(node.first('end'))}"
     else:
         where = point_text(node.first("at"))
-    text = f" {node.value(0, '')!r}" if head in _LABELS else ""
+    text = f" {node.value(0, '')!r}" if head in (*_LABELS, "text") else ""
     return f"{head}{text} at {where} ({item_uuid(node)})"
 
 
-def _select(root: Node, selector: ItemSelector, symbols: dict[int, list[PlacedInstance]]) -> Node:
+def _select(
+    root: Node,
+    selector: ItemSelector,
+    symbols: dict[int, list[PlacedInstance]],
+    graphics: str = "",
+) -> Node:
     """The top-level item of the selector.
+
+    Args:
+        graphics: The name of a tool that takes the GRAPHICS (by their UUID), or "": the
+            tool does not take them.
 
     Raises:
         InputError: No item or more than one item fits (the message lists them).
@@ -307,17 +350,27 @@ def _select(root: Node, selector: ItemSelector, symbols: dict[int, list[PlacedIn
             raise InputError(f"Give the UUID {selector.uuid} alone, or the kind and position.")
         candidates = [
             n
-            for heads in KINDS.values()
+            for heads in LIST_KINDS.values()
             for head in heads
             for n in root.children(head)
             if item_uuid(n) == selector.uuid and (head != "symbol" or n.first("lib_id"))
         ]
         if not candidates:
             raise InputError(f"The sheet has no item with the UUID {selector.uuid}.")
+        if candidates[0].head in GRAPHICS and not graphics:
+            raise InputError(
+                f"The item {_describe(candidates[0])} is a {candidates[0].head}: only "
+                "move_schematic_items takes a rectangle or a text."
+            )
         return candidates[0]
     kind = selector.kind
     if kind is None:
         raise InputError("Give the UUID of the item, or its kind and position.")
+    if kind in GRAPHICS:
+        raise InputError(
+            f"A {kind}: give its UUID (list_schematic_items)"
+            + ("." if graphics else ": only move_schematic_items takes a rectangle or a text.")
+        )
     if kind == "symbol":
         if not selector.reference:
             raise InputError("A symbol: give its reference (and its unit).")
@@ -673,7 +726,7 @@ def _move_sync(
     content = root.source
     nodes: list[Node] = []
     for selector in selectors:
-        node = _select(root, selector, symbols)
+        node = _select(root, selector, symbols, "move_schematic_items")
         if any(n is node for n in nodes):
             raise InputError(f"The item {_describe(node)} is in the list two times.")
         nodes.append(node)
@@ -691,7 +744,7 @@ def _move_sync(
             without.junctions.remove(node_point(node.first("at")))
         elif node.head == "no_connect":
             without.no_connects.remove(node_point(node.first("at")))
-        elif node.head != "symbol":
+        elif node.head not in ("symbol", *GRAPHICS):
             point = node_point(node.first("at"))
             without.labels = [
                 lb
@@ -729,6 +782,22 @@ def _move_sync(
             references = sorted({i.reference for i in symbols.get(node.start, [])})
             if len(references) > 1:
                 others.append(", ".join(references))
+        elif head == "rectangle":
+            # EDA_SHAPE::move: the start and the end; a rectangle has no connection point.
+            edits = []
+            for corner in (node.first("start"), node.first("end")):
+                x, y = node_point(corner)
+                edits.append(
+                    (
+                        corner.start,
+                        corner.end,
+                        f"({corner.head} {mm_text(x + dx)} {mm_text(y + dy)})",
+                    )
+                )
+            texts[item_uuid(node)] = edited(node, edits)
+        elif head == "text":
+            # SCH_TEXT::Move: EDA_TEXT::Offset of the position; no connection point.
+            texts[item_uuid(node)] = _shifted(node, dx, dy)
         elif head in ("wire", "bus"):
             line = next(ln for ln in sheet.lines if ln.node is node)
             old_points += [line.start, line.end]
@@ -821,7 +890,13 @@ async def move_schematic_items(
 ) -> str:
     """Move items of one schematic sheet by a delta, as the move of the schematic editor of
     KiCad 10 (the key M, not the drag G): placed symbols with their fields, wires, buses,
-    junctions, no-connect flags and labels.
+    junctions, no-connect flags, labels, rectangles and texts (a rectangle or a text by
+    its UUID only: list_schematic_items). A rectangle and a text have no connection
+    point: they move by the delta (EDA_SHAPE::move, SCH_TEXT::Move). The tool does not
+    move the other graphic items (lines, circles, arcs, text boxes, images, tables).
+    To move a block of the sheet (a frame and the items in it), give each item of the
+    block: the tool does not select the items in an area (the box selection of KiCad
+    uses the size of the texts, which the server does not have).
 
     Give each item by its UUID (list_schematic_items), or by its kind and position, as
     for delete_schematic_items. Each item moves as one piece: a wire moves with its two

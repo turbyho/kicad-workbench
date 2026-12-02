@@ -336,3 +336,64 @@ def test_hidden_pins_outside_the_box_of_the_symbol():
     sheet.lines.remove(sheet.lines[0])
     trim_symbol_wires(sheet, pins, "moved")
     assert sheet.lines == [line]
+
+
+# ---------------------------------------------------------------------------
+# Rectangles and texts: list_schematic_items lists them, move_schematic_items moves them
+# by their UUID (spike/kicad-versions/move_check.py, the case of a block).
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def graphics(tmp_path, lib, monkeypatch):  # noqa: F811
+    from kicad_workbench.tools import schematic_graphics
+
+    async def version():
+        return "10.0.8"
+
+    monkeypatch.setattr(schematic_graphics, "get_kicad_version", version, raising=False)
+    sch = write_schematic(tmp_path, 20260306)
+    assert "✅" in add(sch)
+    run = asyncio.run
+    assert "✅" in run(schematic_graphics.add_schematic_rectangle(str(sch), [90, 40], [120, 60]))
+    assert "✅" in run(schematic_graphics.add_schematic_text(str(sch), "Block A", 100, 45))
+    return sch
+
+
+def test_the_list_has_rectangles_and_texts(graphics):
+    answer = items(graphics)
+    (rectangle,) = uuids(graphics, "rectangle")
+    (text,) = uuids(graphics, "text")
+    assert f"| {rectangle} | (90, 40) | (120, 60) |" in answer
+    assert f"| {text} | Block A | (100, 45) | 0 |" in answer
+    assert "## rectangle (1)" in items(graphics, ["rectangle"])
+
+
+def test_the_move_of_a_rectangle_and_a_text(graphics):
+    (rectangle,) = uuids(graphics, "rectangle")
+    (text,) = uuids(graphics, "text")
+    before = graphics.read_text(encoding="utf-8")
+    answer = move(graphics, 2.54, -1.27, Sel(uuid=rectangle), Sel(uuid=text))
+    assert answer.startswith("✅ Moved 2 items"), answer
+    root = parse(graphics.read_text(encoding="utf-8"))
+    shape = root.first("rectangle")
+    assert [a.text for a in shape.first("start").atoms()] == ["92.54", "38.73"]
+    assert [a.text for a in shape.first("end").atoms()] == ["122.54", "58.73"]
+    assert [a.text for a in root.first("text").first("at").atoms()] == ["102.54", "43.73", "0"]
+    # Only the (start), (end) and (at) change: the same file with the old points.
+    after = graphics.read_text(encoding="utf-8")
+    for old, new in (
+        ("(start 90 40)", "(start 92.54 38.73)"),
+        ("(end 120 60)", "(end 122.54 58.73)"),
+        ("(at 100 45 0)", "(at 102.54 43.73 0)"),
+    ):
+        after = after.replace(new, old)
+    assert after == before
+
+
+def test_the_other_tools_refuse_rectangles_and_texts(graphics):
+    (rectangle,) = uuids(graphics, "rectangle")
+    answer = delete(graphics, Sel(uuid=rectangle))
+    assert answer.startswith("❌") and "only move_schematic_items takes" in answer, answer
+    answer = move(graphics, 1.27, 0, Sel(kind="text", at=[100, 45]))
+    assert answer.startswith("❌ A text: give its UUID"), answer

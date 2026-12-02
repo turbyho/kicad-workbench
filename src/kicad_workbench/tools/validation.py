@@ -138,6 +138,27 @@ def _drc_sources(pcb: Path) -> list[Path]:
     )
 
 
+def _custom_rules_note(pcb: Path) -> str:
+    """The warning for the custom rules of a board, or "" when it has none.
+
+    kicad-cli loads a board with LoadBoard of the Python helpers of KiCad (8.0.9, 9.0.9,
+    10.0.8): it loads the rules of <board>.kicad_dru with DRC_ENGINE::InitEngine in a
+    "catch( ... )" with no message ("Best efforts..."). Thus with a syntax error in the
+    file, the DRC runs with no custom rules, and the output of kicad-cli and its report
+    show no sign of it (measured with kicad-cli 10.0.8). No documented interface of KiCad
+    checks the file: the tool cannot confirm that the rules applied."""
+    rules = pcb.with_suffix(".kicad_dru")
+    if not rules.exists():
+        return ""
+    return (
+        f"⚠️ The board has custom rules (`{rules.name}`). kicad-cli does not report an "
+        "error in this file: with a syntax error, the DRC runs with no custom rules, and "
+        "the report shows no sign of it. Thus the tool cannot confirm that the custom "
+        "rules applied. Tell the user: open Board Setup > Design Rules > Custom Rules in "
+        'KiCad, and click the button "Check rule syntax".'
+    )
+
+
 def _report_is_stale(report: Path, sources: list[Path]) -> bool:
     """Return True if the report is missing or older than one of the sources."""
     if not report.exists():
@@ -647,6 +668,12 @@ async def run_drc(
     project excludes, marked "(excluded)", after the others: Total Violations counts
     them, the counts of errors and warnings do not.
 
+    Custom rules: kicad-cli reads the rules of <board>.kicad_dru, but it does not report
+    an error in that file. With a syntax error, the DRC runs with no custom rules, and
+    the report shows no sign of it. Thus, when the board has this file, the answer has a
+    warning, and a pass is "⚠️ DRC Check Passed, Custom Rules Not Confirmed": the user
+    checks the rules in Board Setup of KiCad ("Check rule syntax").
+
     Args:
         pcb_path: The .kicad_pcb file.
         refill_zones: True: kicad-cli fills all zones again before the DRC
@@ -746,6 +773,7 @@ kicad-cli stopped with the exit code 0, but it wrote no report file
         # Parse and format results
         try:
             errors = _parse_drc_report(drc_report_path)
+            rules_note = _custom_rules_note(pcb)
 
             if not any(not e.excluded for e in errors):
                 excluded_note = (
@@ -754,12 +782,17 @@ kicad-cli stopped with the exit code 0, but it wrote no report file
                     if errors
                     else ""
                 )
-                return f"""✅ **DRC Check Passed**
+                title = (
+                    "⚠️ **DRC Check Passed, Custom Rules Not Confirmed**"
+                    if rules_note
+                    else "✅ **DRC Check Passed**"
+                )
+                return f"""{title}
 
 **PCB:** {pcb_path}
 **Zones:** {zones}
 
-No design rule violations detected!{excluded_note}"""
+No design rule violations detected!{excluded_note}{_notes_text([rules_note] if rules_note else [])}"""
 
             # Group by type (excluded violations are not counted)
             type_counts: dict[str, int] = {}
@@ -793,6 +826,7 @@ No design rule violations detected!{excluded_note}"""
 **Total Violations:** {len(errors)}
 {_count_text(errors)}
 
+{_notes_text([rules_note] if rules_note else []).lstrip()}
 {type_summary}
 ## Violations
 
@@ -991,7 +1025,9 @@ async def get_drc_violations(
     again (run_drc). The list has all violations of the type. An excluded violation
     shows with "(excluded)" and does not count. A filter that matches no active
     violation gives "✅" only when the board has no active violation of an other type,
-    else "⚠️" with their count (also for a type with a typing error).
+    else "⚠️" with their count (also for a type with a typing error). When the board has
+    custom rules (<board>.kicad_dru), the answer has a warning and gives no "✅": kicad-cli
+    does not report an error in that file, and then runs the DRC with no custom rules.
 
     Args:
         pcb_path: The .kicad_pcb file.
@@ -1025,14 +1061,21 @@ async def get_drc_violations(
 
         # Parse DRC report
         errors = _parse_drc_report(drc_report_path)
+        rules_note = _custom_rules_note(pcb)
+        rules_text = _notes_text([rules_note] if rules_note else [])
 
         if not errors:
-            return f"""✅ **No DRC Violations**
+            title = (
+                "⚠️ **No DRC Violations, Custom Rules Not Confirmed**"
+                if rules_note
+                else "✅ **No DRC Violations**"
+            )
+            return f"""{title}
 
 **PCB:** {pcb_path}
 **Zones:** {zones}
 
-No design rule violations detected."""
+No design rule violations detected.{rules_text}"""
 
         # Apply filter
         filtered_errors = _filter_drc_errors(errors, violation_type)
@@ -1044,7 +1087,11 @@ No design rule violations detected."""
             # "✅" only when the board has no active violation: a filter that matches
             # nothing (also a type with a typing error) is no pass of the DRC.
             others = sum(1 for e in errors if not e.excluded)
-            title = "⚠️ **No Matching Violations**" if others else "✅ **No Matching Violations**"
+            title = (
+                "⚠️ **No Matching Violations**"
+                if others or rules_note
+                else "✅ **No Matching Violations**"
+            )
             other_text = (
                 f"\n\nThe board has {others} active violation(s) of other types." if others else ""
             )
@@ -1054,7 +1101,7 @@ No design rule violations detected."""
 **Zones:** {zones}
 **Filter:** {filter_text}{excluded_text}
 
-No active violation matches the filter.{other_text}"""
+No active violation matches the filter.{other_text}{rules_text}"""
             if not filtered_errors:
                 return result
         else:
@@ -1063,7 +1110,7 @@ No active violation matches the filter.{other_text}"""
 **PCB:** {pcb_path}
 **Zones:** {zones}
 **Filter:** {filter_text}
-**Count:** {len(active)}{excluded_text}"""
+**Count:** {len(active)}{excluded_text}{rules_text}"""
 
         result += f"""
 
@@ -1182,7 +1229,9 @@ async def export_drc_report(
     """Run the DRC of kicad-cli on a board and copy its JSON report into a file.
 
     The tool replaces an existing output file. The JSON report is the report of
-    kicad-cli: it has the excluded violations ("excluded": true).
+    kicad-cli: it has the excluded violations ("excluded": true). When the board has
+    custom rules (<board>.kicad_dru), the answer has a warning: kicad-cli does not report
+    an error in that file, and then runs the DRC with no custom rules.
 
     Args:
         pcb_path: The .kicad_pcb file.
@@ -1225,6 +1274,9 @@ async def export_drc_report(
             return f"❌ The output path {output} is a directory. Give a .json file."
         saved = await asyncio.to_thread(_save_report, drc_report_path, output)
         notes = [f"⚠️ {warning}" for warning in saved]
+        rules_note = _custom_rules_note(pcb)
+        if rules_note:
+            notes.append(rules_note)
 
         return f"""✅ **DRC Report Exported**
 

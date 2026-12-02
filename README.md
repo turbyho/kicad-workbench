@@ -57,7 +57,8 @@ See [docs/datasheet-lens.md](https://github.com/turbyho/kicad-workbench/blob/mai
 
 - **Schematics.** Components, nets, symbols and fields, the sheet hierarchy, and the
   connections across sheets.
-- **Netlist.** The netlist of kicad-cli, and the connections of each pin.
+- **Netlist.** The netlist of kicad-cli, the connections of each pin, and the comparison
+  of two netlists (for example before and after a change of the schematic).
 - **Boards.** Footprints, tracks, vias and zones, the statistics and the design rules
   (through `pcbnew`), a 3D view as PNG or JPEG (KiCad 9 or later), and the STEP and
   Gerber exports.

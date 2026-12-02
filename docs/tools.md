@@ -1,6 +1,6 @@
 # Tools
 
-The server has 89 tools. Each tool returns Markdown text (the image tools also return
+The server has 90 tools. Each tool returns Markdown text (the image tools also return
 PNG images). An error starts with "❌", a warning with "⚠️". An error that the tool
 does not expect (a defect of the tool) also gives the traceback. The agent selects
 the tools: this list tells you what the agent can do, and with which limits.
@@ -61,10 +61,11 @@ version of KiCad, whose rules give the references.
 
 | Tool | What it does |
 |---|---|
-| `generate_netlist(schematic_path)` | Makes the netlist of the schematic with kicad-cli, and gives its path |
+| `generate_netlist(schematic_path, output_path?)` | Makes the netlist of the schematic with kicad-cli, and gives its path. With `output_path`, it also saves a copy (for `compare_netlists` after a change) |
 | `trace_netlist_connection(netlist_path, reference, pin_number?)` | The nets of the pins of a component, and the pins on each net |
 | `get_netlist_nets(netlist_path, filter_pattern?)` | The nets of the netlist with their pins (the first 10 pins of each net) |
 | `get_netlist_components(netlist_path, filter_ref?)` | The components of the netlist with their nets |
+| `compare_netlists(before_path, after_path)` | Compares two netlists of KiCad 10 (an `.xml` netlist file, or a `.kicad_sch`: kicad-cli makes its netlist now), for example before and after a change of the schematic. A component is the same component when it has the same symbol (the UUID of a unit on the same sheet path), or else the same reference: a new annotation shows as new references. A netlist with a reference that is not annotated, or with more symbols of one reference on one sheet than units, gives an error. It gives the added and the removed components with the nets of their pins, the changed values, footprints, fields and properties, the changed pin names and types, the groups of nets whose pins changed (a net that becomes two, two nets that become one, a pin on an other net), and the renamed nets |
 
 The netlist of kicad-cli is the most exact source for the connections. Use it before
 the schematic tools when the connection is important.

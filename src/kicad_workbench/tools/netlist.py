@@ -8,16 +8,27 @@ import tempfile
 from pathlib import Path
 
 from ..errors import InputError, WorkbenchError
+from ..parsers.kicad_versions import KICAD10, kicad_release
+from ..parsers.netlist_compare import Comparison, Netlist, compare, read_netlist
 from ..parsers.netlist_parser import NetlistComponent, NetlistParser
 from ..parsers.sheet_list import str_num_cmp
 from ..server import mcp
 from ..utils.counts import count_of
-from ..utils.file_versions import with_schematic_versions
-from ..utils.kicad_cli import KicadCliError, cli_root, cli_sheet_paths, export_with_kicad_cli
+from ..utils.file_save import save_files
+from ..utils.file_versions import check_schematic_versions, with_schematic_versions
+from ..utils.kicad_cli import (
+    KicadCliError,
+    cli_root,
+    cli_sheet_paths,
+    export_with_kicad_cli,
+    get_kicad_version,
+    kicad_10_problem,
+)
 from ..utils.name_filter import compile_filter, select
 from ..utils.sch_hierarchy import AmbiguousRootError, SheetPath, schematic_project_file
 from ..utils.tool_errors import error_answer
 from ..utils.user_files import write_atomic
+from .library import cell
 
 # The time of kicad-cli for the netlist (a large project needs some seconds).
 NETLIST_TIMEOUT = 120.0
@@ -273,6 +284,7 @@ async def write_netlist(sch_path: Path) -> tuple[Path, Path | None]:
 @with_schematic_versions("schematic_path")
 async def generate_netlist(
     schematic_path: str,
+    output_path: str = "",
 ) -> str:
     """Make the netlist of a schematic with kicad-cli, and give the path of its file.
 
@@ -282,8 +294,13 @@ async def generate_netlist(
     of the schematic. The file name comes from the root schematic: each call replaces
     the netlist file of an earlier call for the same project.
 
+    With output_path, the tool also saves the netlist into that file (it replaces an
+    existing file). Use it to keep the netlist before a change of the schematic: after
+    the change, compare_netlists compares it with the schematic.
+
     Args:
         schematic_path: A .kicad_sch file of the project.
+        output_path: Optional .xml file that gets a copy of the netlist.
 
     Returns:
         The path of the netlist file.
@@ -292,10 +309,17 @@ async def generate_netlist(
         sch_path = Path(schematic_path)
         if not sch_path.exists():
             return f"❌ Schematic file not found: {schematic_path}"
+        output = Path(output_path) if output_path else None
+        if output is not None and (output.suffix != ".xml" or output.is_dir()):
+            return f"❌ output_path must be an .xml file, not {output_path}."
         try:
             netlist_path, root_sch = await write_netlist(sch_path)
         except AmbiguousRootError as e:
             return f"❌ {e}. Generate the netlist of the root schematic that you want."
+        saved_note = ""
+        if output is not None:
+            warnings = await asyncio.to_thread(save_files, [(output, netlist_path.read_bytes())])
+            saved_note = f"\n**Copy:** {output}" + "".join(f"\n⚠️ {w}" for w in warnings)
         subsheet_note = ""
         if root_sch:
             subsheet_note = (
@@ -306,7 +330,7 @@ async def generate_netlist(
             )
         return f"""✅ Netlist generated successfully
 
-**Output:** {netlist_path}
+**Output:** {netlist_path}{saved_note}
 
 You can now use netlist-based tools:
 - `trace_netlist_connection()` - Trace component connections via netlist
@@ -522,3 +546,184 @@ async def get_netlist_components(
 
     except Exception as e:
         return error_answer(e, "Error reading netlist")
+
+
+def _netlist_of_path(path: Path, side: str) -> tuple[Netlist, str]:
+    """The netlist of a side of compare_netlists: the netlist that kicad-cli makes now
+    for a schematic, or an XML netlist file. Returns the netlist and its source text.
+    The function blocks."""
+    if path.suffix == ".kicad_sch":
+        data, root = export_netlist(path)
+        source = f"`{root or path}` (kicad-cli now)"
+        return read_netlist(data, f"of kicad-cli for {root or path}"), source
+    if path.suffix != ".xml":
+        raise InputError(f"{side} must be a .kicad_sch or an .xml netlist file, not {path}.")
+    netlist = read_netlist(path.read_bytes(), str(path))
+    # A nightly build of series 11 (10.99) is not KiCad 10.0 (kicad_release).
+    if netlist.kicad is None or kicad_release(netlist.kicad) is not KICAD10:
+        raise InputError(
+            f"The netlist {path} comes from KiCad {netlist.kicad or '(no version)'}: "
+            "compare_netlists has the rules of KiCad 10.0 only. Make the netlist again with "
+            "KiCad 10.0 (generate_netlist)."
+        )
+    return netlist, f"`{path}` (netlist file)"
+
+
+def _pins_text(pins: list[str]) -> str:
+    return ", ".join(pins)
+
+
+def _comparison_text(result: Comparison, before: str, after: str) -> str:
+    changes = (
+        len(result.added)
+        + len(result.removed)
+        + len(result.renamed)
+        + len(result.changed)
+        + len(result.pins)
+        + len(result.net_renames)
+        + len(result.net_changes)
+    )
+    head = [f"**Before:** {before}", f"**After:** {after}", ""]
+    if not changes:
+        return "\n".join(
+            [
+                "✅ **No difference**: the components, the connections of their pins and "
+                "the names of the nets are the same.",
+                "",
+                *head,
+                f"{count_of(result.same_nets, 'net')} with the same pins.",
+            ]
+        )
+    lines = [
+        "# Netlist changes",
+        "",
+        *head,
+        "| Change | Count |",
+        "|---|---|",
+        f"| Added components | {len(result.added)} |",
+        f"| Removed components | {len(result.removed)} |",
+        f"| New references | {len(result.renamed)} |",
+        f"| Changed components | {len(result.changed)} |",
+        f"| Changed pin names or types | {len(result.pins)} |",
+        f"| Changed connections (groups of nets) | {len(result.net_changes)} |",
+        f"| Renamed nets (the same pins) | {len(result.net_renames)} |",
+        f"| Nets with no change of the pins of the components of the two netlists | "
+        f"{result.same_nets} |",
+    ]
+    for title, components, pins in (
+        ("Added components", result.added, result.added_pins),
+        ("Removed components", result.removed, result.removed_pins),
+    ):
+        if components:
+            lines += ["", f"## {title}", ""]
+            for c in components:
+                nets = ", ".join(f"{number}: `{net}`" for number, net in pins[c.reference])
+                lines.append(
+                    f"- {c.reference} ({c.value}, `{c.library}`, sheet `{c.sheet}`): "
+                    + (nets or "no pins")
+                )
+    if result.renamed:
+        lines += ["", "## New references", ""]
+        lines += [f"- {old} → {new}" for old, new in result.renamed]
+    if result.changed:
+        lines += ["", "## Changed components", "", "| Reference | What | Before | After |"]
+        lines.append("|---|---|---|---|")
+        for reference, diffs in result.changed:
+            for what, old, new in diffs:
+                lines.append(f"| {reference} | {what} | {cell(old)} | {cell(new)} |")
+    if result.pins:
+        lines += ["", "## Changed pin names and types", "", "| Pin | What | Before | After |"]
+        lines.append("|---|---|---|---|")
+        for pin, what, old, new in result.pins:
+            lines.append(f"| {pin} | {what} | {cell(old)} | {cell(new)} |")
+    if result.net_changes:
+        lines += [
+            "",
+            "## Changed connections",
+            "",
+            "Each group is the nets that share pins before and after the change. The pins "
+            "have the references after the change.",
+        ]
+        for index, group in enumerate(result.net_changes, 1):
+            lines += ["", f"**Group {index}**"]
+            for side, nets in (("Before", group.before), ("After", group.after)):
+                text = "; ".join(f"`{name}`: {_pins_text(p)}" for name, p in nets.items())
+                lines.append(f"- {side}: {text or '(no net)'}")
+    if result.net_renames:
+        lines += ["", "## Renamed nets", ""]
+        lines += [f"- `{old}` → `{new}`" for old, new in result.net_renames]
+    return "\n".join(lines)
+
+
+@mcp.tool()
+async def compare_netlists(before_path: str, after_path: str) -> str:
+    """Compare two netlists of a project: for example the netlist before a change of the
+    schematic and the schematic after it.
+
+    Each path is a schematic (.kicad_sch: kicad-cli makes the netlist of its project
+    now, as generate_netlist) or an XML netlist file of KiCad 10 (.xml, for example
+    the copy of generate_netlist with output_path). To check a change of a schematic:
+    before the change, call generate_netlist with output_path; after the change, call
+    this tool with that file and the schematic.
+
+    The tool compares:
+    - The components. A component is the same component when it has the same symbol
+      (the UUID of a unit on the same sheet path, as the netlist gives it): a new
+      reference (a new annotation) is a new reference of the same component, not an
+      added and a removed component. KiCad writes one component for the units of a
+      package, with the UUIDs of the units of one sheet only: thus, with no common
+      UUID, the same reference in the two netlists is the same component (when no
+      other component took that reference). For each component of the two netlists,
+      the value, the footprint, the library symbol, the sheet path, the fields and the
+      properties (for example dnp).
+    - The connections of the pins of the components of the two netlists. kicad-cli
+      puts each pin on a net (a pin with no connection gets its own net
+      "unconnected-(...)"), and a pin number can be on more than one net. A group is
+      the nets that share pins before and after: one net that becomes two, two nets
+      that become one, a pin that goes to an other net. A net with the same pins and a
+      new name is a renamed net (a net with no label takes its name from a pin: its
+      name can change with the reference).
+    - The name and the electrical type of each pin.
+    The added and the removed components show with the nets of their pins. KiCad has
+    no function that compares two netlists: the tool compares the data of the two
+    netlists of kicad-cli. KiCad merges the pins of the symbols with one reference on
+    one sheet into one component: thus a netlist with a reference that ends with "?",
+    or with more symbols of a reference on one sheet than its library symbol has units,
+    gives an error (annotate the schematic first). Two copies of one unit on one sheet
+    do not show in the netlist: run the ERC for the annotation.
+
+    Args:
+        before_path: The netlist before the change: an .xml netlist file or a
+            .kicad_sch file.
+        after_path: The netlist after the change: a .kicad_sch file or an .xml netlist
+            file.
+
+    Returns:
+        Markdown: "No difference", or the counts and the lists of the changes.
+    """
+    try:
+        paths = [Path(before_path), Path(after_path)]
+        for path in paths:
+            if not path.exists():
+                return f"❌ File not found: {path}"
+        warnings = []
+        if any(path.suffix == ".kicad_sch" for path in paths):
+            kicad = await get_kicad_version()
+            if problem := kicad_10_problem(kicad, "compare_netlists has"):
+                return f"❌ {problem}"
+            for path in paths:
+                if path.suffix == ".kicad_sch":
+                    checked = await asyncio.to_thread(check_schematic_versions, path, False)
+                    if checked.warning and checked.warning not in warnings:
+                        warnings.append(checked.warning)
+        try:
+            (before, before_text), (after, after_text) = await asyncio.gather(
+                asyncio.to_thread(_netlist_of_path, paths[0], "before_path"),
+                asyncio.to_thread(_netlist_of_path, paths[1], "after_path"),
+            )
+        except AmbiguousRootError as e:
+            return f"❌ {e}. Give the root schematic of the project."
+        text = _comparison_text(compare(before, after), before_text, after_text)
+        return "\n\n".join([*warnings, text])
+    except Exception as e:
+        return error_answer(e, "Error comparing the netlists")

@@ -882,7 +882,8 @@ async def get_erc_violations(
     The tool uses the last ERC report until a schematic file or a project file
     changes: then it runs the ERC again (as run_erc, with the annotation check of the
     ERC dialog). The list has all violations of the severity. An excluded violation
-    shows with "(excluded)" and does not count.
+    shows with "(excluded)" and does not count. For a sub-sheet, the violations are
+    the violations of the root schematic of the project (the answer tells it).
 
     Args:
         schematic_path: A .kicad_sch file of the project.
@@ -936,7 +937,8 @@ async def erc_violations_answer(
         found = await _erc_root(sch_path)
         if isinstance(found, str):
             return found
-        root = found[0]
+        # The note when the schematic is a sub-sheet: the ERC is the ERC of the root.
+        root, subsheet_note = found
         erc_report_path = _report_path(root, "erc")
 
         results: list[_ErcResult] = []
@@ -964,7 +966,7 @@ async def erc_violations_answer(
 
 **Schematic:** {schematic_path}
 
-No electrical violations detected.{notes_text}{unannotated_text}"""
+No electrical violations detected.{notes_text}{subsheet_note}{unannotated_text}"""
 
         # Apply filter
         filtered_errors = _filter_erc_errors(errors, severity)
@@ -985,13 +987,13 @@ No electrical violations detected.{notes_text}{unannotated_text}"""
 **Schematic:** {schematic_path}
 **Filter:** {filter_text}{excluded_text}
 
-No active violation matches the filter.{notes_text}"""
+No active violation matches the filter.{notes_text}{subsheet_note}"""
         else:
             result = f"""# ERC Violations
 
 **Schematic:** {schematic_path}
 **Filter:** {filter_text}
-**Count:** {len(active)}{excluded_text}{notes_text}"""
+**Count:** {len(active)}{excluded_text}{notes_text}{subsheet_note}"""
         if not filtered_errors:
             return result + unannotated_text
 
@@ -1137,7 +1139,8 @@ async def export_erc_report(
 
     The tool replaces an existing output file. The JSON report is the report of
     kicad-cli: it has the excluded violations ("excluded": true), and not the
-    annotation errors of the ERC dialog (the answer tells them).
+    annotation errors of the ERC dialog (the answer tells them). For a sub-sheet, the
+    report is the report of the root schematic of the project (the answer tells it).
 
     Args:
         schematic_path: A .kicad_sch file of the project.
@@ -1156,7 +1159,8 @@ async def export_erc_report(
         found = await _erc_root(sch_path)
         if isinstance(found, str):
             return found
-        root = found[0]
+        # The note when the schematic is a sub-sheet: the ERC is the ERC of the root.
+        root, subsheet_note = found
         erc_report_path = _report_path(root, "erc")
 
         # Run ERC first to generate a current report. run_erc gives "❌" also
@@ -1212,7 +1216,7 @@ async def export_erc_report(
 **Schematic:** {schematic_path}
 **Output:** {output}
 
-The ERC report has been successfully exported to the specified location.{_notes_text(notes)}"""
+The ERC report has been successfully exported to the specified location.{_notes_text(notes)}{subsheet_note}"""
 
     except Exception as e:
         return error_answer(e, f"Export of the ERC report of {schematic_path} failed")

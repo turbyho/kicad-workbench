@@ -310,3 +310,21 @@ def test_a_sheet_below_a_top_level_sheet_with_a_text_variable(monkeypatch, tmp_p
     monkeypatch.setattr(netlist, "export_with_kicad_cli", lambda *args: CliExport(xml, []))
     _nl, found, warnings = netlist.components_of_file(extra, True)
     assert [c.reference for c in found] == ["R3"], warnings
+
+
+@pytest.mark.skipif(kicad_cli.find_kicad_cli() is None, reason="kicad-cli is not installed")
+@pytest.mark.parametrize("tool", ["get_erc_violations", "export_erc_report"])
+def test_the_erc_tools_tell_the_root_of_an_other_top_level_sheet(tmp_path, tool):
+    # The ERC of a sheet that is not the root schematic is the ERC of the root (cli_root):
+    # the answer tells it, as run_erc does. Before, the two tools dropped the note.
+    from kicad_workbench.tools import validation
+
+    installed = kicad_cli.kicad_cli_version_sync()
+    if not installed or not installed.startswith("10.0") or installed.startswith("10.0.6"):
+        pytest.skip("kicad-cli 10.0.7 or later checks the two top-level sheets")
+    root = _two_top_level_sheets(tmp_path)
+    result = asyncio.run(getattr(validation, tool)(str(tmp_path / "extra.kicad_sch")))
+    assert (
+        "`extra.kicad_sch` is not the root schematic of its project. The ERC is the ERC of "
+        f"`{root.name}`" in result
+    ), result

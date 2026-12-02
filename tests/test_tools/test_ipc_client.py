@@ -30,6 +30,7 @@ from kipy.proto.common.types import (  # noqa: E402
     KiCadObjectType,
     base_types_pb2,
     enums_pb2,
+    project_settings_pb2,
 )
 from kipy.util.proto import unpack_any  # noqa: E402
 
@@ -117,6 +118,23 @@ def info(item: Any) -> tuple[str, str, str]:
     return "", "", ""
 
 
+def netclass(name, priority, clearance, track, via, drill):
+    """A NetClass message as GetNetClasses of KiCad 10.0.8 gives it (NETCLASS::Serialize)."""
+    message = project_settings_pb2.NetClass(name=name, priority=priority)
+    message.type = project_settings_pb2.NCT_EXPLICIT
+    message.constituents.append(name)
+    message.board.clearance.value_nm = clearance
+    message.board.track_width.value_nm = track
+    layer = message.board.via_stack.copper_layers.add()
+    layer.layer = BoardLayer.BL_F_Cu
+    layer.shape = board_types_pb2.PSS_CIRCLE
+    layer.size.x_nm = layer.size.y_nm = via
+    message.board.via_stack.drill.diameter.x_nm = drill
+    message.board.via_stack.drill.diameter.y_nm = drill
+    message.schematic.wire_width.value_nm = 1524
+    return message
+
+
 class FakeKiCad:
     """The state of a running KiCad 10.0.6 with a board in the PCB editor."""
 
@@ -161,6 +179,14 @@ class FakeKiCad:
         # A request that fails one time (its name and the error), for the restore of the
         # selection.
         self.fail_once: tuple[str, Exception] | None = None
+        # The net classes of the project (the demo pic_programmer of KiCad 10.0.8), and the
+        # classes of each SetNetClasses.
+        self.net_classes = [
+            netclass("Default", 2**31 - 1, 250_000, 500_000, 1_600_000, 600_000),
+            netclass("POWER", 0, 280_000, 800_000, 1_600_000, 600_000),
+        ]
+        self.set_net_classes: list[list[str]] = []
+        self.sent_net_classes: list[list] = []
 
     def all_items(self) -> list[Any]:
         return self.footprints + [i for items in self.net_items.values() for i in items]
@@ -178,6 +204,34 @@ class FakeKiCad:
             if message.id.value == wanted:
                 return index, message
         return None
+
+    def _set_net_classes(self, command) -> None:
+        """SetNetClasses with MMM_MERGE as KiCad 10.0.8 does it (NETCLASS::Deserialize): the
+        priority from the message also when it has none, each board value that the message
+        has, the other values stay."""
+        assert command.merge_mode == base_types_pb2.MMM_MERGE
+        self.set_net_classes.append([message.name for message in command.net_classes])
+        self.sent_net_classes.append(list(command.net_classes))
+        for message in command.net_classes:
+            assert message.type == project_settings_pb2.NCT_EXPLICIT
+            old = next((c for c in self.net_classes if c.name == message.name), None)
+            if old is None:
+                old = project_settings_pb2.NetClass(name=message.name)
+                old.type = project_settings_pb2.NCT_EXPLICIT
+                self.net_classes.append(old)
+            old.priority = message.priority
+            for field in ("clearance", "track_width", "diff_pair_track_width", "diff_pair_gap"):
+                if message.board.HasField(field):
+                    getattr(old.board, field).CopyFrom(getattr(message.board, field))
+            stack = message.board.via_stack
+            if stack.copper_layers:
+                size = stack.copper_layers[0].size.x_nm
+                if not old.board.via_stack.copper_layers:
+                    old.board.via_stack.copper_layers.add()
+                old.board.via_stack.copper_layers[0].size.x_nm = size
+                old.board.via_stack.copper_layers[0].size.y_nm = size
+            if stack.HasField("drill"):
+                old.board.via_stack.drill.CopyFrom(stack.drill)
 
     def answer(self, command, response_type):
         name = type(command).__name__
@@ -260,6 +314,10 @@ class FakeKiCad:
                     for item in self.net_items.get(net.name, [])
                     if info(item)[1] in NET_SELECTION_KINDS
                 )
+        elif name == "GetNetClasses":
+            response.net_classes.extend(self.net_classes)
+        elif name == "SetNetClasses":
+            self._set_net_classes(command)
         elif name == "ClearSelection":
             self.selected = []
         elif name in ("AddToSelection", "RemoveFromSelection", "GetSelection"):
@@ -1786,3 +1844,204 @@ def test_an_interrupt_stays_an_interrupt(kicad):
         with ipc_client.open_session() as session:
             board = session.board(kicad.board_path)
             session.commit_items(board, [session.outline_message([(0, 0), (1, 0), (0, 1)], 1)], "x")
+
+
+# ipc_set_net_classes.
+
+NC = ipc.NetClassValues
+
+
+@pytest.fixture
+def kicad108(kicad):
+    """The fake KiCad as KiCad 10.0.8: GetNetClasses gives explicit classes."""
+    kicad.version = "10.0.8"
+    return kicad
+
+
+def classes_of(kicad) -> dict[str, tuple]:
+    """The priority, the clearance, the track width and the via of each fake class."""
+    return {
+        c.name: (
+            c.priority,
+            c.board.clearance.value_nm,
+            c.board.track_width.value_nm,
+            c.board.via_stack.copper_layers[0].size.x_nm if c.board.via_stack.copper_layers else 0,
+            c.board.via_stack.drill.diameter.x_nm,
+        )
+        for c in kicad.net_classes
+    }
+
+
+def test_set_net_classes_new_class_goes_to_the_top_row(kicad108):
+    answer = run(
+        ipc.ipc_set_net_classes(
+            str(kicad108.board_path),
+            [
+                NC(
+                    name="HV",
+                    clearance_mm=0.5,
+                    track_width_mm=0.4,
+                    via_diameter_mm=0.9,
+                    via_drill_mm=0.45,
+                )
+            ],
+        )
+    )
+    assert answer.startswith("✅ KiCad set the net classes"), answer
+    # The "+" of Board Setup puts HV into row 0: POWER goes to row 1, Default keeps the
+    # maximum. KiCad gets each class with its priority (limit net_classes).
+    assert classes_of(kicad108) == {
+        "Default": (2**31 - 1, 250_000, 500_000, 1_600_000, 600_000),
+        "POWER": (1, 280_000, 800_000, 1_600_000, 600_000),
+        "HV": (0, 500_000, 400_000, 900_000, 450_000),
+    }
+    assert kicad108.set_net_classes == [["HV", "POWER"]]
+    assert "| HV | 0 | 0.5 mm | 0.4 mm | 0.9 mm | 0.45 mm | — | — | new |" in answer
+    assert "| POWER | 1 |" in answer and answer.index("| HV |") < answer.index("| Default |")
+    assert "ipc_save_board" in answer and "A new class gets only the nets" in answer
+    # The schematic value of POWER goes back as KiCad gave it.
+    power = next(c for c in kicad108.net_classes if c.name == "POWER")
+    assert power.schematic.wire_width.value_nm == 1524
+
+
+def test_set_net_classes_more_new_classes(kicad108):
+    # Each "+" inserts a row at the top: the last new class is the top row.
+    run(ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name="A"), NC(name="B")]))
+    priorities = {name: values[0] for name, values in classes_of(kicad108).items()}
+    assert priorities == {"Default": 2**31 - 1, "POWER": 2, "A": 1, "B": 0}
+
+
+def test_set_net_classes_changes_one_value(kicad108):
+    answer = run(
+        ipc.ipc_set_net_classes(
+            str(kicad108.board_path), [NC(name="Default", clearance_mm=0.2), NC(name="POWER")]
+        )
+    )
+    assert answer.startswith("✅"), answer
+    assert kicad108.set_net_classes == [["Default"]]
+    assert classes_of(kicad108)["Default"] == (2**31 - 1, 200_000, 500_000, 1_600_000, 600_000)
+    assert "Default (changed)" in answer and "A new class" not in answer
+
+
+def test_set_net_classes_no_change(kicad108):
+    answer = run(
+        ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name="POWER", clearance_mm=0.28)])
+    )
+    assert answer.startswith("✅ No change"), answer
+    assert kicad108.set_net_classes == []
+
+
+def test_set_net_classes_priorities_of_the_ok(kicad108):
+    # The OK of Board Setup sets the priority of each row: a gap in the priorities closes.
+    kicad108.net_classes.append(netclass("HV", 7, 500_000, 400_000, 900_000, 450_000))
+    run(ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name="HV", track_width_mm=0.5)]))
+    priorities = {name: values[0] for name, values in classes_of(kicad108).items()}
+    assert priorities == {"Default": 2**31 - 1, "POWER": 0, "HV": 1}
+    assert kicad108.set_net_classes == [["HV"]]
+
+
+@pytest.mark.parametrize(
+    ("classes", "error"),
+    [
+        ([NC(name="  ")], "must have a name"),
+        ([NC(name="power")], "already in use: the project has the class 'POWER'"),
+        ([NC(name="default", clearance_mm=0.1)], "the class 'Default'"),
+        ([NC(name="HV"), NC(name="hv")], "more than one time"),
+        ([NC(name="HV", clearance_mm=500.001)], "500 mm or less"),
+        ([NC(name="HV", track_width_mm=float("nan"))], "not a length that KiCad can store"),
+        ([NC(name="HV", via_drill_mm=3000)], "not a length that KiCad can store"),
+        ([], "net_classes is empty"),
+    ],
+)
+def test_set_net_classes_refusals(kicad108, classes, error):
+    answer = run(ipc.ipc_set_net_classes(str(kicad108.board_path), classes))
+    assert answer.startswith("❌") and error in answer, answer
+    assert kicad108.set_net_classes == []
+
+
+def test_set_net_classes_same_priority(kicad108):
+    kicad108.net_classes.append(netclass("HV", 0, 500_000, 400_000, 900_000, 450_000))
+    answer = run(ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name="HV", clearance_mm=1)]))
+    assert answer.startswith("❌ The net classes HV, POWER have the same priority"), answer
+    assert kicad108.set_net_classes == []
+
+
+def test_set_net_classes_kicad_did_not_keep_a_value(kicad108, monkeypatch):
+    # A value that KiCad does not keep: the check after the request finds it.
+    real = FakeKiCad._set_net_classes
+
+    def drop_track(self, command):
+        real(self, command)
+        for c in self.net_classes:
+            c.board.ClearField("track_width")
+
+    monkeypatch.setattr(FakeKiCad, "_set_net_classes", drop_track)
+    answer = run(
+        ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name="POWER", track_width_mm=1)])
+    )
+    assert answer.startswith("❌ KiCad did not keep the values of the net classes POWER"), answer
+
+
+def test_set_net_classes_names_with_spaces(kicad108):
+    # validateNetclassName compares the name with no spaces at the two ends.
+    answer = run(ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name=" POWER ")]))
+    assert "already in use" in answer and "'POWER'" in answer, answer
+    answer = run(ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name="HV"), NC(name="hv ")]))
+    assert "more than one time" in answer, answer
+    assert kicad108.set_net_classes == []
+
+
+def test_set_net_classes_clearance_limit_in_nm(kicad108):
+    # MAXIMUM_CLEARANCE is compared in IU: 500.0000004 mm is 500000000 nm.
+    answer = run(
+        ipc.ipc_set_net_classes(
+            str(kicad108.board_path), [NC(name="POWER", clearance_mm=500.0000004)]
+        )
+    )
+    assert answer.startswith("✅"), answer
+    assert classes_of(kicad108)["POWER"][1] == 500_000_000
+
+
+def test_set_net_classes_default_priority_and_values(kicad108):
+    # A Default with the priority 0 (an earlier SetNetClasses with no priority) gets the
+    # maximum, as the OK of Board Setup. The differential pair values go to KiCad.
+    kicad108.net_classes[0].priority = 0
+    answer = run(
+        ipc.ipc_set_net_classes(
+            str(kicad108.board_path),
+            [NC(name="POWER", diff_pair_width_mm=0.2, diff_pair_gap_mm=0.15)],
+        )
+    )
+    assert "Default (priority)" in answer and "POWER (changed)" in answer, answer
+    power = next(c for c in kicad108.net_classes if c.name == "POWER")
+    assert power.board.diff_pair_track_width.value_nm == 200_000
+    assert power.board.diff_pair_gap.value_nm == 150_000
+    assert kicad108.net_classes[0].priority == 2**31 - 1
+
+
+def test_set_net_classes_keeps_the_values_that_kicad_gives(kicad108):
+    # A class that the tool sends for its priority keeps each value of GetNetClasses: the
+    # via gap of a differential pair, the color and the tuning profile.
+    power = kicad108.net_classes[1]
+    power.board.diff_pair_via_gap.value_nm = 250_000
+    power.board.color.r = 1.0
+    power.board.tuning_profile = "fast"
+    run(ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name="HV")]))
+    request = kicad108.sent_net_classes[-1]
+    sent = next(c for c in request if c.name == "POWER")
+    assert sent.priority == 1 and sent.type == project_settings_pb2.NCT_EXPLICIT
+    assert sent.board.diff_pair_via_gap.value_nm == 250_000
+    assert sent.board.color.r == 1.0 and sent.board.tuning_profile == "fast"
+
+
+def test_set_net_classes_refused_with_kicad_10_0_6(kicad):
+    # KiCad 10.0.6 gives each class as NCT_IMPLICIT (limit net_classes_implicit).
+    answer = run(ipc.ipc_set_net_classes(str(kicad.board_path), [NC(name="HV")]))
+    assert answer.startswith("❌ KiCad 10.0.6 cannot set the net classes"), answer
+    assert kicad.set_net_classes == []
+
+
+def test_set_net_classes_error_of_kicad(kicad108):
+    kicad108.fail_once = ("SetNetClasses", ApiError("KiCad returned error: x", code=3))
+    answer = run(ipc.ipc_set_net_classes(str(kicad108.board_path), [NC(name="HV")]))
+    assert answer.startswith("❌") and "can have changed a part of the net classes" in answer

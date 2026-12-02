@@ -1411,3 +1411,315 @@ async def ipc_add_board_outline(
         )
     except Exception as error:
         return error_answer(error, "Error adding the board outline")
+
+
+# The net classes: the Net Classes panel of Board Setup (PANEL_SETUP_NETCLASSES of KiCad
+# 10.0.8) through GetNetClasses and SetNetClasses.
+DEFAULT_NETCLASS = "Default"  # NETCLASS::Default
+DEFAULT_PRIORITY = 2**31 - 1  # The priority of Default: std::numeric_limits<int>::max()
+MAXIMUM_CLEARANCE_NM = 500_000_000  # MAXIMUM_CLEARANCE of board_design_settings.h
+
+
+class NetClassValues(BaseModel):
+    """The board values of one net class, as the Net Classes panel of Board Setup."""
+
+    name: str = Field(
+        description='The name of the class, for example "HV". "Default" is the class of '
+        "the nets that have no other class."
+    )
+    clearance_mm: float | None = Field(None, description="The clearance in mm.")
+    track_width_mm: float | None = Field(None, description="The track width in mm.")
+    via_diameter_mm: float | None = Field(None, description="The via diameter in mm.")
+    via_drill_mm: float | None = Field(None, description="The via hole in mm.")
+    diff_pair_width_mm: float | None = Field(
+        None, description="The track width of a differential pair in mm."
+    )
+    diff_pair_gap_mm: float | None = Field(
+        None, description="The gap of a differential pair in mm."
+    )
+
+
+# The values of NetClassValues and the columns of the output.
+_NETCLASS_VALUES = (
+    ("clearance_mm", "Clearance"),
+    ("track_width_mm", "Track"),
+    ("via_diameter_mm", "Via"),
+    ("via_drill_mm", "Via hole"),
+    ("diff_pair_width_mm", "DP width"),
+    ("diff_pair_gap_mm", "DP gap"),
+)
+_NETCLASS_DISTANCES = {
+    "clearance_mm": "clearance",
+    "track_width_mm": "track_width",
+    "diff_pair_width_mm": "diff_pair_track_width",
+    "diff_pair_gap_mm": "diff_pair_gap",
+}
+
+
+def _netclass_value(message, name: str) -> int | None:
+    """A board value of a NetClass message in nm, or None when the class has no value (a
+    class with no value takes the value of Default). NETCLASS::Serialize of KiCad 10.0.8
+    gives the via as a via stack with one copper layer (the diameter) and a drill."""
+    board = message.board
+    if name in _NETCLASS_DISTANCES:
+        field = _NETCLASS_DISTANCES[name]
+        return getattr(board, field).value_nm if board.HasField(field) else None
+    if not board.HasField("via_stack"):
+        return None
+    stack = board.via_stack
+    if name == "via_diameter_mm":
+        return stack.copper_layers[0].size.x_nm if stack.copper_layers else None
+    return stack.drill.diameter.x_nm if stack.HasField("drill") else None
+
+
+def _set_netclass_value(message, name: str, nm: int) -> None:
+    """Set a board value of a NetClass message. NETCLASS::Deserialize of KiCad 10.0.8 reads
+    the diameter from the X size of the first copper layer of the via stack and the drill
+    from the X size of its drill; the message gets the form of NETCLASS::Serialize (one
+    round layer F.Cu, the two sizes the same)."""
+    board = message.board
+    if name in _NETCLASS_DISTANCES:
+        getattr(board, _NETCLASS_DISTANCES[name]).value_nm = nm
+        return
+    stack = board.via_stack
+    if name == "via_diameter_mm":
+        if not stack.copper_layers:
+            layer = stack.copper_layers.add()
+            fields = layer.DESCRIPTOR.fields_by_name
+            layer.layer = fields["layer"].enum_type.values_by_name["BL_F_Cu"].number
+            layer.shape = fields["shape"].enum_type.values_by_name["PSS_CIRCLE"].number
+        stack.copper_layers[0].size.x_nm = stack.copper_layers[0].size.y_nm = nm
+    else:
+        stack.drill.diameter.x_nm = stack.drill.diameter.y_nm = nm
+
+
+def _netclass_nm(values: NetClassValues, name: str) -> int | None:
+    """A value of the request in nm, or None. The panel checks only the clearance
+    (validateNetclassClearance: more than MAXIMUM_CLEARANCE in IU is an error); KiCad
+    stores each value as an int of nm."""
+    mm = getattr(values, name)
+    if mm is None:
+        return None
+    nm = _storable(mm, f"{values.name}: {name} is not a length that KiCad can store: {mm}.")
+    if name == "clearance_mm" and nm > MAXIMUM_CLEARANCE_NM:
+        raise InputError(
+            f"{values.name}: the clearance must be {_mm(MAXIMUM_CLEARANCE_NM)} mm or less, "
+            f"not {mm:g} (MAXIMUM_CLEARANCE of KiCad)."
+        )
+    return nm
+
+
+def _same_netclass_name(a: str, b: str) -> bool:
+    """True when Board Setup refuses the two names in two rows (validateNetclassName: the
+    name of a row with no spaces at the two ends, CmpNoCase with the name of an other
+    row). Two equal names are one class."""
+    return a != b and (a.strip().lower() == b.lower() or b.strip().lower() == a.lower())
+
+
+def _netclass_cell(nm: int | None) -> str:
+    return "—" if nm is None else f"{_mm(nm)} mm"
+
+
+def _set_net_classes(board_path: str, net_classes: list[NetClassValues]) -> str:
+    if not net_classes:
+        raise InputError("net_classes is empty.")
+    asked: dict[str, NetClassValues] = {}
+    for values in net_classes:
+        if not values.name.strip():
+            raise InputError("A net class must have a name.")
+        if any(name == values.name or _same_netclass_name(name, values.name) for name in asked):
+            raise InputError(f"net_classes has the class {values.name} more than one time.")
+        asked[values.name] = values
+    changes = {
+        name: {
+            key: nm for key, _ in _NETCLASS_VALUES if (nm := _netclass_nm(values, key)) is not None
+        }
+        for name, values in asked.items()
+    }
+    with open_session() as session:
+        board = session.board(board_path)
+        rules = session.state.rules
+        if rules.has_limit("net_classes_implicit"):
+            raise IpcError(
+                f"KiCad {rules.name} cannot set the net classes"
+                f"{rules_note(session.state.version, rules)}: "
+                f"{LIMITS['net_classes_implicit'].text} Tell the user: change the net "
+                "classes in Board Setup, or install KiCad 10.0.7 or later."
+            )
+        before = session.net_classes()
+        by_name = {message.name: message for message in before}
+        for name in asked:
+            other = next((old for old in by_name if _same_netclass_name(old, name)), None)
+            if other is not None:
+                raise InputError(
+                    f"The net class name {name!r} is already in use: the project has the "
+                    f"class {other!r} (Board Setup compares the names with no case, and with "
+                    "no spaces at the two ends)."
+                )
+        new = [name for name in asked if name not in by_name]
+        others = [message for message in before if message.name != DEFAULT_NETCLASS]
+        priorities = Counter(message.priority for message in others)
+        tied = sorted(message.name for message in others if priorities[message.priority] > 1)
+        if tied:
+            raise InputError(
+                f"The net classes {', '.join(tied)} have the same priority: Board Setup "
+                "shows them in no defined order, thus the tool cannot set the priorities "
+                "as the OK of Board Setup sets them (the row of each class). Tell the user: "
+                "open Board Setup, put the net classes in the necessary order, and click OK."
+            )
+        # The rows of the table after the change: each new class goes into the top row
+        # (OnAddNetclassClick: InsertRows at row 0), the other classes keep the order of
+        # their priorities. The OK of the panel sets the priority of each row to its row
+        # number, and the priority of Default to the maximum (TransferDataFromWindow).
+        rows = list(reversed(new)) + [
+            message.name for message in sorted(others, key=lambda m: m.priority)
+        ]
+        target = {name: row for row, name in enumerate(rows)}
+        target[DEFAULT_NETCLASS] = DEFAULT_PRIORITY
+        send, kinds = [], {}
+        for name, priority in target.items():
+            old = by_name.get(name)
+            # A new message is explicit ("net classes created through the API must always
+            # be explicit"); an existing class keeps its values and becomes explicit.
+            message = session.new_net_class(name)
+            if old is not None:
+                message.CopyFrom(old)
+                message.type = session.new_net_class(name).type
+            # SetNetClasses sets the priority also when the message has none (measured,
+            # limit net_classes): the tool sends the priority of each class that it sends.
+            message.priority = priority
+            for key, nm in changes.get(name, {}).items():
+                _set_netclass_value(message, key, nm)
+            if old is None:
+                kinds[name] = "new"
+            elif message != old:
+                values_changed = any(
+                    _netclass_value(message, key) != _netclass_value(old, key)
+                    for key, _ in _NETCLASS_VALUES
+                )
+                kinds[name] = "changed" if values_changed else "priority"
+            else:
+                continue
+            send.append(message)
+        if not send:
+            return (
+                f"✅ No change: the net classes of the project of `{board_path}` already have "
+                "these values."
+            )
+        try:
+            session.merge_net_classes(send)
+        except IpcError as error:
+            # handleSetNetClasses changes the classes one by one, and the existing classes
+            # in their place: after an error, a part of the change can be in KiCad.
+            raise IpcError(
+                f"{error} KiCad can have changed a part of the net classes. Tell the user: "
+                "look at the net classes in Board Setup."
+            ) from None
+        after = {message.name: message for message in session.net_classes()}
+        project_file = session.project_file(board)
+    problems = [
+        message.name
+        for message in send
+        if message.name not in after
+        or after[message.name].priority != message.priority
+        or any(
+            _netclass_value(after[message.name], key) != _netclass_value(message, key)
+            for key, _ in _NETCLASS_VALUES
+        )
+    ]
+    if problems:
+        raise IpcError(
+            f"KiCad did not keep the values of the net classes {', '.join(problems)}. Tell "
+            "the user: look at the net classes in Board Setup."
+        )
+    order = sorted(after.values(), key=lambda m: m.priority)
+    lines = [
+        f"✅ KiCad set the net classes of the project of `{board_path}` (as the Net Classes "
+        "panel of Board Setup). Changes: "
+        + ", ".join(f"{name} ({kind})" for name, kind in kinds.items())
+        + ".",
+        "",
+        "| Class | Priority | "
+        + " | ".join(title for _, title in _NETCLASS_VALUES)
+        + " | Change |",
+        "|---" * (len(_NETCLASS_VALUES) + 3) + "|",
+    ]
+    for message in order:
+        cells = [_netclass_cell(_netclass_value(message, key)) for key, _ in _NETCLASS_VALUES]
+        lines.append(
+            f"| {cell(message.name)} | {message.priority} | "
+            + " | ".join(cells)
+            + f" | {kinds.get(message.name, '')} |"
+        )
+    lines += [
+        "",
+        "A cell with — has no value: the class takes the value of Default.",
+        "",
+        "⚠️ KiCad does not mark the board as changed, and the project file does not have "
+        "the classes yet. Tell the user: save the board now (ipc_save_board, or File > "
+        "Save in the PCB editor). The save writes the classes into "
+        + (f"`{project_file}`" if project_file else "the project file of the board")
+        + ", and gives the nets their classes again (SavePcbFile: "
+        "SynchronizeNetsAndNetClasses). Until the save, a net with more than one class, "
+        "and a net with a Netclass field for a new class, can keep their old values.",
+    ]
+    if new:
+        lines.append(
+            "A new class gets only the nets of the Netclass fields of the schematic: the "
+            "API of KiCad 10 has no patterns of the net classes. Tell the user: give the "
+            "nets to the class in Board Setup (Net Classes, the table of the patterns) or "
+            "with a Netclass field in the schematic."
+        )
+    return "\n".join(lines)
+
+
+@mcp.tool()
+async def ipc_set_net_classes(board_path: str, net_classes: list[NetClassValues]) -> str:
+    """Add net classes, or change the board values of net classes, in the project of the
+    board in the PCB editor, as the Net Classes panel of Board Setup (then OK) does.
+
+    KiCad does the change (SetNetClasses of the IPC API). For each class, each value is
+    optional: a class that the project does not have is a new class, and a value that the
+    request does not give stays. A new class goes into the top row of the table of Board
+    Setup, as its "+" button: the top row has the highest priority (more new classes:
+    each one in its turn, thus the last one goes to the top row). As the OK of Board
+    Setup, the priority of each class becomes its row in the table (0 for the top row),
+    and Default has the lowest priority. As in Board Setup, the change is no undo step.
+    The output gives the classes after the change.
+
+    Save the board after the change (ipc_save_board): KiCad does not mark the board as
+    changed, and only the save writes the classes into the project file and gives the
+    nets their classes again (SavePcbFile: SynchronizeNetsAndNetClasses). Until the save,
+    only a net with one class uses a new value of its class.
+
+    Limits (KiCad 10, limit net_classes): the tool does not remove a class or a value (a
+    class with no value takes the value of Default), and it sets no microvia size, no
+    color, no line style, no schematic value and no pattern of the net classes: the IPC
+    API of KiCad 10 cannot do these. The user does them in Board Setup. A new class thus
+    gets only the nets of the Netclass fields of the schematic. The API gives no microvia
+    sizes and no line style: the tool cannot check them after the change (KiCad 10.0.7
+    and 10.0.8 keep them, measured; the documentation does not tell it). KiCad gives no
+    busy answer while Board Setup is open, and the OK of an open Board Setup replaces the
+    classes with its table: Board Setup must be closed. One difference from the OK of
+    Board Setup: the OK removes the via gap of a differential pair of each class other
+    than Default (its table has no such column), and the tool keeps it. KiCad 10 reads
+    this value only from Default.
+
+    The tool refuses a name that is empty, a name that Board Setup takes as the name of an
+    other class (no case, no spaces at the two ends), a clearance above 500 mm, a value
+    that KiCad cannot store, and KiCad 10.0.6 (limit net_classes_implicit). When two
+    classes have the same priority, it refuses each change: Board Setup shows them in no
+    defined order, thus their rows are not known.
+
+    Args:
+        board_path: The path of the .kicad_pcb file that is open in the PCB editor.
+        net_classes: The classes and their new values in mm.
+
+    Returns:
+        Markdown: the changes, the table of the classes after the change (in the order of
+        the table of Board Setup), and the save step.
+    """
+    try:
+        return await asyncio.to_thread(_set_net_classes, board_path, net_classes)
+    except Exception as error:
+        return error_answer(error, "Error setting the net classes")

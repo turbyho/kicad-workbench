@@ -36,8 +36,9 @@ def test_a_later_build_of_series_10(version, rules):
 
 def test_the_limits_of_10_0_7_and_10_0_8():
     """10.0.7 removes the limits of the commit (bug #24966 with the document header), of
-    the delete results, of the free via and of the data of tables and reference points;
-    10.0.8 also the loss of data of a footprint update (plans/roadmap.md, "Step 3F")."""
+    the delete results, of the free via, of the data of tables and reference points and
+    of the implicit net classes (it has the limit net_classes in its place); 10.0.8 also
+    the loss of data of a footprint update (plans/roadmap.md, "Step 3F")."""
     old, seven, eight = (ipc_client.IPC_RULES[(10, 0, n)] for n in (6, 7, 8))
     removed = {
         "schematic_editor_commit",
@@ -45,10 +46,12 @@ def test_the_limits_of_10_0_7_and_10_0_8():
         "delete_results",
         "free_via",
         "no_data_tables_points",
+        "net_classes_implicit",
     }
     assert set(old.limits) - set(seven.limits) == removed
+    assert set(seven.limits) - set(old.limits) == {"net_classes"}
     assert set(seven.limits) - set(eight.limits) == {"footprint_update_loses_data"}
-    assert set(seven.limits) <= set(old.limits) and set(eight.limits) <= set(seven.limits)
+    assert set(eight.limits) <= set(seven.limits)
     for rules in (old, seven, eight):
         assert all(key in ipc_client.LIMITS for key in rules.limits)
 

@@ -249,6 +249,34 @@ LIMITS = {
             "board_commands.proto of 10.0.6 and master; measured with 10.0.6: a list of "
             "zones gives AS_UNIMPLEMENTED (handleRefillZones)",
         ),
+        Limit(
+            "net_classes",
+            "SetNetClasses gives a net class with no priority the priority 0, keeps no "
+            "microvia size, and cannot remove a value of a class. A replace (MMM_REPLACE) "
+            "erases the microvia sizes and the line style of each class. KiCad does not "
+            "give the nets their classes again (Board Setup does: "
+            "SynchronizeNetsAndNetClasses) until the next save or load of the board, does "
+            "not mark the board as changed, and gives no busy answer while Board Setup is "
+            "open. The API has no patterns of the net classes, and gives no microvia sizes "
+            "and no line style. The tools send the full values and the priority of each "
+            "class, and do not remove a class.",
+            "No version (master: the patterns NetClassPatternAssignment and a notification "
+            "after SetNetClasses, not released; the priority and the microvia sizes as in "
+            "10.0.8)",
+            "NETCLASS::Deserialize and API_HANDLER_COMMON::handleSetNetClasses of 10.0.7, "
+            "10.0.8 and master, PCB_EDIT_FRAME::ShowBoardSetupDialog and SavePcbFile of "
+            "10.0.8; spike/ipc/probe_netclasses.py with 10.0.7 and 10.0.8",
+        ),
+        Limit(
+            "net_classes_implicit",
+            "GetNetClasses gives each net class as an implicit class (NETCLASS::Serialize: "
+            "NCT_IMPLICIT when the class has constituents, and each class has itself), and "
+            "SetNetClasses sets only the name and the priority of an implicit class. The "
+            "tools do not change the net classes.",
+            "KiCad 10.0.7 (53e04ea3a5: NCT_EXPLICIT for a class with one constituent)",
+            "NETCLASS::Serialize and Deserialize of 10.0.6 (not measured: no KiCad 10.0.6 "
+            "for the checks)",
+        ),
     )
 }
 
@@ -287,6 +315,7 @@ _LIMITS_10_0_8 = (
     "zone_defaults",
     "zone_island_area",
     "unknown_net",
+    "net_classes",
 )
 # The KiCad versions with IPC rules: KiCad 10 only (user decision of 2026-11-15). Each
 # build of the series gets the rules of the newest entry that is not newer (user
@@ -316,6 +345,7 @@ IPC_RULES = {
                 "zone_defaults",
                 "zone_island_area",
                 "unknown_net",
+                "net_classes_implicit",
             ),
             "spike/kicad-versions/ipc_client_check.py (2026-11-15), ipc_write_check.py, "
             "ipc_add_check.py and spike/ipc/probe_create.py (2026-11-16) with KiCad 10.0.6",
@@ -405,6 +435,8 @@ class _Kipy:
     object_type: Any
     editor_commands: Any
     board_commands: Any
+    project_commands: Any
+    project_settings: Any
     unpack_any: Any
     canonical_name: Any
     item_ok: Any
@@ -434,12 +466,13 @@ def _import_kipy() -> _Kipy:
         import kipy.client
         import kipy.errors
         from kipy.proto.board import board_commands_pb2, board_pb2, board_types_pb2
-        from kipy.proto.common.commands import editor_commands_pb2
+        from kipy.proto.common.commands import editor_commands_pb2, project_commands_pb2
         from kipy.proto.common.types import (
             DocumentType,
             KiCadObjectType,
             base_types_pb2,
             enums_pb2,
+            project_settings_pb2,
         )
         from kipy.util.board_layer import canonical_name, layer_from_canonical_name
         from kipy.util.proto import unpack_any
@@ -453,6 +486,8 @@ def _import_kipy() -> _Kipy:
         object_type=KiCadObjectType,
         editor_commands=editor_commands_pb2,
         board_commands=board_commands_pb2,
+        project_commands=project_commands_pb2,
+        project_settings=project_settings_pb2,
         unpack_any=unpack_any,
         canonical_name=canonical_name,
         item_ok=editor_commands_pb2.ISC_OK,
@@ -910,6 +945,30 @@ class IpcSession:
             via_drill,
             stack,
         )
+
+    def net_classes(self) -> list[Any]:
+        """Return the net classes of the project (GetNetClasses: the Default class, then
+        the other classes), as NetClass messages."""
+        k = self._k
+        command = k.project_commands.GetNetClasses()
+        answer = self.send(command, k.project_commands.NetClassesResponse)
+        return list(answer.net_classes)
+
+    def new_net_class(self, name: str) -> Any:
+        """Return a NetClass message of a new explicit class ("net classes created through
+        the API must always be explicit", kicad-python 0.9.2)."""
+        k = self._k
+        return k.project_settings.NetClass(name=name, type=k.project_settings.NCT_EXPLICIT)
+
+    def merge_net_classes(self, classes: list[Any]) -> None:
+        """Send the classes to KiCad with SetNetClasses and MMM_MERGE: "the Default netclass
+        will have its properties replaced with those in this message", and the classes
+        that the message does not name stay (project_commands.proto)."""
+        k = self._k
+        command = k.project_commands.SetNetClasses()
+        command.merge_mode = k.base_types.MMM_MERGE
+        command.net_classes.extend(classes)
+        self.send(command, _empty())
 
     def edge_line_width(self, board: Board) -> int | None:
         """Return the line thickness of the Edge.Cuts layer class (GetGraphicsDefaults),

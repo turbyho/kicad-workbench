@@ -156,7 +156,7 @@ def open_schematic(project: Project) -> Iterator[OpenSchematic]:
             source = Source(False, locked=is_locked(project.schematic))
         yield OpenSchematic(schematic, source)
     except (KiCadError, TimeoutError) as error:
-        raise KicadError(f"KiCad cannot read {project.schematic}: {error}") from error
+        raise KicadError(f"KiCad refused a request for {project.schematic}: {error}") from error
     finally:
         if kicad is not None:
             kicad.close()

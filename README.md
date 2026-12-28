@@ -3,8 +3,8 @@
 
 KiCad Workbench is an MCP server that lets an AI agent work with KiCad projects.
 
-**This branch is version 1.0 for KiCad 11. It is in development, and it has no tool for a
-KiCad project yet.** With KiCad 10, use version 0.3:
+**This branch is version 1.0 for KiCad 11. It is in development: it reads a schematic
+and writes the fields of its components ([tools](docs/tools.md)).** With KiCad 10, use version 0.3:
 
 ```sh
 pipx install --python /usr/bin/python3 --system-site-packages "kicad-workbench<1"

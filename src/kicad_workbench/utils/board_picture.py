@@ -12,13 +12,16 @@ from typing import Any
 
 from ..errors import InputError
 from .board_reader import FRONT
-from .ratsnest import Ratsnest
+from .ratsnest import Point, Ratsnest
 from .session import KicadError
 
 LONG_SIDE = 1500  # Pixels. A model reads this size with no reduction, or with a small one.
 MARGIN = 2.0  # mm
 BACKGROUND = "#001023"  # The background of the board editor.
 MAX_ASPECT = 8
+# The picture of errors, in mm: the largest distance of the errors in one picture, the space around
+# them, and the smallest side.
+NEAR, AROUND, CLOSE_UP = 25.0, 4.0, 14.0
 
 _ROOT = re.compile(r'width="[^"]*" height="[^"]*" viewBox="[^"]*"')
 
@@ -31,6 +34,16 @@ class Region:
     top: float
     width: float
     height: float
+
+
+@dataclass(frozen=True)
+class Marks:
+    """What a picture shows above the layers, in mm: new tracks (start, end, width), new vias
+    (center, diameter) and the places of errors."""
+
+    tracks: list[tuple[Point, Point, float]]
+    vias: list[tuple[Point, float]]
+    errors: list[Point]
 
 
 def default_layers(board: Any, side: str) -> list[str]:
@@ -62,7 +75,26 @@ def full_region(board: Any) -> Region:
     return Region(left, top, right - left, bottom - top)
 
 
-def draw_board(board: Any, layers: list[str], region: Region, ratsnest: Ratsnest | None) -> bytes:
+def region_around(points: list[Point]) -> tuple[Region, list[Point]]:
+    """A region around the first point, with the other points that are near, and these points."""
+    shown = [points[0]]
+    left, top = right, bottom = points[0]
+    for x, y in points[1:]:
+        box = min(left, x), min(top, y), max(right, x), max(bottom, y)
+        if max(box[2] - box[0], box[3] - box[1]) <= NEAR:
+            left, top, right, bottom = box
+            shown.append((x, y))
+    width, height = (max(size + 2 * AROUND, CLOSE_UP) for size in (right - left, bottom - top))
+    return Region((left + right - width) / 2, (top + bottom - height) / 2, width, height), shown
+
+
+def draw_board(
+    board: Any,
+    layers: list[str],
+    region: Region,
+    ratsnest: Ratsnest | None = None,
+    marks: Marks | None = None,
+) -> bytes:
     """Draw a part of a board as a PNG image, seen from the front.
 
     Args:
@@ -70,6 +102,7 @@ def draw_board(board: Any, layers: list[str], region: Region, ratsnest: Ratsnest
         layers: The names of the layers, the last one on top.
         region: The part of the board.
         ratsnest: The missing connections to draw as thin lines, or None.
+        marks: The new copper and the errors to show, or None.
 
     Raises:
         InputError: The board does not have a layer, or the region has no usable size.
@@ -89,6 +122,8 @@ def draw_board(board: Any, layers: list[str], region: Region, ratsnest: Ratsnest
         raise KicadError("The SVG file of KiCad has no size.")
     if ratsnest:
         svg = svg.replace("</svg>", f"{_lines(ratsnest, 1.5 / scale)}</svg>")
+    if marks:
+        svg = svg.replace("</svg>", f"{_marks(marks, scale)}</svg>")
     return _png(svg)
 
 
@@ -131,6 +166,24 @@ def _lines(ratsnest: Ratsnest, width: float) -> str:
     ]
     return (
         f'<g stroke="#ffffff" stroke-width="{width:.4f}" stroke-opacity="0.7">{"".join(lines)}</g>'
+    )
+
+
+def _marks(marks: Marks, scale: float) -> str:
+    """The new copper in yellow with its real width, and a circle around each error."""
+    copper = [
+        f'<line x1="{x1:.4f}" y1="{y1:.4f}" x2="{x2:.4f}" y2="{y2:.4f}" stroke-width="{width:.4f}"/>'
+        for (x1, y1), (x2, y2), width in marks.tracks
+    ]
+    # A line with no length and round ends is a circle.
+    copper += [
+        f'<line x1="{x:.4f}" y1="{y:.4f}" x2="{x:.4f}" y2="{y:.4f}" stroke-width="{diameter:.4f}"/>'
+        for (x, y), diameter in marks.vias
+    ]
+    circles = [f'<circle cx="{x:.4f}" cy="{y:.4f}" r="{45 / scale:.4f}"/>' for x, y in marks.errors]
+    return (
+        f'<g stroke="#ffe000" stroke-linecap="round" opacity="0.6">{"".join(copper)}</g>'
+        f'<g fill="none" stroke="#ffffff" stroke-width="{6 / scale:.4f}">{"".join(circles)}</g>'
     )
 
 

@@ -13,14 +13,16 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
+from .board_comparison import new_violations
 from .board_edit import NM, commit
-from .board_picture import Region
+from .board_picture import Marks, Region, default_layers, draw_board, region_around
+from .board_reader import BACK, FRONT
 from .documents import Project
 from .drc import check_board
 from .net_names import shown_name
-from .ratsnest import Ratsnest, read_ratsnest
+from .ratsnest import Point, Ratsnest, read_ratsnest
 from .session import KicadError, OpenDocument, open_board
-from .violations import CheckResult
+from .violations import CheckResult, Violation
 
 FILL_SECONDS = 600
 
@@ -61,6 +63,17 @@ class Applied:
     length: float
     removed: int
     locked: int
+    items: tuple[Any, ...] = ()
+
+
+@dataclass(frozen=True)
+class ErrorPicture:
+    """A picture of the copy of the board, with the new copper and some of the errors."""
+
+    png: bytes
+    region: Region
+    layer: str
+    errors: int
 
 
 @dataclass(frozen=True)
@@ -72,6 +85,12 @@ class Trial:
     after: CheckResult
     old_ratsnest: Ratsnest
     new_ratsnest: Ratsnest
+    made: list[Violation]
+    picture: ErrorPicture | None = None
+
+    @property
+    def errors(self) -> list[Violation]:
+        return _errors(self.made)
 
 
 @contextmanager
@@ -99,7 +118,52 @@ def try_change(project: Project, opened: OpenDocument, change: Change) -> Trial:
         old_ratsnest = read_ratsnest(board, before)
         applied = apply_change(board, change)
         after = check_board(board)
-        return Trial(applied, before, after, old_ratsnest, read_ratsnest(board, after))
+        made = new_violations(before, after, zones=True)
+        errors = _errors(made)
+        picture = _draw_errors(board, applied.items, errors) if errors else None
+        new_ratsnest = read_ratsnest(board, after)
+        return Trial(applied, before, after, old_ratsnest, new_ratsnest, made, picture)
+
+
+def _errors(violations: list[Violation]) -> list[Violation]:
+    return [violation for violation in violations if violation.severity == "error"]
+
+
+def _draw_errors(board: Any, items: tuple[Any, ...], errors: list[Violation]) -> ErrorPicture:
+    """Draw the new copper and the errors near the first error, on the layer of the track that is
+    the nearest to it."""
+    from kipy.proto.board.board_types_pb2 import BoardLayer
+
+    region, shown = region_around([violation.position for violation in errors])
+    tracks = [
+        (item.layer, (_mm(item.start), _mm(item.end), item.width / NM))
+        for item in items
+        if hasattr(item, "start")
+    ]
+    layer = min(tracks, key=lambda t: _distance(shown[0], *t[1][:2]))[0] if tracks else None
+    if layer is None or layer in (BoardLayer.BL_F_Cu, BoardLayer.BL_B_Cu):
+        layers = default_layers(board, BACK if layer == BoardLayer.BL_B_Cu else FRONT)
+    else:
+        layers = [board.get_layer_name(layer), board.get_layer_name(BoardLayer.BL_Edge_Cuts)]
+    marks = Marks(
+        tracks=[line for other, line in tracks if other == layer],
+        vias=[(_mm(i.position), i.diameter / NM) for i in items if not hasattr(i, "start")],
+        errors=shown,
+    )
+    png = draw_board(board, layers, region, marks=marks)
+    return ErrorPicture(png, region, layers[0], len(shown))
+
+
+def _mm(place: Any) -> Point:
+    return place.x / NM, place.y / NM
+
+
+def _distance(point: Point, start: Point, end: Point) -> float:
+    """The distance of a point from a straight track."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    along = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / (dx * dx + dy * dy)
+    along = min(1.0, max(0.0, along))
+    return math.dist(point, (start[0] + along * dx, start[1] + along * dy))
 
 
 def apply_change(board: Any, change: Change) -> Applied:
@@ -123,6 +187,7 @@ def apply_change(board: Any, change: Change) -> Applied:
         length=sum(track.length() for track in tracks) / NM,
         removed=len(removed),
         locked=len(found) - len(removed),
+        items=tuple(new),
     )
 
 

@@ -245,6 +245,13 @@ def opened(monkeypatch, tmp_path):
         lambda board: CheckResult() if next(results) == "before" else state.after,
     )
     monkeypatch.setattr(routing, "read_ratsnest", lambda board, result: Ratsnest([]))
+    state.pictures = []
+
+    def draw(board, layers, region, marks):
+        state.pictures.append((board, layers, region, marks))
+        return b"PNG"
+
+    monkeypatch.setattr(routing, "draw_board", draw)
     return state
 
 
@@ -262,7 +269,13 @@ async def test_a_path_with_an_error_does_not_go_to_the_board(opened):
         [Violation("error", "clearance", "", "", (1, 2), ["Zone [GND]", "Track"], ("z", "t"))]
     )
     text = await tools.route_tracks(opened.file, routes=[ROUTE])
+    image, text = text
+    assert image.data == b"PNG"
     assert "❌ Nothing changed: the change makes 1 new error" in text and "Zone [GND]" in text
+    assert "1 of 1 error in a circle. Layer B.Cu, region [-6, -5, 14, 14]" in text
+    board, layers, region, marks = opened.pictures[0]
+    assert board is opened.copy and layers[0] == "B.Cu"
+    assert marks.tracks == [((10, 20), (13, 20), 0.2)] and marks.errors == [(1, 2)]
     assert opened.copy.log and not opened.board.log and not opened.board.saves
 
 
@@ -278,6 +291,7 @@ async def test_a_warning_does_not_stop_the_path(opened):
 
 async def test_a_test_changes_nothing(opened):
     text = await tools.route_tracks(opened.file, routes=[ROUTE], test_only=True)
+    assert not opened.pictures
     assert "✅ The test is complete, with no new error: 1 new track" in text
     assert not opened.board.log
 

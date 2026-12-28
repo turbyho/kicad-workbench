@@ -4,7 +4,7 @@ import pytest
 
 from kicad_workbench.errors import InputError
 from kicad_workbench.utils import board_picture
-from kicad_workbench.utils.board_picture import Region, draw_board
+from kicad_workbench.utils.board_picture import Marks, Region, draw_board, region_around
 from kicad_workbench.utils.ratsnest import Connection, Ratsnest, read_ratsnest
 from kicad_workbench.utils.violations import CheckResult, Violation
 
@@ -83,3 +83,23 @@ def test_a_wrong_layer_or_region_is_refused(monkeypatch):
         draw_board(FakeBoard(), ["F.Cu"], Region(0, 0, 10, 5), None)
     with pytest.raises(InputError, match="a width and a height"):
         draw_board(FakeBoard(), ["top"], Region(0, 0, 10, 0), None)
+
+
+def test_the_errors_near_the_first_one_are_in_the_picture():
+    region, shown = region_around([(100, 50), (120, 60), (200, 50), (130, 50)])
+    assert shown == [(100, 50), (120, 60)]
+    assert region == Region(96, 46, 28, 18)
+    assert region_around([(100, 50)])[0] == Region(93, 43, 14, 14)
+
+
+def test_the_marks_are_above_the_layers(monkeypatch):
+    pytest.importorskip("resvg_py")
+    drawn = []
+    monkeypatch.setattr(board_picture, "_plot", lambda board, layers: SVG)
+    monkeypatch.setattr(board_picture, "_png", drawn.append)
+    marks = Marks([((1, 1), (2, 1), 0.5)], [((2, 1), 1.5)], [(2, 1)])
+    draw_board(FakeBoard(), ["top"], Region(0, 0, 10, 5), marks=marks)
+    layers, copper = drawn[0].split("</g>")[0].split('<g stroke="#ffe000"')
+    assert "<rect" in layers
+    assert copper.count("<line") == 2 and 'stroke-width="1.5000"' in copper
+    assert '<circle cx="2.0000" cy="1.0000"' in drawn[0]

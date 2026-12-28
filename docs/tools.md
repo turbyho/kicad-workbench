@@ -64,8 +64,8 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   the zones keep their old fill.
 
 - `route_tracks` makes the change on a temporary copy of the board first, fills the zones and runs
-  the DRC. A path with a new error does not go to the board. The agent plans the path: the tool
-  has no automatic search for a path.
+  the DRC. A path with a new error does not go to the board: the answer has a picture of it, with
+  the errors in circles. The agent plans the path: the tool has no automatic search for a path.
 
 ## Changes
 

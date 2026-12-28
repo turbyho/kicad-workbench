@@ -1,13 +1,15 @@
 """The tools for the routing: the copper of a region, and new or removed tracks."""
 
 import asyncio
-from typing import Any, Required, TypedDict
+import dataclasses
+from typing import Required, TypedDict
 
+from fastmcp.utilities.types import Image
 from pydantic import ConfigDict, with_config
 
 from ..errors import InputError
 from ..server import mcp
-from ..utils.board_comparison import cut_nets, new_violations, ratsnest_text, violations_text
+from ..utils.board_comparison import cut_nets, ratsnest_text, violations_text
 from ..utils.board_edit import edit_board, save_board
 from ..utils.board_picture import Region
 from ..utils.board_reader import number, read_copper
@@ -114,26 +116,24 @@ def _done(applied: Applied) -> str:
     return ", ".join(parts)
 
 
-def _comparison(trial: Trial, made: list[Any]) -> str:
+def _comparison(trial: Trial) -> str:
     text = [ratsnest_text(trial.old_ratsnest, trial.new_ratsnest)]
     if trial.applied.locked:
         text.append(f"⚠️ {count_of(trial.applied.locked, 'locked item')} did not change.")
     if trial.applied.tracks and (cut := cut_nets(trial.old_ratsnest, trial.new_ratsnest)):
         nets = ", ".join(f"{net} ({count} more)" for net, count in cut.items())
         text.append(f"⚠️ These nets have more missing connections than before: {nets}.")
-    text.append(violations_text(trial.before, trial.after, made))
+    text.append(violations_text(trial.before, trial.after, trial.made))
     return "\n\n".join(text)
 
 
-def _route(project: str, change: Change, test_only: bool) -> str:
+def _route(project: str, change: Change, test_only: bool) -> list[Image | str] | str:
     found = find_board(project)
     with edit_board(found) as opened:
         trial = try_change(found, opened, change)
-        made = new_violations(trial.before, trial.after, zones=True)
-        errors = [violation for violation in made if violation.severity == "error"]
-        if errors:
+        if trial.errors:
             state = (
-                f"❌ Nothing changed: the change makes {count_of(len(errors), 'new error')} in the "
+                f"❌ Nothing changed: the change makes {count_of(len(trial.errors), 'new error')} in the "
                 "DRC. Change the path, then try again."
             )
         elif test_only:
@@ -149,22 +149,31 @@ def _route(project: str, change: Change, test_only: bool) -> str:
                     "step of Ctrl+Z of its own. The change is not saved: tell the user to save the "
                     "board."
                 )
-    return f"# {found.board.name}\n\n{state}\n\n{_comparison(trial, made)}"
+    text = f"# {found.board.name}\n\n{state}\n\n{_comparison(trial)}"
+    if not (picture := trial.picture):
+        return text
+    region = ", ".join(number(value) for value in dataclasses.astuple(picture.region))
+    text += (
+        f"\n\nThe picture shows the path that did not go to the board: the new copper in yellow, and "
+        f"{picture.errors} of {count_of(len(trial.errors), 'error')} in a circle. Layer "
+        f"{picture.layer}, region [{region}], seen from the front."
+    )
+    return [Image(data=picture.png, format="png"), text]
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def route_tracks(
     project: str,
     routes: list[RouteInput] | None = None,
     remove: list[RemovalInput] | None = None,
     test_only: bool = False,
-) -> str:
+) -> list[Image | str] | str:
     """Add the tracks and the vias of your paths to a board, and remove tracks.
 
     You plan the path, and KiCad examines it. The tool makes the change on a copy of the board
     first, fills the zones and runs the DRC with all rules of the project. A path with a new error
-    does not go to the board: the answer gives each error with its place. Thus an attempt is
-    cheap, and a wrong path is no damage.
+    does not go to the board: the answer gives each error with its place, and a picture
+    of the wrong path. Thus an attempt is cheap, and a wrong path is no damage.
 
     How to route:
 
@@ -211,7 +220,8 @@ async def route_tracks(
 
     Returns:
         The state of the change, the ratsnest before and after (for a path that did not go to the
-        board: with that path), and the new violations of the DRC.
+        board: with that path), and the new violations of the DRC. For a refused path also a PNG
+        image of the path and the errors.
     """
     try:
         change = Change(

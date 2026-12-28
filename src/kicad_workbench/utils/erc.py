@@ -8,17 +8,10 @@ The task gives only the UUIDs of the items of a violation. Here, the items of th
 give their texts.
 """
 
-import time
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from typing import Any
 
-from .session import KicadError
-
-TASK_POLL = 0.05
-
-EXCLUDED = "excluded"
-SEVERITIES = ("error", "warning", EXCLUDED)
+from .violations import CheckResult, Violation, run_task, severity_of
 
 # The rules that have an other name in the API (ErcErrorType) than in the project file and in
 # the report of kicad-cli. All other rules have the same name.
@@ -47,27 +40,7 @@ RULE_NAMES = {
 }
 
 
-@dataclass(frozen=True)
-class Violation:
-    """A violation of the ERC. The position is the position of its marker on the sheet, in mm."""
-
-    severity: str
-    rule: str
-    description: str
-    sheet: str
-    position: tuple[float, float]
-    items: list[str]
-
-
-@dataclass(frozen=True)
-class ErcResult:
-    """The violations, and the number of the checks that the project ignores."""
-
-    violations: list[Violation] = field(default_factory=list)
-    ignored_count: int = 0
-
-
-def check_schematic(schematic: Any) -> ErcResult:
+def check_schematic(schematic: Any) -> CheckResult:
     """Let KiCad run the ERC of an open schematic.
 
     A window shows the markers of this ERC, as after its own ERC.
@@ -78,28 +51,18 @@ def check_schematic(schematic: Any) -> ErcResult:
     Raises:
         KicadError: The ERC did not complete.
     """
-    from kipy.proto.common import tasks_pb2 as tasks
     from kipy.proto.schematic import schematic_tasks_pb2 as erc
 
-    send = schematic.client.send
-    start = erc.StartErcTask(document=schematic.document)
-    token = send(start, tasks.StartTaskResponse).token
-    query = tasks.GetTaskStatus(token=token)
-    while (status := send(query, tasks.TaskStatusResponse)).state == tasks.TS_RUNNING:
-        time.sleep(TASK_POLL)
-    if status.state != tasks.TS_COMPLETED:
-        reason = status.error_message or f"its state is {tasks.TaskState.Name(status.state)}"
-        raise KicadError(f"The ERC of KiCad did not complete: {reason}")
-    result = send(erc.GetErcTaskResult(token=token), erc.ErcTaskResult)
+    client = schematic.client
+    token = run_task(client, erc.StartErcTask(document=schematic.document), "ERC")
+    result = client.send(erc.GetErcTaskResult(token=token), erc.ErcTaskResult)
     texts = _item_texts(schematic) if result.violations else {}
-    return ErcResult(
+    return CheckResult(
         [_violation(marker, texts) for marker in result.violations], result.ignored_count
     )
 
 
 def _violation(marker: Any, texts: dict[tuple[str, str], str]) -> Violation:
-    from kipy.proto.common.types.base_types_pb2 import RS_ERROR, RS_WARNING
-
     paths = [marker.main_item_sheet_path, marker.aux_item_sheet_path]
     default = marker.main_item_sheet_path
     if not default.path:
@@ -109,12 +72,8 @@ def _violation(marker: Any, texts: dict[tuple[str, str], str]) -> Violation:
         path = paths[number] if number < len(paths) and paths[number].path else default
         text = texts.get((_path_key(path), item.value)) or texts.get(("", item.value))
         items.append(text or f"Item {item.value}")
-    if marker.excluded:
-        severity = EXCLUDED
-    else:
-        severity = {RS_ERROR: "error", RS_WARNING: "warning"}.get(marker.severity, "other")
     return Violation(
-        severity=severity,
+        severity=severity_of(marker),
         rule=_rule(marker.error_type),
         description=marker.description,
         sheet=default.path_human_readable or "/",

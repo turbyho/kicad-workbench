@@ -11,11 +11,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .net_names import shown_name
 from .schematic_reader import natural_key
 from .session import KicadError
 from .variants import variants_of
 
 NM = 1_000_000
+
+
+FRONT, BACK = "front", "back"
 
 
 @dataclass(frozen=True)
@@ -136,7 +140,7 @@ def _footprint(item: Any) -> Footprint:
         reference=item.reference_field.text.value,
         value=item.value_field.text.value,
         name=str(item.definition.id),
-        side="back" if item.layer == BoardLayer.BL_B_Cu else "front",
+        side=BACK if item.layer == BoardLayer.BL_B_Cu else FRONT,
         x=_mm(item.position.x),
         y=_mm(item.position.y),
         rotation=item.orientation.degrees,
@@ -171,7 +175,7 @@ def _pad(item: Any, names: dict[Any, str]) -> Pad:
     hole = [number(_mm(value)) for value in (drill.x, drill.y) if value]
     return Pad(
         number=item.number,
-        net=item.net.name,
+        net=shown_name(item.net.name),
         x=_mm(item.position.x),
         y=_mm(item.position.y),
         size=f"{number(_mm(size.x))} x {number(_mm(size.y))}",
@@ -202,7 +206,7 @@ def read_nets(board: Any) -> list[BoardNet]:
     for item in items:
         found = classes.get(item.name)
         parts = list(found.proto.constituents) or [found.name] if found else []
-        nets[item.name] = BoardNet(item.name, ", ".join(parts))
+        nets[item.name] = BoardNet(shown_name(item.name), ", ".join(parts))
     track_layers, zone_layers = defaultdict(set), defaultdict(set)
     references = {f.id.value: f.reference_field.text.value for f in board.get_footprints()}
     for pad in board.get_pads():
@@ -216,16 +220,16 @@ def read_nets(board: Any) -> list[BoardNet]:
             net.tracks += 1
             net.length += _mm(track.length())
             net.widths.add(_mm(track.width))
-            track_layers[net.name].add(track.layer)
+            track_layers[track.net.name].add(track.layer)
     for via in board.get_vias():
         if net := nets.get(via.net.name):
             net.vias += 1
     for zone in board.get_zones():
         if zone.type == ZoneType.ZT_COPPER and zone.net and (net := nets.get(zone.net.name)):
-            zone_layers[net.name] |= set(zone.layers)
-    for net in nets.values():
-        net.layers = [name for layer, name in names.items() if layer in track_layers[net.name]]
-        net.zone_layers = [name for layer, name in names.items() if layer in zone_layers[net.name]]
+            zone_layers[zone.net.name] |= set(zone.layers)
+    for key, net in nets.items():
+        net.layers = [name for layer, name in names.items() if layer in track_layers[key]]
+        net.zone_layers = [name for layer, name in names.items() if layer in zone_layers[key]]
     return sorted(nets.values(), key=lambda net: natural_key(net.name))
 
 

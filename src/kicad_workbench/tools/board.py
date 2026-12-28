@@ -1,11 +1,16 @@
-"""The tools that read a board: its general data, its footprints and its nets."""
+"""The tools that read a board: its general data, its footprints, its nets, the DRC, the
+ratsnest and the picture."""
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
+
+from fastmcp.utilities.types import Image
 
 from ..errors import InputError
 from ..server import mcp
+from ..utils.board_picture import Region, default_layers, draw_board, full_region
 from ..utils.board_reader import (
     BoardInfo,
     Footprint,
@@ -17,9 +22,13 @@ from ..utils.board_reader import (
 )
 from ..utils.counts import count_of
 from ..utils.documents import find_board
-from ..utils.session import open_board
+from ..utils.drc import check_board, limited_rules, load_footprint_libraries
+from ..utils.ratsnest import read_ratsnest
+from ..utils.schematic_reader import natural_key
+from ..utils.session import OpenDocument, open_board
 from ..utils.tables import cell, matches, page, table
 from ..utils.tool_errors import error_answer
+from ..utils.violations import report
 
 
 def _read(project: str, read: Callable[[Any], str]) -> str:
@@ -273,3 +282,175 @@ async def list_board_nets(project: str, match: str = "", start: int = 1) -> str:
         return page([*titles, "Vias", "Zone layers"], rows, len(nets), "net", start)
 
     return await _answer(project, read)
+
+
+def _drc_text(opened: OpenDocument, match: str, start: int) -> str:
+    if not opened.source.in_window:  # A window loads its libraries itself.
+        load_footprint_libraries(opened.kicad)
+    result = check_board(opened.api)
+    text = report(result, "Board Setup", match, start)
+    if rules := limited_rules(result):
+        text = (
+            f"⚠️ KiCad stops to count the violations of one rule at a limit: {', '.join(rules)} "
+            f"can have more violations than the table shows.\n\n{text}"
+        )
+    return text
+
+
+@mcp.tool()
+async def run_drc(project: str, match: str = "", start: int = 1) -> str:
+    """Run the design rules check (DRC) of KiCad 11 on a board.
+
+    The tool changes no file (the source of the data: see get_board_info). When a window of
+    KiCad has the board open and its API is on, that window runs the DRC, also on the changes
+    that are not saved, and it shows the new markers. The rules, the severities and the
+    exclusions come from the project.
+
+    - "unconnected_items" are the connections that have no copper: one violation for each line
+      of the ratsnest.
+    - "courtyards_overlap" are two footprints that are too near to each other.
+    - "lib_footprint_issues" and "lib_footprint_mismatch" compare the board with the libraries of
+      this computer. They tell also about a library that is not in the library tables here.
+    - The check uses the zones with the fill that they have now. After a change of the board, the
+      fill can be old.
+    - The tool does not compare the board with the schematic.
+
+    Args:
+        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
+            or the project folder.
+        match: Only the violations with this severity (error, warning, excluded), rule or item.
+            It must match the full text; * is any text and ? is one character ("error",
+            "silk_*", "*U3*", "*[GND]*"). Upper case and lower case are equal. Empty: all
+            violations.
+        start: The first row of the answer. One answer has up to 200 rows.
+
+    Returns:
+        The numbers of the errors, the warnings and the excluded violations (the user accepted
+        these in KiCad) and of the checks that the project ignores, the number of the violations of
+        each rule, and a table of the violations, the errors first. The position is the marker,
+        in mm from the top left corner of the page, Y downwards.
+    """
+
+    def run() -> str:
+        found = find_board(project)
+        with open_board(found) as opened:
+            text = _drc_text(opened, match, start)
+            return f"# DRC of {found.board.name}\n\n{opened.source.text()}\n\n{text}"
+
+    try:
+        return await asyncio.to_thread(run)
+    except Exception as error:
+        return error_answer(error, "Error running the DRC")
+
+
+def _ratsnest_text(board: Any, match: str, start: int) -> str:
+    ratsnest = read_ratsnest(board, check_board(board))
+    crossed = defaultdict(set)
+    crossings = ratsnest.crossings()
+    for one, other in crossings:
+        crossed[one.items, one.start].add(other.net)
+        crossed[other.items, other.start].add(one.net)
+    found = sorted(ratsnest.connections, key=lambda c: (natural_key(c.net), c.length))
+    rows = []
+    for connection in found:
+        others = sorted(crossed[connection.items, connection.start], key=natural_key)
+        ends = [item.removesuffix(f" [{connection.net}]") for item in connection.items]
+        if matches(match, connection.net, *ends, *others):
+            length = f"{connection.length:.1f}" if connection.start else ""
+            rows.append([connection.net, *ends, length, ", ".join(others)])
+    text = (
+        f"{count_of(len(found), 'missing connection')}, {ratsnest.length:.1f} mm, "
+        f"{count_of(len(crossings), 'crossing')}."
+    )
+    if not found:
+        return f"✅ {text}"
+    titles = ["Net", "From", "To", "Length (mm)", "Crosses"]
+    return f"{text}\n\n{page(titles, rows, len(found), 'connection', start)}"
+
+
+@mcp.tool()
+async def get_ratsnest(project: str, match: str = "", start: int = 1) -> str:
+    """Give the connections of a board that have no copper, and the nets that they cross.
+
+    Use it for the placement and before the routing: long connections and crossings show the
+    parts that are at a bad place or have a bad rotation. When nets cross at pins that are equal in
+    the circuit (the channels of a level shifter, the free GPIOs of an MCU), a swap of the pins in
+    the schematic can remove the crossing. Read in the datasheet which pins are equal, and ask
+    the user: for an MCU, the firmware must change too.
+
+    The connections come from the DRC of KiCad (see run_drc: a window shows its markers). KiCad
+    gives not more than 499. A connection is a straight line between the nearest ends. Two lines
+    of one net are no crossing.
+
+    Args:
+        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
+            or the project folder.
+        match: Only the connections with this net, item or crossed net. It must match the full
+            text; * is any text and ? is one character ("*SDA", "Pad U1.*"). Upper case and lower
+            case are equal. Empty: all connections.
+        start: The first row of the answer. One answer has up to 200 rows.
+
+    Returns:
+        The number of the connections, the sum of their lengths and the number of the crossings, and
+        a table with the two ends of each connection, its length and the nets that it crosses. A
+        connection to a zone has no length.
+    """
+    return await _answer(project, lambda board: _ratsnest_text(board, match, start))
+
+
+@mcp.tool(output_schema=None)
+async def view_board(
+    project: str,
+    side: Literal["front", "back"] = "front",
+    layers: list[str] | None = None,
+    region: list[float] | None = None,
+    ratsnest: bool = True,
+) -> list[Image | str] | str:
+    """Give a picture of a board, to see the placement and the tracks.
+
+    KiCad plots the layers, with the colors of the board editor (the source of the data: see
+    get_board_info). The picture is always seen from the front, also for the back side: the
+    positions agree with the positions of the other tools, and the texts of the back are mirrored.
+
+    Look first at the full board, then at a region of 20 to 50 mm: there, the texts and the pads
+    are easy to read. The filled zones can hide the other layers. Then use F.Mask in place of
+    F.Cu: it shows only the pads.
+
+    Args:
+        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
+            or the project folder.
+        side: The side whose copper, silkscreen and courtyards the picture shows.
+        layers: The names of the layers in place of the layers of the side, the last one on top,
+            for example ["B.Cu", "F.Cu", "F.Silkscreen", "Edge.Cuts"]. get_board_info gives the
+            names.
+        region: The part of the board in mm: [left, top, width, height]. Empty: the outline and
+            all footprints.
+        ratsnest: Draw the missing connections as white lines. KiCad runs its DRC for this.
+
+    Returns:
+        The PNG image, and a text with its region and its layers.
+    """
+
+    def draw() -> list[Image | str]:
+        found = find_board(project)
+        if region is not None and len(region) != 4:
+            raise InputError("The region has 4 numbers: left, top, width, height.")
+        with open_board(found) as opened:
+            board = opened.api
+            names = layers or default_layers(board, side)
+            part = Region(*region) if region else full_region(board)
+            lines = read_ratsnest(board, check_board(board)) if ratsnest else None
+            png = draw_board(board, names, part, lines)
+            source = opened.source.text()
+        place = ", ".join(number(value) for value in (part.left, part.top))
+        text = (
+            f"# {found.board.name}\n\n{source}\n\n- Region: {number(part.width)} x "
+            f"{number(part.height)} mm, the top left corner at {place}\n- Layers: "
+            f"{', '.join(names)}\n- Seen from the front"
+        )
+        return [Image(data=png, format="png"), text]
+
+    try:
+        return await asyncio.to_thread(draw)
+    except Exception as error:
+        return error_answer(error, "Error drawing the board")

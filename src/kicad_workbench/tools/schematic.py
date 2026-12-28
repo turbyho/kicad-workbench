@@ -1,18 +1,18 @@
 """The tools that read a schematic: its sheets, its components, its nets and its ERC."""
 
 import asyncio
-from collections import Counter
 from collections.abc import Callable
 
 from ..errors import InputError
 from ..server import mcp
 from ..utils.counts import count_of
 from ..utils.documents import find_project
-from ..utils.erc import SEVERITIES, ErcResult, Violation, check_schematic
+from ..utils.erc import check_schematic
 from ..utils.schematic_reader import Component, Net, Netlist, natural_key, read_netlist
 from ..utils.session import Source, open_schematic
 from ..utils.tables import cell, matches, page, table
 from ..utils.tool_errors import error_answer
+from ..utils.violations import CheckResult, report
 
 
 def _read(project: str) -> tuple[str, Source, Netlist]:
@@ -219,35 +219,10 @@ async def list_nets(project: str, match: str = "", start: int = 1) -> str:
     return await _answer(project, write)
 
 
-def _check(project: str) -> tuple[str, Source, ErcResult]:
+def _check(project: str) -> tuple[str, Source, CheckResult]:
     found = find_project(project)
     with open_schematic(found) as opened:
         return found.name, opened.source, check_schematic(opened.api)
-
-
-def _violation_key(violation: Violation) -> tuple:
-    """The errors first, then the warnings; the same order in each run."""
-    rank = SEVERITIES.index(violation.severity) if violation.severity in SEVERITIES else 0
-    place = (natural_key(violation.sheet), violation.position, violation.items)
-    return (rank, violation.rule, *place)
-
-
-def _erc_numbers(result: ErcResult) -> str:
-    """The numbers of the violations and of the checks that did not count."""
-    numbers = Counter(violation.severity for violation in result.violations)
-    text = f"{count_of(numbers['error'], 'error')}, {count_of(numbers['warning'], 'warning')}, "
-    text += f"{count_of(numbers['excluded'], 'excluded violation')}."
-    other = len(result.violations) - sum(numbers[name] for name in SEVERITIES)
-    if other:
-        text += f" ⚠️ {count_of(other, 'violation')} with an unknown severity."
-    if not numbers["error"] and not numbers["warning"] and not other:
-        text = f"✅ {text}"
-    if result.ignored_count:
-        text += (
-            f"\n\nThe project ignores {count_of(result.ignored_count, 'check')} "
-            "(severity Ignore in Schematic Setup)."
-        )
-    return text
 
 
 @mcp.tool()
@@ -279,20 +254,7 @@ async def run_erc(project: str, match: str = "", start: int = 1) -> str:
     """
     try:
         name, source, result = await asyncio.to_thread(_check, project)
-        text = f"# ERC of {name}\n\n{source.text()}\n\n{_erc_numbers(result)}"
-        found = sorted(result.violations, key=_violation_key)
-        if not found:
-            return text
-        rules = Counter((violation.severity, violation.rule) for violation in found)
-        numbers = [[severity, rule, str(count)] for (severity, rule), count in rules.items()]
-        rows = [
-            [v.severity, v.rule, v.description, v.sheet]
-            + ["{:g}, {:g}".format(*v.position), "; ".join(v.items)]
-            for v in found
-            if matches(match, v.severity, v.rule, v.sheet, *v.items)
-        ]
-        titles = ["Severity", "Rule", "Description", "Sheet", "Position", "Items"]
-        listed = page(titles, rows, len(found), "violation", start)
-        return f"{text}\n\n{table(['Severity', 'Rule', 'Count'], numbers)}\n\n{listed}"
+        listed = report(result, "Schematic Setup", match, start)
+        return f"# ERC of {name}\n\n{source.text()}\n\n{listed}"
     except Exception as error:
         return error_answer(error, "Error running the ERC")

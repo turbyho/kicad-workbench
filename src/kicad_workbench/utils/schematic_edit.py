@@ -5,7 +5,7 @@ sees it, and saves it or removes it with Ctrl+Z. With no window, the server save
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -50,16 +50,20 @@ def sheet_files(project: Project, sheet: Any, parent: Path | None = None) -> set
     return files
 
 
-def _check_format(project: Project, schematic: Any) -> None:
-    root = next(iter(schematic.iter_sheets()))
-    old = sorted(f for f in sheet_files(project, root) if format_of(f) <= KICAD_10_FORMAT)
+def check_format(files: Iterable[Path], document: str) -> None:
+    """Refuse the files of a document ("schematic", "board") in an older format.
+
+    Raises:
+        InputError: A file has the format of KiCad 10 or older.
+    """
+    old = sorted(file for file in files if format_of(file) <= KICAD_10_FORMAT)
     if not old:
         return
     names = ", ".join(file.name for file in old[:5])
     if len(old) > 5:
         names += f" and {len(old) - 5} more"
     raise InputError(
-        f"The schematic has the format of KiCad 10 or older ({names}). A save with KiCad 11 "
+        f"The {document} has the format of KiCad 10 or older ({names}). A save with KiCad 11 "
         "converts it, and KiCad 10 cannot open it after that. The tool changed nothing. Ask the "
         "user which one is correct:\n"
         "- The project moves to KiCad 11: call convert_project, then call this tool again.\n"
@@ -68,10 +72,15 @@ def _check_format(project: Project, schematic: Any) -> None:
     )
 
 
-def _check_lock(project: Project) -> None:
-    if is_locked(project.schematic):
+def check_lock(file: Path) -> None:
+    """Refuse a file that a window with no API has open.
+
+    Raises:
+        InputError: A window has the file open.
+    """
+    if is_locked(file):
         raise InputError(
-            f"A window of KiCad has {project.schematic.name} open, but its API does not answer. "
+            f"A window of KiCad has {file.name} open, but its API does not answer. "
             "The tool changed nothing, because the window would write over the change. The user "
             "enables the API in KiCad (Preferences, Plugins) or closes each open dialog. The "
             "window can stay open."
@@ -89,8 +98,9 @@ def edit_schematic(project: Project) -> Iterator[OpenDocument]:
     """
     with open_schematic(project) as opened:
         if not opened.source.in_window:
-            _check_lock(project)
-        _check_format(project, opened.api)
+            check_lock(project.schematic)
+        root = next(iter(opened.api.iter_sheets()))
+        check_format(sheet_files(project, root), "schematic")
         yield opened
 
 
@@ -98,6 +108,6 @@ def save_files(project: Project, opened: OpenDocument) -> bool:
     """Save the changed schematic when no window has it open. Return True after a save."""
     if opened.source.in_window:
         return False
-    _check_lock(project)
+    check_lock(project.schematic)
     opened.api.save()
     return True

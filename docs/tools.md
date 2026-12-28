@@ -1,7 +1,7 @@
 # Tools
 
 Version 1.0 is in development. It reads a schematic and a board, changes the fields and the attributes of
-the components, adds variants, and converts a project of an older version.
+the components, adds variants, places the footprints of a board, and converts a project of an older version.
 
 | Tool | Content |
 |---|---|
@@ -20,6 +20,11 @@ the components, adds variants, and converts a project of an older version.
 | `list_footprints(project, match?, start?)` | The footprints with their side, position, rotation and marks (locked, DNP, not in BOM and others) |
 | `get_footprint(project, reference)` | The fields of one footprint, and its pads with their nets and positions |
 | `list_board_nets(project, match?, start?)` | The nets with their net class, pads, tracks, length, widths, layers, vias and zones |
+| `run_drc(project, match?, start?)` | The design rules check of KiCad: the numbers for each rule, and the violations with their position and items |
+| `get_ratsnest(project, match?, start?)` | The connections that have no copper, with their ends, their length and the nets that they cross |
+| `view_board(project, side?, layers?, region?, ratsnest?)` | A picture (PNG) of the board or of a part of it, with the ratsnest |
+| `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |
+| `move_footprints(project, references, dx?, dy?, rotation?, around?)` | Move and turn a group of footprints as one part |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
 A tool call that takes longer than 20 s becomes a background job. The answer starts with
@@ -37,8 +42,8 @@ the schematic or the board through KiCad 11:
 - Else the server starts `kicad-cli api-server` for the call. The result is the state of the
   files. A tool that only reads changes no file.
 
-When a window has the schematic open, `run_erc` starts the ERC in that window, and the window
-shows the new markers.
+When a window has the document open, `run_erc` and `run_drc` start the check in that window,
+and the window shows the new markers.
 
 The line "Source" of the answer of a tool that reads tells which one it is.
 
@@ -48,12 +53,19 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 - The positions are in millimeters from the top left corner of the page, and Y increases
   downwards, as in the board editor.
 - The length of a net is the sum of its tracks, with no height of the vias.
-- The tools do no DRC: a net with tracks is not always complete.
+- A net with tracks is not always complete: `run_drc` gives the missing connections
+  ("unconnected_items").
+
+- The picture is always seen from the front. Thus its positions agree with the other tools.
+- After a placement, the answer compares the ratsnest (the number, the length, the crossings) and
+  gives the violations of the DRC that the change made. The tracks do not move with a footprint, and
+  the zones keep their old fill.
 
 ## Changes
 
-- When a window has the schematic open, the change goes into that window as one step of
-  Ctrl+Z. It is not saved: save the schematic in KiCad.
+- When a window has the document open, the change goes into that window as one step of
+  Ctrl+Z. It is not saved: save the document in KiCad. A footprint that goes to the other side of
+  the board makes one more step.
 - With no window, the tool saves the files.
 - When a window has the schematic open and its API does not answer, the tool refuses the
   change.

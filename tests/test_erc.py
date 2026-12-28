@@ -3,8 +3,8 @@
 import pytest
 
 from kicad_workbench.utils import erc
-from kicad_workbench.utils.erc import ErcResult, Violation
 from kicad_workbench.utils.session import KicadError
+from kicad_workbench.utils.violations import CheckResult, Violation
 
 pytest.importorskip("kipy.schematic", reason="needs kicad-python for KiCad 11")
 
@@ -78,7 +78,7 @@ def test_the_items_have_the_names_of_their_sheet():
     found.main_item_sheet_path.CopyFrom(path("/b/", "r", "b"))
     found.aux_item_sheet_path.CopyFrom(path("/a/", "r", "a"))
     result = erc.check_schematic(FakeSchematic([found]))
-    assert result == ErcResult(
+    assert result == CheckResult(
         [
             Violation(
                 severity="error",

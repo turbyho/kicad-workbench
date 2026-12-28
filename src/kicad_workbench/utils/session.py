@@ -57,11 +57,12 @@ class Source:
 
 @dataclass(frozen=True)
 class OpenDocument:
-    """A schematic or a board of kicad-python (kipy.schematic.Schematic, kipy.board.Board) and
-    the source of its data."""
+    """A schematic or a board of kicad-python (kipy.schematic.Schematic, kipy.board.Board), the
+    source of its data, and the KiCad that has it open (kipy.KiCad)."""
 
     api: Any
     source: Source
+    kicad: Any = None
 
 
 def import_kipy() -> Any:
@@ -177,7 +178,7 @@ def _open(project: Project, file: Path, document: str) -> Iterator[OpenDocument]
             )
         else:
             source = Source(False, locked=is_locked(file), document=document)
-        yield OpenDocument(api, source)
+        yield OpenDocument(api, source, kicad)
     except (KiCadError, TimeoutError) as error:
         raise KicadError(f"KiCad refused a request for {file}: {error}") from error
     finally:

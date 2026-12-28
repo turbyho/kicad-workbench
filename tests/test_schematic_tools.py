@@ -6,9 +6,9 @@ import pytest
 
 from kicad_workbench.tools import schematic as tools
 from kicad_workbench.utils import tables
-from kicad_workbench.utils.erc import ErcResult, Violation
 from kicad_workbench.utils.schematic_reader import parse_netlist
 from kicad_workbench.utils.session import Source
+from kicad_workbench.utils.violations import CheckResult, Violation
 
 NETLIST = """<?xml version="1.0" encoding="utf-8"?>
 <export version="E">
@@ -130,7 +130,7 @@ async def test_an_error_of_the_path(tmp_path):
 @pytest.fixture
 def check(monkeypatch):
     def use(*violations, ignored=0):
-        result = ErcResult(list(violations), ignored)
+        result = CheckResult(list(violations), ignored)
         monkeypatch.setattr(tools, "_check", lambda project: ("demo", Source(True, True), result))
 
     return use

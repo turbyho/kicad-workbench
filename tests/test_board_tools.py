@@ -165,6 +165,15 @@ def test_the_copper_of_the_nets(board):
     assert ground.zone_layers == ["In1.Cu", "B.Cu"] and ground.tracks == 0
 
 
+def test_the_name_of_a_net_is_the_one_of_the_editors(board):
+    board.pads[0].proto.net.name = board.tracks[0].proto.net.name = "A{slash}B"
+    net = Net()
+    net.proto.name = "A{slash}B"
+    board.get_nets = lambda: [net]
+    (found,) = read_nets(board)
+    assert (found.name, found.pads, found.tracks, found.layers) == ("A/B", 1, 1, ["B.Cu"])
+
+
 async def test_a_net_is_found_by_its_name_and_its_pads(board):
     text = await tools.list_board_nets("x")
     assert "| EN | Fast, Default | 2 | 2 | 2.5 | 0.15 | F.Cu, B.Cu | 1 |  |" in text

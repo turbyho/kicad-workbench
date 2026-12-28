@@ -1,6 +1,7 @@
-"""The tools that read a schematic: its sheets, its components and its nets."""
+"""The tools that read a schematic: its sheets, its components, its nets and its ERC."""
 
 import asyncio
+from collections import Counter
 from collections.abc import Callable
 from fnmatch import fnmatchcase
 
@@ -8,6 +9,7 @@ from ..errors import InputError
 from ..server import mcp
 from ..utils.counts import count_of
 from ..utils.documents import find_project
+from ..utils.erc import SEVERITIES, ErcResult, Violation, check_schematic
 from ..utils.schematic_reader import Component, Net, Netlist, natural_key, read_netlist
 from ..utils.session import Source, open_schematic
 from ..utils.tool_errors import error_answer
@@ -250,3 +252,82 @@ async def list_nets(project: str, match: str = "", start: int = 1) -> str:
         return _page(titles, rows, len(netlist.nets), "net", start)
 
     return await _answer(project, write)
+
+
+def _check(project: str) -> tuple[str, Source, ErcResult]:
+    found = find_project(project)
+    with open_schematic(found) as opened:
+        return found.name, opened.source, check_schematic(opened.api)
+
+
+def _violation_key(violation: Violation) -> tuple:
+    """The errors first, then the warnings; the same order in each run."""
+    rank = SEVERITIES.index(violation.severity) if violation.severity in SEVERITIES else 0
+    place = (natural_key(violation.sheet), violation.position, violation.items)
+    return (rank, violation.rule, *place)
+
+
+def _erc_numbers(result: ErcResult) -> str:
+    """The numbers of the violations and of the checks that did not count."""
+    numbers = Counter(violation.severity for violation in result.violations)
+    text = f"{count_of(numbers['error'], 'error')}, {count_of(numbers['warning'], 'warning')}, "
+    text += f"{count_of(numbers['excluded'], 'excluded violation')}."
+    other = len(result.violations) - sum(numbers[name] for name in SEVERITIES)
+    if other:
+        text += f" ⚠️ {count_of(other, 'violation')} with an unknown severity."
+    if not numbers["error"] and not numbers["warning"] and not other:
+        text = f"✅ {text}"
+    if result.ignored_count:
+        text += (
+            f"\n\nThe project ignores {count_of(result.ignored_count, 'check')} "
+            "(severity Ignore in Schematic Setup)."
+        )
+    return text
+
+
+@mcp.tool()
+async def run_erc(project: str, match: str = "", start: int = 1) -> str:
+    """Run the electrical rules check (ERC) of KiCad 11 on a full schematic.
+
+    The tool changes no file (the source of the data: see get_schematic_info). When a window of
+    KiCad has the schematic open and its API is on, that window runs the ERC, also on the
+    changes that are not saved, and it shows the new markers. The severities, the pin conflicts
+    and the exclusions come from the project.
+
+    KiCad checks the schematic against the libraries of this computer: "lib_symbol_issues" and
+    "footprint_link_issues" tell also about a library that is not in the library tables here.
+
+    Args:
+        project: The path of the project file (.kicad_pro), the schematic, the board or the
+            project folder.
+        match: Only the violations with this severity (error, warning, excluded), rule, sheet
+            or item. It must match the full text; * is any text and ? is one character
+            ("error", "pin_*", "*Symbol U3 *"). Upper case and lower case are equal. Empty:
+            all violations.
+        start: The first row of the answer. One answer has up to 200 rows.
+
+    Returns:
+        The numbers of the errors, the warnings and the excluded violations (the user accepted
+        these in KiCad) and of the checks that the project ignores, the number of the violations of
+        each rule, and a table of the violations, the errors first. The position is the marker
+        on the sheet, in mm.
+    """
+    try:
+        name, source, result = await asyncio.to_thread(_check, project)
+        text = f"# ERC of {name}\n\n{source.text()}\n\n{_erc_numbers(result)}"
+        found = sorted(result.violations, key=_violation_key)
+        if not found:
+            return text
+        rules = Counter((violation.severity, violation.rule) for violation in found)
+        numbers = [[severity, rule, str(count)] for (severity, rule), count in rules.items()]
+        rows = [
+            [v.severity, v.rule, v.description, v.sheet]
+            + ["{:g}, {:g}".format(*v.position), "; ".join(v.items)]
+            for v in found
+            if _matches(match, v.severity, v.rule, v.sheet, *v.items)
+        ]
+        titles = ["Severity", "Rule", "Description", "Sheet", "Position", "Items"]
+        page = _page(titles, rows, len(found), "violation", start)
+        return f"{text}\n\n{_table(['Severity', 'Rule', 'Count'], numbers)}\n\n{page}"
+    except Exception as error:
+        return error_answer(error, "Error running the ERC")

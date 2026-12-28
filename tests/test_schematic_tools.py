@@ -3,6 +3,7 @@
 import pytest
 
 from kicad_workbench.tools import schematic as tools
+from kicad_workbench.utils.erc import ErcResult, Violation
 from kicad_workbench.utils.schematic_reader import parse_netlist
 from kicad_workbench.utils.session import Source
 
@@ -111,3 +112,46 @@ async def test_an_error_of_the_path(tmp_path):
     assert (await tools.list_nets(str(tmp_path / "no.kicad_pro"))).startswith(
         "❌ The file does not exist"
     )
+
+
+@pytest.fixture
+def check(monkeypatch):
+    def use(*violations, ignored=0):
+        result = ErcResult(list(violations), ignored)
+        monkeypatch.setattr(tools, "_check", lambda project: ("demo", Source(True, True), result))
+
+    return use
+
+
+def violation(severity, rule="r", item="Symbol U3 pin 4 [EN]", sheet="/"):
+    return Violation(severity, rule, "Text", sheet, (1.27, 100.0), [item, "Wire"])
+
+
+async def test_the_errors_are_first(check):
+    check(violation("excluded"), violation("warning", "w"), violation("error", "e"), ignored=1)
+    text = await tools.run_erc("x")
+    assert "1 error, 1 warning, 1 excluded violation." in text and "✅" not in text
+    assert "The project ignores 1 check (severity Ignore" in text
+    assert "the open window of KiCad (with changes that are not saved)" in text
+    row = "| error | e | Text | / | 1.27, 100 | Symbol U3 pin 4 [EN]; Wire |"
+    assert (
+        text.index(row) < text.index("| warning | w | Text") < text.index("| excluded | r | Text")
+    )
+
+
+async def test_a_match_is_for_a_severity_a_rule_or_an_item(check):
+    check(violation("error", "e", "Symbol U30 pin 1"), violation("warning", "w"))
+    for pattern in ("ERROR", "e", "*symbol u30 *"):
+        assert "2 violations, 1 with a match." in await tools.run_erc("x", match=pattern)
+    assert "No match in 2 violations." in await tools.run_erc("x", match="U3")
+
+
+async def test_no_error_and_no_warning(check):
+    check(ignored=3)
+    text = await tools.run_erc("x")
+    assert "✅ 0 errors, 0 warnings, 0 excluded violations." in text and "ignores 3 checks" in text
+    check(violation("excluded"))
+    assert "✅ 0 errors, 0 warnings, 1 excluded violation." in await tools.run_erc("x")
+    check(violation("other"))
+    text = await tools.run_erc("x")
+    assert "✅" not in text and "⚠️ 1 violation with an unknown severity." in text

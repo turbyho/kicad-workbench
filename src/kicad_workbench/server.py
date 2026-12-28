@@ -8,7 +8,7 @@ from .version_check import VersionNotes
 mcp = FastMCP(
     name="kicad-workbench",
     instructions=f"""KiCad Workbench for KiCad 11. This version is in development: it reads a
-    schematic (sheets, components, nets) and changes nothing. For KiCad 10, the user
+    schematic (sheets, components, nets, ERC) and changes no file. For KiCad 10, the user
     installs "kicad-workbench<1".
 
     The user can keep the windows of KiCad open. The line "Source" of an answer tells if

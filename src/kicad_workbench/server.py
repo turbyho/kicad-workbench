@@ -9,8 +9,8 @@ mcp = FastMCP(
     name="kicad-workbench",
     instructions=f"""KiCad Workbench for KiCad 11. This version is in development: it reads a
     schematic (sheets, components, nets, ERC, BOM), writes the fields and the attributes of
-    its components, and converts a project of an older version. For KiCad 10, the user installs
-    "kicad-workbench<1".
+    its components, adds variants, and converts a project of an older version. For KiCad 10,
+    the user installs "kicad-workbench<1".
 
     The user can keep the windows of KiCad open. The line "Source" of an answer tells if
     the data comes from the open window (also the changes that are not saved) or from the

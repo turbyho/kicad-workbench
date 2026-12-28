@@ -1,11 +1,11 @@
 # Tools
 
 Version 1.0 is in development. It reads a schematic, changes the fields and the attributes of
-the components, and converts a project of an older version.
+the components, adds variants, and converts a project of an older version.
 
 | Tool | Content |
 |---|---|
-| `get_schematic_info(project)` | The sheets, and the numbers of the components and the nets |
+| `get_schematic_info(project)` | The sheets, the numbers of the components and the nets, and the variants |
 | `list_components(project, match?, start?)` | The components with their value, footprint, symbol and marks (DNP, not in BOM, not on board) |
 | `get_component(project, reference)` | All fields of one component, and its pins with their nets |
 | `list_nets(project, match?, start?)` | The nets with their net class and pins |
@@ -13,6 +13,7 @@ the components, and converts a project of an older version.
 | `export_bom(project, output_path?, fields?, group_by?, exclude_dnp?, variant?, start?)` | The bill of materials that KiCad makes, as a table and as a CSV file |
 | `set_symbol_fields(project, changes, variant?)` | Write the fields of components (Value, Footprint, MPN and all others), and give each field before and after |
 | `set_symbol_attributes(project, changes, variant?)` | Write the attributes of components: do not populate, not in the BOM, not on the board, not in the position files, not in the simulation |
+| `add_variant(project, name, description?)` | Add a variant to the design |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
@@ -48,8 +49,9 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   and KiCad 10 cannot open it after that. Use `convert_project` first.
 - The board gets the changes with "Update PCB from Schematic" in KiCad.
 - With `variant`, a change applies only to that variant of the design. A variant keeps its own
-  values when the default variant changes, and the answer names them. The tools do not add a
-  variant: add it in KiCad.
+  values when the default variant changes, and the answer names them.
+- `add_variant` adds a variant that is equal to the default variant. The board has its own list of
+  variants, and the tool does not change it.
 
 ## Confirmed parts
 

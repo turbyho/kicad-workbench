@@ -1,5 +1,7 @@
 """Tests of the read tools (tools/schematic.py) with a netlist in the format of KiCad 11."""
 
+from dataclasses import replace
+
 import pytest
 
 from kicad_workbench.tools import schematic as tools
@@ -57,7 +59,14 @@ async def test_the_sheets_and_the_numbers(read):
     text = await tools.get_schematic_info("x")
     assert "2 sheets, 2 components, 2 nets." in text
     assert "- DNP: 1 component\n- not in BOM: 1 component\n- not on board: 1 component" in text
-    assert "| / | demo.kicad_sch | Main \\| A |" in text
+    assert "| / | demo.kicad_sch | Main \\| A |" in text and "variants" not in text
+
+
+async def test_the_variants_of_the_design(monkeypatch):
+    netlist = replace(parse_netlist(NETLIST), variants={"Lite": "", "Pro": "With GPS"})
+    monkeypatch.setattr(tools, "_read", lambda project: ("demo", Source(False), netlist))
+    text = await tools.get_schematic_info("x")
+    assert "- The variants of the design: Lite, Pro (With GPS)" in text
 
 
 async def test_the_components_are_in_the_natural_order(read):

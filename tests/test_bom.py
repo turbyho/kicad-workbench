@@ -31,7 +31,7 @@ class FakeSchematic:
         self.text, self.symbols = text, symbols
 
     def get_variants(self):
-        return [SimpleNamespace(name="Lite")]
+        return [SimpleNamespace(name="Lite", description="")]
 
     def get_symbols(self):
         return self.symbols

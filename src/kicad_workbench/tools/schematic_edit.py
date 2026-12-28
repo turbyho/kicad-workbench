@@ -16,6 +16,7 @@ from ..utils.schematic_edit import edit_schematic, save_files
 from ..utils.session import Source
 from ..utils.tables import table
 from ..utils.tool_errors import error_answer
+from ..utils.variants import add_variant as add
 
 Write = FieldWrite | AttributeWrite
 Attribute = Literal[
@@ -201,5 +202,57 @@ async def set_symbol_attributes(
     try:
         result = await asyncio.to_thread(_write, project, changes, set_attributes, variant)
         return _answer(result, "attribute", variant, _attribute_texts)
+    except Exception as error:
+        return error_answer(error, "Error changing the schematic")
+
+
+def _add_variant(project: str, name: str, description: str) -> tuple[Project, dict[str, str], bool]:
+    found = find_project(project)
+    with edit_schematic(found) as opened:
+        variants = add(opened.api, name, description)
+        return found, variants, save_files(found, opened)
+
+
+@mcp.tool()
+async def add_variant(project: str, name: str, description: str = "") -> str:
+    """Add a variant to a design, for example "Lite" for a product with fewer components.
+
+    The new variant is equal to the default variant. Then write its differences with
+    set_symbol_attributes (for example dnp) and set_symbol_fields (for example MPN), with the name
+    of the variant.
+
+    The user can keep the window of the schematic open. When its API is on, the change goes into
+    that window as one step of Ctrl+Z, and the user saves it. The window shows the same variant as
+    before. With no window, the tool saves the schematic. The variant is in the project file. KiCad
+    can also remove old data from the schematic files at the first save after a conversion.
+
+    The tool refuses a name that a variant of the design has (the case of the letters makes no
+    different name), and a schematic in the format of KiCad 10 or older (ask the user if the
+    project moves to KiCad 11: convert_project). The board has its own list of variants: this tool
+    does not change it.
+
+    Args:
+        project: The path of the project file (.kicad_pro), the schematic, the board or the
+            project folder.
+        name: The name of the new variant.
+        description: A short text about the variant for the user. It can be empty.
+
+    Returns:
+        The state of the change (saved, or in the window), and all variants of the design.
+    """
+    try:
+        found, variants, saved = await asyncio.to_thread(_add_variant, project, name, description)
+        if saved:
+            state = f"added and saved: `{found.folder / found.name}.kicad_pro`"
+        else:
+            state = (
+                "added in the open window of KiCad, as one step of Ctrl+Z. The change is not "
+                "saved: tell the user to save the schematic."
+            )
+        rows = [[variant, text] for variant, text in variants.items()]
+        return (
+            f"# {found.name}\n\n✅ Variant {name!r} {state}\n\n"
+            f"{table(['Variant', 'Description'], rows)}"
+        )
     except Exception as error:
         return error_answer(error, "Error changing the schematic")

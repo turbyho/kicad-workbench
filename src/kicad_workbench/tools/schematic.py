@@ -62,8 +62,9 @@ async def get_schematic_info(project: str) -> str:
             project folder.
 
     Returns:
-        The sheets with their path, file and title, and the numbers of the components and of
-        the nets. A sheet file that the design uses two times has two sheets.
+        The sheets with their path, file and title, the numbers of the components and of the
+        nets, and the variants of the design with their descriptions. A sheet file that the design
+        uses two times has two sheets.
     """
 
     def write(netlist: Netlist) -> str:
@@ -75,6 +76,9 @@ async def get_schematic_info(project: str) -> str:
             number = sum(mark in marks for marks in marked)
             if number:
                 text += f"\n- {mark}: {count_of(number, 'component')}"
+        if netlist.variants:
+            names = [f"{n} ({cell(d)})" if d else n for n, d in netlist.variants.items()]
+            text += f"\n- The variants of the design: {', '.join(names)}"
         return f"{text}\n\n{table(['Sheet', 'File', 'Title'], rows)}"
 
     return await _answer(project, write)

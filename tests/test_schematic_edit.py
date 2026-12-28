@@ -22,13 +22,20 @@ def sheet(filename, *children):
 
 class FakeSchematic:
     def __init__(self, root):
-        self.root, self.saves = root, 0
+        self.root, self.saves, self.variants = root, 0, {"Lite": ""}
 
     def iter_sheets(self):
         yield self.root
 
     def save(self):
         self.saves += 1
+
+    def get_variants(self):
+        return [SimpleNamespace(name=n, description=d) for n, d in self.variants.items()]
+
+    def add_variant(self, name, description=None):
+        assert description != ""  # KiCad then loses the variant at the save.
+        self.variants[name] = description or ""
 
 
 @pytest.fixture
@@ -150,3 +157,28 @@ async def test_the_answer_for_attributes_of_a_variant(project, monkeypatch):
 async def test_the_answer_names_the_variants_that_keep_their_value(project, monkeypatch):
     text = await call(project, monkeypatch, FieldWrite("R1", "Value", "2k", "1k", ["Lite"]))
     assert "⚠️ The variant 'Lite' keeps its own, different value: R1 Value." in text
+
+
+async def test_a_new_variant_is_saved_only_with_no_window(project):
+    folder = str(project.project.folder)
+    text = await tools.add_variant(folder, "Pro", " With GPS ")
+    assert "✅ Variant 'Pro' added and saved: `" in text and "demo.kicad_pro`" in text
+    assert "| Lite |  |\n| Pro | With GPS |" in text and project.schematic.saves == 1
+    project.source = Source(True)
+    text = await tools.add_variant(folder, "Max", " ")
+    assert "✅ Variant 'Max' added in the open window" in text and "is not saved" in text
+    assert project.schematic.variants["Max"] == "" and project.schematic.saves == 1
+
+
+@pytest.mark.parametrize("name", ["", " Pro", "a\nb", "LITE"])
+async def test_a_wrong_name_of_a_variant_is_refused(project, name):
+    text = await tools.add_variant(str(project.project.folder), name)
+    assert text.startswith("❌") and list(project.schematic.variants) == ["Lite"]
+    assert ("has the variant 'Lite'" in text) == (name == "LITE")
+    assert project.schematic.saves == 0
+
+
+async def test_a_variant_that_kicad_does_not_add_is_an_error(project):
+    project.schematic.add_variant = lambda name, description: None
+    text = await tools.add_variant(str(project.project.folder), "Pro")
+    assert "KiCad did not add the variant 'Pro'" in text and project.schematic.saves == 0

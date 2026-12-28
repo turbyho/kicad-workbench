@@ -43,7 +43,7 @@ class FakeSchematic:
         return [copy.deepcopy(symbol) for symbol in self.sheets[sheet_path.number]]
 
     def get_variants(self):
-        return [SimpleNamespace(name="Lite"), SimpleNamespace(name="Pro")]
+        return [SimpleNamespace(name=name, description="") for name in ("Lite", "Pro")]
 
     def for_sheet(self, sheet):
         return FakeSchematic(*self.sheets, sheet=sheet.number, main=self)

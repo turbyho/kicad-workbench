@@ -11,6 +11,7 @@ from typing import Any
 
 from ..errors import InputError
 from .session import KicadError
+from .variants import variants_of
 
 
 @dataclass(frozen=True)
@@ -90,12 +91,12 @@ def find_units(
             component that is not in changes.
     """
     if variant:
-        variants = [item.name for item in schematic.get_variants()]
+        variants = variants_of(schematic)
         if variant not in variants:
             names = ", ".join(variants) or "none"
             raise InputError(
-                f"The design has no variant {variant!r}. Its variants: {names}. The user adds a "
-                "variant in KiCad."
+                f"The design has no variant {variant!r}. Its variants: {names}. When the "
+                "user wants a new variant, add it with add_variant."
             )
     placed = placed_symbols(schematic)
     units = {reference: _units(placed, reference) for reference in changes}

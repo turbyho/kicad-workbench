@@ -8,11 +8,12 @@ each net as "Update PCB from Schematic" gets them. A net of the items has only U
 import re
 import tempfile
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from .session import KicadError
+from .variants import variants_of
 
 # The fields that a component has as an own value.
 OWN_FIELDS = ("Footprint", "Datasheet", "Description")
@@ -66,12 +67,16 @@ class Sheet:
 
 @dataclass(frozen=True)
 class Netlist:
-    """The content of a schematic, and the message of KiCad about its export."""
+    """The content of a schematic, and the message of KiCad about its export.
+
+    The variants are the names of all variants of the design with their descriptions.
+    """
 
     sheets: list[Sheet] = field(default_factory=list)
     components: list[Component] = field(default_factory=list)
     nets: list[Net] = field(default_factory=list)
     message: str = ""
+    variants: dict[str, str] = field(default_factory=dict)
 
 
 def natural_key(text: str) -> list[tuple[int, int, str]]:
@@ -174,4 +179,5 @@ def read_netlist(schematic: Any) -> Netlist:
         result = schematic.export_netlist(str(file), format=SNF_KICAD_XML)
         if not file.is_file():
             raise KicadError(f"KiCad made no netlist: {result.message or 'it gives no reason'}")
-        return parse_netlist(file.read_bytes(), message=result.message.strip())
+        netlist = parse_netlist(file.read_bytes(), message=result.message.strip())
+    return replace(netlist, variants=variants_of(schematic))

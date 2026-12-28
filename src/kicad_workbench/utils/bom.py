@@ -11,6 +11,7 @@ from typing import Any
 from ..errors import InputError
 from .schematic_reader import natural_key
 from .session import KicadError
+from .variants import variants_of
 
 ALL_FIELDS = "*"
 # The fields that KiCad makes: their names with no "${}".
@@ -73,7 +74,7 @@ def export_bom(
         raise InputError(
             f"KiCad groups only by a field that fields names: add {', '.join(missing)} to fields."
         )
-    variants = [item.name for item in schematic.get_variants()]
+    variants = list(variants_of(schematic))
     # KiCad gives the default variant for a name that it does not know, with no message.
     if variant and variant not in variants:
         raise InputError(

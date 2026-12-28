@@ -8,9 +8,10 @@ installed code (the method of datasheet-lens and fw-context-mcp).
   reads only the local package metadata. The build reads the version of the
   metadata from __version__ (pyproject.toml, [tool.hatch.version]): the two
   values have one source.
-- A newer release is on PyPI. One background thread for each server process
-  gets the JSON document of the package from PyPI, and writes the newest
-  version into a state file in the cache directory of the user. After a
+- A newer release of the same major version is on PyPI. A new major version is for
+  a different KiCad, thus it is not an upgrade of this server. One background
+  thread for each server process gets the JSON document of the package from PyPI,
+  and writes the newest version into a state file in the cache directory of the user. After a
   request that succeeded, no request goes out for CHECK_INTERVAL. A request
   that failed writes nothing, thus a machine with no network access tries again
   at the next start. The tools read only the state file, never the network: no
@@ -178,8 +179,27 @@ def read_state() -> tuple[datetime, str] | None:
     return (checked, latest) if checked.tzinfo is not None else None
 
 
+def _newest_release(document: dict, major: int) -> str:
+    """The newest release of a major version in the JSON document of PyPI: no
+    pre-release, and no release that has no file or only yanked files. ValueError
+    when there is none."""
+    releases = []
+    for text, files in document["releases"].items():
+        try:
+            version = Version(text)
+        except InvalidVersion:  # an old release with a version that PEP 440 does not permit
+            continue
+        available = any(not file["yanked"] for file in files)
+        if version.major == major and not version.is_prerelease and available:
+            releases.append(version)
+    if not releases:
+        raise ValueError(f"no release of the major version {major}")
+    return str(max(releases))
+
+
 def refresh_latest_version(now: datetime | None = None) -> None:
-    """Ask PyPI for the newest version and write it into the state file. No
+    """Ask PyPI for the newest version of the major version of the running code
+    (_newest_release) and write it into the state file. No
     request when the stored result is younger than CHECK_INTERVAL. A failed
     request gives RequestError. A different error is a defect."""
     current = now or datetime.now(timezone.utc)
@@ -198,10 +218,10 @@ def refresh_latest_version(now: datetime | None = None) -> None:
     except (OSError, http.client.HTTPException, ValueError) as e:
         raise RequestError(f"no answer from PyPI: {e}") from e
     try:
-        latest = str(json.loads(body.decode("utf-8"))["info"]["version"])
-        Version(latest)
-    # Not UTF-8 or JSON, too deep for the parser, no "info", InvalidVersion.
-    except (ValueError, RecursionError, KeyError, TypeError) as e:
+        document = json.loads(body.decode("utf-8"))
+        latest = _newest_release(document, Version(running_version()).major)
+    # Not UTF-8 or JSON, too deep for the parser, no "releases", no release.
+    except (ValueError, RecursionError, KeyError, TypeError, AttributeError) as e:
         raise RequestError(f"PyPI gave no valid version: {e}") from e
     # An error of the write is a defect of this machine, not of the network.
     write_atomic(state_path(), json.dumps({"checked_at": current.isoformat(), "latest": latest}))
@@ -237,15 +257,17 @@ def start_update_check() -> threading.Thread | None:
 
 
 def newer_release() -> tuple[str, str] | None:
-    """(newest, installed) when PyPI has a newer release, from the state file
-    only."""
+    """(newest, installed) when PyPI has a newer release of the same major version,
+    from the state file only. An older server can have written a different major
+    version into the file."""
     if not check_enabled():
         return None
     installed, state = installed_version(), read_state()
     if installed is None or state is None:
         return None
     try:
-        newer = Version(state[1]) > Version(installed)
+        newest, current = Version(state[1]), Version(installed)
+        newer = newest.major == current.major and newest > current
     except InvalidVersion:  # installed metadata with no valid version
         return None
     return (state[1], installed) if newer else None

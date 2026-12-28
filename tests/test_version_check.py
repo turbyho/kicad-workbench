@@ -52,13 +52,15 @@ def enable(monkeypatch, installed="0.1.0", running=None):
     monkeypatch.setattr(vc, "_defects", {})
 
 
-def pypi(monkeypatch, version="0.2.0"):
-    """A PyPI that gives version. The list gets the URL of each request."""
+def pypi(monkeypatch, *versions, yanked=()):
+    """A PyPI with these releases (default: 0.2.0). The list gets the URL of each
+    request."""
+    releases = {v: [{"yanked": v in yanked}] for v in versions or ("0.2.0",)}
     calls = []
 
     def urlopen(request, timeout):
         calls.append(request.full_url)
-        return Answer(json.dumps({"info": {"version": version}}).encode())
+        return Answer(json.dumps({"releases": releases}).encode())
 
     monkeypatch.setattr(vc.urllib.request, "urlopen", urlopen)
     return calls
@@ -96,6 +98,17 @@ def test_newer_release_from_pypi(monkeypatch):
     assert len(calls) == 3
 
 
+def test_only_a_release_of_the_same_major_version(monkeypatch):
+    """A new major version is for a different KiCad: the server does not offer it."""
+    enable(monkeypatch, installed="0.3.0")
+    pypi(monkeypatch, "0.3.0", "0.3.1", "0.3.2", "0.4.0rc1", "1.0.0", yanked=("0.3.2",))
+    vc.refresh_latest_version()
+    assert vc.newer_release() == ("0.3.1", "0.3.0")
+    write_state("1.0.0")  # an older server wrote it
+    assert vc.newer_release() is None
+    assert vc.version_notes() == []
+
+
 @pytest.mark.parametrize(
     "error",
     [
@@ -123,12 +136,12 @@ def test_failed_request_writes_nothing(monkeypatch, caplog, error):
 @pytest.mark.parametrize(
     "body",
     [
-        json.dumps({"info": {"version": "not a version"}}).encode(),
-        json.dumps({"info": {"version": None}}).encode(),
+        json.dumps({"releases": {"not a version": []}}).encode(),
+        json.dumps({"releases": {"1.0.0": [{"yanked": False}]}}).encode(),
         b"\xff",
         b"<html>",
         b"[]",
-        b'{"info": []}',
+        b'{"releases": []}',
         b"{}",
         b"[" * 100000,
     ],
@@ -184,12 +197,12 @@ def test_a_deep_state_file_cannot_be_read(monkeypatch):
 
 def test_no_check_when_stopped(monkeypatch):
     enable(monkeypatch)
-    write_state("9.0")
-    assert vc.newer_release() == ("9.0", "0.1.0")
+    write_state("0.9.0")
+    assert vc.newer_release() == ("0.9.0", "0.1.0")
     monkeypatch.setenv(vc.DISABLE_ENV, "1")
     assert vc.newer_release() is None and vc.start_update_check() is None
     monkeypatch.setenv(vc.DISABLE_ENV, "0")  # "0" does not stop the check
-    assert vc.newer_release() == ("9.0", "0.1.0")
+    assert vc.newer_release() == ("0.9.0", "0.1.0")
     monkeypatch.delenv(vc.DISABLE_ENV)
     monkeypatch.setattr(vc, "is_editable_install", lambda: True)  # an editable install: no check
     assert vc.newer_release() is None and vc.start_update_check() is None

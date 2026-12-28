@@ -268,7 +268,8 @@ The server tells the agent about a newer release on PyPI, and about an upgrade w
 the server runs. The agent gives each notice to you one time in a session:
 
 - **Newer release.** When the server starts, a background thread gets the newest
-  version from PyPI. When the last request that succeeded is younger than 24 hours,
+  version from PyPI. The notice is only about a release of the same major version: a new
+  major version is for a different KiCad (see "Requirements"). When the last request that succeeded is younger than 24 hours,
   the server sends no request. The tools read only the stored result, thus no tool
   waits for the network.
 - **Restart.** The installed package has a different version than the running

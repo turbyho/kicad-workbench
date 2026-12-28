@@ -86,8 +86,8 @@ and the Properties panel), the visibility and the display of the field name.
 - On a symbol at 90 or 270 degrees KiCad draws a field text turned by 90 degrees, and
   on a rotated or mirrored symbol it changes the side of the justification. The tool
   writes the file values that give the requested drawing; the file can thus have an
-  other angle and justification. `spike/kicad-versions/field_placement_check.py`
-  compares the result with the SVG of kicad-cli.
+  other angle and justification. We compared the result
+  with the SVG of kicad-cli.
 - A change of the position, the orientation or the justification removes the
   autoplace of the fields of the symbol, as a move of a field in KiCad.
 
@@ -147,8 +147,7 @@ them with one end.
 - The tool refuses a drag whose result depends on an order that the file does not
   give (for example two wires at one point that can both follow), and sheets, sheet
   pins and bus entries at a dragged point.
-- `spike/kicad-versions/drag_check.py` compares the tool with the key G of the editor
-  of KiCad 10.0.8 and 10.0.7.
+- We compared the tool with the key G of the editor of KiCad 10.0.8 and 10.0.7.
 
 ## Label properties
 
@@ -185,8 +184,7 @@ KiCad 10.0.8 (the key E, then OK).
   that give different orientations (KiCad takes the last one in the order of its
   R-tree, which is not in the file), a bus entry at the point, and the place of the
   intersheet references field of a global label with a variable in its text.
-- `spike/kicad-versions/label_properties_check.py` compares the tool with the dialog of
-  the editor of KiCad 10.0.8 and 10.0.7.
+- We compared the tool with the dialog of the editor of KiCad 10.0.8 and 10.0.7.
 
 ## The connection grid
 
@@ -228,8 +226,8 @@ dialog of KiCad 10 saves it (`DIALOG_LABEL_PROPERTIES`):
 
 The output gives the text of the file when it is not the given text. A file of KiCad 8
 or 9 gets the text as it is, with the size 1.27 mm.
-`spike/kicad-versions/label_text_check.py` compares the labels with the labels that the
-schematic editor of KiCad 10.0.8 and 10.0.7 places.
+We compared the labels with the labels that the schematic editor of KiCad 10.0.8 and
+10.0.7 places.
 
 ## Rectangles and texts
 
@@ -254,7 +252,7 @@ tools do not move the points to a grid.
   is at the point (center and center by default), and the angle is 0 or 90 (vertical).
   The tool has no hyperlink and no font face.
 
-`spike/kicad-versions/graphics_check.py` compares the two tools with the schematic
+We compared the two tools with the schematic
 editor of KiCad 10.0.8 and 10.0.7: a text of two lines with a reference, a rectangle
 drawn from the bottom right corner, and the forms of the dialogs that `kicad-cli sch
 upgrade --force` keeps.
@@ -314,10 +312,9 @@ there. Make sure that a new connection is in the netlist: `generate_netlist` and
   stays correct when the symbols get new references. KiCad 9 and the Symbol Properties
   dialog of KiCad 10 with a variant save the texts so. The dialog of KiCad 10.0.8 with
   no variant saves the reference text, and after a new annotation that text finds an
-  other symbol or no symbol. This is a defect of KiCad 10, and the tools do not copy it
-  (user decision). The output gives each changed field and a warning.
-  `spike/kicad-versions/symbol_dialog_check.py` compares the KIID paths with the
-  dialog of KiCad 10.0.8 and 10.0.7.
+  other symbol or no symbol. This is a defect of KiCad 10, and the tools do not copy
+  it. The output gives each changed field and a warning. We compared the KIID paths with
+  the dialog of KiCad 10.0.8 and 10.0.7.
 
 ## Projects and boards
 

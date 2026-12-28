@@ -25,8 +25,9 @@ the rules of the existing tools for KiCad 8 and 9 with KiCad 8.0.9 and 9.0.9.
   variant of KiCad 10), checks the MPN fields of the symbols, and writes the
   confirmed fields into the schematic.
 
-Status: in development (version 0.2). The tools work and have tests. The interfaces
-can change.
+Status: version 0.3 is the last version with new functions for KiCad 10. Later versions
+0.3.x get only repairs of serious defects. The next major version, 1.0, is for KiCad 11:
+with KiCad 10, install `"kicad-workbench<1"`.
 
 ## Datasheets of the project with datasheet-lens
 

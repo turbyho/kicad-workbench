@@ -2,6 +2,133 @@
 
 Each release of KiCad Workbench, with the changes for the user.
 
+## 0.3.0 (2026-12-28)
+
+KiCad Workbench 0.3.0 adds 13 tools: the server now has 90 tools. With the new tools,
+the agent edits a schematic item by item: it deletes, moves and drags items, turns
+symbols, and sets the fields and the labels. It also places footprints in a closed
+board, sets net classes and compares two netlists.
+
+### The last version with new functions for KiCad 10
+
+- After 0.3.0, the versions 0.3.x for KiCad 10 get only repairs of serious defects.
+- The next major version, 1.0, is for KiCad 11 and has new code. It does not support
+  KiCad 10.
+- What this means for you: when you use KiCad 10, install `"kicad-workbench<1"`. Then an
+  upgrade does not install version 1.0. From 0.3.0, the notice about a newer release
+  is only about a release of the same major version.
+
+### Supported KiCad versions
+
+- The server supports each build of KiCad 10.0. A newer patch release gives no warning
+  and does not stop a tool. Before, each answer had a warning with a patch release that
+  the server did not know, and the IPC tools gave an error.
+- We compared the rules with the schematic editor and the PCB editor of KiCad 10.0.7
+  and 10.0.8, and with kicad-cli 10.0.9.
+- The IPC tools need a running KiCad 10.0.6 or a later build 10.0.x. From KiCad 10.0.7,
+  they also write while the schematic editor is open.
+- The existing tools also work with KiCad 8 and 9, as before. The new tools give an
+  error with these versions.
+- The server reads the libraries of KiCad 11 (a nightly build or a release candidate),
+  but many tools refuse this version. Do not use 0.3.0 for work with KiCad 11.
+
+### Install
+
+- The optional extra `ipc` now installs
+  [kicad-python](https://pypi.org/project/kicad-python/) 0.9.2 (before: 0.8.0). The
+  server needs this exact version. The other dependencies do not change.
+
+### New tools (13)
+
+#### Schematic edits (10)
+
+These tools need KiCad 10.0. They refuse a file that KiCad has open. After an edit, a
+save in KiCad does not change the new items again.
+
+- `list_schematic_items`: lists the items of a sheet with their UUIDs. The other tools
+  find an item by its UUID, or by its kind and position.
+- `delete_schematic_items`: deletes items, as Delete of the schematic editor.
+- `move_schematic_items`: moves items, as the key M. The wires do not follow.
+- `drag_schematic_items`: drags items, as the key G. The wires follow.
+- `set_symbol_orientation`: turns and mirrors a placed symbol, as the Symbol Properties
+  dialog.
+- `set_symbol_field_placement`: sets the position, the direction, the justification and
+  the visibility of the fields of a placed symbol, as KiCad draws them.
+- `set_label_properties`: sets the text, the shape and the orientation of a label, as
+  the Label Properties dialog.
+- `add_no_connect`: adds a no-connect flag to a pin.
+- `add_schematic_rectangle`: adds a rectangle, for example a frame of a block.
+- `add_schematic_text`: adds a text, for example a title or a note.
+
+#### Boards (2)
+
+- `set_footprint_placement`: sets the position, the orientation and the side of
+  footprints in a closed board, as the Footprint Properties dialog. The Python module
+  `pcbnew` of KiCad does the change. Needs KiCad 10.0.
+- `ipc_set_net_classes`: adds net classes or changes their values in the project of the
+  open board, as the Net Classes panel of Board Setup. Needs a running KiCad 10.0.7 or a
+  later build 10.0.x.
+
+#### Netlist (1)
+
+- `compare_netlists`: compares two netlists, for example before and after a change of
+  the schematic: the added, removed and changed components, and the changed
+  connections. Needs KiCad 10.0.
+
+### New arguments
+
+- `angle` and `mirror` of `add_component_from_library`: the orientation of the new
+  symbol.
+- `replace` and `override_locks` of `ipc_add_board_outline`: the tool deletes the old
+  outline and adds the new one in one undo step. Needs KiCad 10.0.7 or a later build
+  10.0.x.
+- `output_path` of `generate_netlist`: saves a copy of the netlist, for example for
+  `compare_netlists`.
+
+### Changes
+
+- With a file of KiCad 10, the edit tools write each new item in the form and at the
+  place that a save of KiCad gives it. Before, the next save in KiCad moved and changed
+  each new item, which made a large difference in git.
+- `set_symbol_fields` and `set_symbol_attributes` save a reference to a field of an
+  other symbol (`${R1:VALUE}`) with the UUID path of that symbol. Thus the reference
+  stays correct after a new annotation. The answer gives each changed field.
+- `run_drc`, `get_drc_violations` and `export_drc_report` give a warning for a board with
+  custom DRC rules, and no "✅". When the rules file has an error, kicad-cli ignores
+  the rules and gives no message.
+- `get_erc_violations` and `export_erc_report` tell it when they check the root
+  schematic in place of the given sub-sheet.
+- `check_pin_pad_mapping` and `check_schematic_pin_pad_mapping` refuse KiCad 11: it maps
+  the pins to the pads with other rules.
+
+### Fixes
+
+- With KiCad 10.0.8 and later, `add_wire` and `add_component_from_library` removed a
+  junction where two wires cross. Then one net became two nets. KiCad keeps this
+  junction from 10.0.8, and now the tools keep it too.
+- `add_label`, `add_global_label` and `add_hierarchical_label` now write the text as the
+  label dialog of KiCad 10: "/" becomes `{slash}`, a reference to an other symbol gets
+  the UUID path, and the text has the default size of the schematic.
+- `add_component_from_library` cut a wire in a different way than KiCad when a bus or a
+  third pin was on the wire.
+- `search_library_symbols` gives a derived symbol the footprint of its parent only from
+  KiCad 10.0.8, as the symbol chooser of KiCad.
+- The IPC tools tell the user to install KiCad when the computer has no KiCad.
+- The notice about a newer release does not offer a new major version.
+
+### Known limits with KiCad 10.0.9
+
+KiCad 10.0.9 changed two rules that 0.3.0 does not have:
+
+- A symbol with two properties whose names differ only in case (`Value` and `value`):
+  KiCad 10.0.9 uses the first one, and the server uses the last one, as KiCad 10.0.8.
+  Give the second property an other name.
+- "Update Symbols from Library" of a symbol with automatically placed fields: KiCad can
+  place these fields again. `update_symbols_from_library` keeps their positions, and it
+  refuses `update_field_positions` for such a symbol.
+
+All tools are in [docs/tools.md](https://github.com/turbyho/kicad-workbench/blob/main/docs/tools.md).
+
 ## 0.2.0 (2026-11-20)
 
 KiCad Workbench 0.2.0 adds 26 tools: the server now has 77 tools. With the new tools,

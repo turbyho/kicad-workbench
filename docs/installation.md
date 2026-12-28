@@ -1,5 +1,9 @@
 # Installation
 
+This document is about version 0.3, the version for KiCad 10. The next major version, 1.0,
+is for KiCad 11 and does not support KiCad 10. Thus the commands install a version
+before 1.0 (`<1`), and an upgrade with pipx keeps this limit.
+
 ## Requirements
 
 - KiCad 10 or later, with kicad-cli: the supported version. The existing tools also
@@ -64,7 +68,7 @@ the system Python. The option `--system-site-packages` lets the environment impo
 `pcbnew`:
 
 ```sh
-pipx install --python /usr/bin/python3 --system-site-packages kicad-workbench
+pipx install --python /usr/bin/python3 --system-site-packages "kicad-workbench<1"
 ```
 
 pipx puts the command `kicad-workbench` into `~/.local/bin`. We tested this procedure
@@ -74,7 +78,7 @@ Without pipx, make the virtual environment yourself:
 
 ```sh
 /usr/bin/python3 -m venv --system-site-packages ~/.kicad-workbench/.venv
-~/.kicad-workbench/.venv/bin/pip install kicad-workbench
+~/.kicad-workbench/.venv/bin/pip install "kicad-workbench<1"
 ```
 
 The command is then `~/.kicad-workbench/.venv/bin/kicad-workbench`.
@@ -92,7 +96,7 @@ KiCad has its own Python with `pcbnew`. It must be Python 3.10 or later:
 Install the server into that Python, for the user only:
 
 ```bat
-"C:\Program Files\KiCad\10.0\bin\python.exe" -m pip install --user kicad-workbench
+"C:\Program Files\KiCad\10.0\bin\python.exe" -m pip install --user "kicad-workbench<1"
 ```
 
 Change `10.0` to the version of your KiCad. The MCP client starts the server with
@@ -107,7 +111,7 @@ KiCad has its own Python with `pcbnew`. It must be Python 3.10 or later:
 ```sh
 KIPYTHON=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
 "$KIPYTHON" --version
-"$KIPYTHON" -m pip install --user kicad-workbench
+"$KIPYTHON" -m pip install --user "kicad-workbench<1"
 ```
 
 Use `--user`. Without it, pip writes into the KiCad application, and macOS can then
@@ -120,7 +124,7 @@ All tools work, except that the board tools read the board file as text (see
 "Requirements"):
 
 ```sh
-pipx install kicad-workbench
+pipx install "kicad-workbench<1"
 ```
 
 ## The IPC tools
@@ -130,7 +134,7 @@ running KiCad. They use [kicad-python](https://pypi.org/project/kicad-python/) 0
 the extra `ipc` of the server:
 
 ```sh
-pipx install --python /usr/bin/python3 --system-site-packages "kicad-workbench[ipc]"
+pipx install --python /usr/bin/python3 --system-site-packages "kicad-workbench[ipc]<1"
 ```
 
 Then turn on the API server of KiCad: in KiCad, select Preferences > Preferences >
@@ -332,7 +336,7 @@ or delete the lock file. See [editing.md](editing.md).
 pipx upgrade kicad-workbench
 ```
 
-With the Python of KiCad, use `-m pip install --user --upgrade kicad-workbench`.
+With the Python of KiCad, use `-m pip install --user --upgrade "kicad-workbench<1"`.
 Then restart the MCP client: the client starts the server, and the running server
 keeps the old code.
 

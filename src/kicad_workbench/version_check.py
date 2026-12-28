@@ -181,7 +181,7 @@ def read_state() -> tuple[datetime, str] | None:
 
 def _newest_release(document: dict, major: int) -> str:
     """The newest release of a major version in the JSON document of PyPI: no
-    pre-release, and no release that has no file or only yanked files. ValueError
+    pre-release, and no release that has no file or only yanked files. RequestError
     when there is none."""
     releases = []
     for text, files in document["releases"].items():
@@ -193,7 +193,7 @@ def _newest_release(document: dict, major: int) -> str:
         if version.major == major and not version.is_prerelease and available:
             releases.append(version)
     if not releases:
-        raise ValueError(f"no release of the major version {major}")
+        raise RequestError(f"PyPI has no release of the major version {major}")
     return str(max(releases))
 
 
@@ -220,7 +220,7 @@ def refresh_latest_version(now: datetime | None = None) -> None:
     try:
         document = json.loads(body.decode("utf-8"))
         latest = _newest_release(document, Version(running_version()).major)
-    # Not UTF-8 or JSON, too deep for the parser, no "releases", no release.
+    # Not UTF-8 or JSON, too deep for the parser, no "releases".
     except (ValueError, RecursionError, KeyError, TypeError, AttributeError) as e:
         raise RequestError(f"PyPI gave no valid version: {e}") from e
     # An error of the write is a defect of this machine, not of the network.

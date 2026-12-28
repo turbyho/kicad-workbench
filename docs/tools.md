@@ -13,6 +13,7 @@ the components, and converts a project of an older version.
 | `export_bom(project, output_path?, fields?, group_by?, exclude_dnp?, variant?, start?)` | The bill of materials that KiCad makes, as a table and as a CSV file |
 | `set_symbol_fields(project, changes, variant?)` | Write the fields of components (Value, Footprint, MPN and all others), and give each field before and after |
 | `set_symbol_attributes(project, changes, variant?)` | Write the attributes of components: do not populate, not in the BOM, not on the board, not in the position files, not in the simulation |
+| `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
@@ -50,12 +51,27 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   values when the default variant changes, and the answer names them. The tools do not add a
   variant: add it in KiCad.
 
+## Confirmed parts
+
+A change of a Value or of a part number is easy to miss before an order. `check_symbol_fields`
+finds it: it compares each component with its last confirmation.
+
+| Field | Content |
+|---|---|
+| `Value` | The general value, for example `100nF 10V` |
+| `MPN` | The orderable part numbers, the fitted part first, then the alternatives. `-` for a component that needs no part. |
+| `Value_Confirmed`, `MPN_Confirmed` | Hidden: the copies of the last confirmation |
+
+The tool changes nothing. It gives the fields that a confirmation writes, and the agent writes them
+with `set_symbol_fields` after you confirmed the parts.
+
 ## With datasheet-lens
 
 [datasheet-lens](https://github.com/turbyho/datasheet-lens) is an MCP server that gives the
 content of datasheets. It is optional. Its `project_check` compares the BOM of `export_bom` with
 the datasheets of the project, and it names the fields to write with `set_symbol_fields`: `MPN`,
-and the hidden fields `Value_Confirmed` and `MPN_Confirmed`, the copies of the last confirmation.
+`Value_Confirmed` and `MPN_Confirmed`. When datasheet-lens is available, use `project_check` in place
+of `check_symbol_fields`.
 
 ## A project of KiCad 10 or older
 

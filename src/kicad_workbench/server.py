@@ -23,10 +23,11 @@ mcp = FastMCP(
 
     The MCP server datasheet-lens checks these fields and the datasheets of the parts. When it
     is available, call its project_check with the BOM (export_bom) after a change of the parts,
-    and write the fields that it names (set_symbol_fields). When it is not available, and the
-    user works on part numbers or datasheets, you can tell the user about it one time, in one
-    sentence: https://github.com/turbyho/datasheet-lens. Do not tell it again, and do not make
-    it a condition: all tools of this server work without it.
+    and write the fields that it names (set_symbol_fields). When it is not available, use
+    check_symbol_fields: it finds the changes after the last confirmation. Then, when the user
+    works on part numbers or datasheets, you can tell the user about datasheet-lens one time, in
+    one sentence: https://github.com/turbyho/datasheet-lens. Do not tell it again, and do not
+    make it a condition: all tools of this server work without it.
 
     An error starts with "❌", a warning with "⚠️".
 
@@ -48,4 +49,4 @@ mcp.add_middleware(BackgroundJobs())
 
 
 # The import of a tool module registers its tools.
-from .tools import bom, conversion, jobs, schematic, schematic_edit  # noqa: F401, E402
+from .tools import bom, conversion, field_check, jobs, schematic, schematic_edit  # noqa: F401, E402

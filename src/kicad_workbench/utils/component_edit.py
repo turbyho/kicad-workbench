@@ -66,6 +66,15 @@ class Changes:
         schematic.push_commit(commit, text)
 
 
+def placed_symbols(schematic: Any) -> list[Placed]:
+    """All symbols on all sheets of the hierarchy, also the power symbols."""
+    return [
+        Placed(sheet, symbol)
+        for sheet in schematic.iter_sheets()
+        for symbol in schematic.get_symbols(sheet_path=sheet)
+    ]
+
+
 def find_units(
     schematic: Any, changes: dict[str, dict[str, Any]], variant: str
 ) -> dict[str, list[Placed]]:
@@ -88,11 +97,7 @@ def find_units(
                 f"The design has no variant {variant!r}. Its variants: {names}. The user adds a "
                 "variant in KiCad."
             )
-    placed = [
-        Placed(sheet, symbol)
-        for sheet in schematic.iter_sheets()
-        for symbol in schematic.get_symbols(sheet_path=sheet)
-    ]
+    placed = placed_symbols(schematic)
     units = {reference: _units(placed, reference) for reference in changes}
     if not variant:
         _check_shared(placed, changes)

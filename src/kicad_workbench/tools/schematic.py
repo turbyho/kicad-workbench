@@ -3,7 +3,6 @@
 import asyncio
 from collections import Counter
 from collections.abc import Callable
-from fnmatch import fnmatchcase
 
 from ..errors import InputError
 from ..server import mcp
@@ -12,9 +11,8 @@ from ..utils.documents import find_project
 from ..utils.erc import SEVERITIES, ErcResult, Violation, check_schematic
 from ..utils.schematic_reader import Component, Net, Netlist, natural_key, read_netlist
 from ..utils.session import Source, open_schematic
+from ..utils.tables import cell, matches, page, table
 from ..utils.tool_errors import error_answer
-
-ROW_LIMIT = 200
 
 
 def _read(project: str) -> tuple[str, Source, Netlist]:
@@ -33,44 +31,6 @@ async def _answer(project: str, write: Callable[[Netlist], str]) -> str:
         return "\n".join([*lines, "", write(netlist)])
     except Exception as error:
         return error_answer(error, "Error reading the schematic")
-
-
-def _cell(text: str) -> str:
-    """A text in one cell of a Markdown table."""
-    return " ".join(text.replace("|", "\\|").split())
-
-
-def _table(titles: list[str], rows: list[list[str]]) -> str:
-    lines = [f"| {' | '.join(titles)} |", "|" + "---|" * len(titles)]
-    lines += [f"| {' | '.join(_cell(cell) for cell in row)} |" for row in rows]
-    return "\n".join(lines)
-
-
-def _matches(pattern: str, *texts: str) -> bool:
-    """True when the pattern (with the wildcards * and ?) is equal to one full text."""
-    folded = pattern.casefold()
-    return not pattern or any(fnmatchcase(text.casefold(), folded) for text in texts)
-
-
-def _page(titles: list[str], rows: list[list[str]], total: int, noun: str, start: int) -> str:
-    """The rows from the row start, up to ROW_LIMIT, with the numbers of the full list."""
-    if start < 1:
-        raise InputError("start must be 1 or more.")
-    if not rows:
-        return f"No match in {count_of(total, noun)}."
-    if start > len(rows):
-        raise InputError(f"start is {start}, but the list has only {count_of(len(rows), 'row')}.")
-    shown = rows[start - 1 : start - 1 + ROW_LIMIT]
-    last = start + len(shown) - 1
-    head = count_of(total, noun)
-    if len(rows) != total:
-        head += f", {len(rows)} with a match"
-    if len(shown) != len(rows):
-        head += f". This answer has the rows {start} to {last}"
-    text = f"{head}.\n\n{_table(titles, shown)}"
-    if last < len(rows):
-        text += f"\n\n⚠️ The list is not complete: call the tool again with start={last + 1}."
-    return text
 
 
 def _marks(component: Component) -> str:
@@ -94,7 +54,8 @@ async def get_schematic_info(project: str) -> str:
 
     The tool reads the schematic through KiCad 11 and changes nothing. When a window of KiCad
     has the schematic open and its API is on, the result has the changes that are not saved.
-    Else the result is the state of the files. The line "Source" tells which one it is.
+    Else the result is the state of the files. The line "Source" tells which one it is. When the
+    window shows a variant of the design, the values and the marks are those of this variant.
 
     Args:
         project: The path of the project file (.kicad_pro), the schematic, the board or the
@@ -114,7 +75,7 @@ async def get_schematic_info(project: str) -> str:
             number = sum(mark in marks for marks in marked)
             if number:
                 text += f"\n- {mark}: {count_of(number, 'component')}"
-        return f"{text}\n\n{_table(['Sheet', 'File', 'Title'], rows)}"
+        return f"{text}\n\n{table(['Sheet', 'File', 'Title'], rows)}"
 
     return await _answer(project, write)
 
@@ -144,10 +105,10 @@ async def list_components(project: str, match: str = "", start: int = 1) -> str:
         rows = [
             [c.reference, c.value, c.footprint, c.symbol, c.sheet, _marks(c)]
             for c in netlist.components
-            if _matches(match, c.reference, c.value, c.footprint, c.symbol)
+            if matches(match, c.reference, c.value, c.footprint, c.symbol)
         ]
         titles = ["Reference", "Value", "Footprint", "Symbol", "Sheet", "Marks"]
-        return _page(titles, rows, len(netlist.components), "component", start)
+        return page(titles, rows, len(netlist.components), "component", start)
 
     return await _answer(project, write)
 
@@ -202,9 +163,9 @@ async def get_component(project: str, reference: str) -> str:
                         text += f" and {len(others) - 10} more"
                     rows.append([pin.number, pin.name, pin.type, net.name, text])
         rows.sort(key=lambda row: natural_key(row[0]))
-        listed = "\n".join(f"- {name}: {_cell(text)}" for name, text in fields.items() if text)
+        listed = "\n".join(f"- {name}: {cell(text)}" for name, text in fields.items() if text)
         head = f"## {component.reference}\n\n{listed}\n\n{count_of(len(rows), 'pin')}.\n\n"
-        text = head + _table(["Pin", "Name", "Type", "Net", "Other pins on the net"], rows)
+        text = head + table(["Pin", "Name", "Type", "Net", "Other pins on the net"], rows)
         in_netlist = {row[0] for row in rows}
         missing = sorted(set(component.symbol_pins) - in_netlist, key=natural_key)
         if missing:
@@ -243,13 +204,13 @@ async def list_nets(project: str, match: str = "", start: int = 1) -> str:
         rows = [
             [net.name, net.net_class, str(len(net.pins)), _pins(net)]
             for net in netlist.nets
-            if _matches(match, net.name)
+            if matches(match, net.name)
             or any(
-                _matches(match, pin.reference, f"{pin.reference}.{pin.number}") for pin in net.pins
+                matches(match, pin.reference, f"{pin.reference}.{pin.number}") for pin in net.pins
             )
         ]
         titles = ["Net", "Net class", "Pin count", "Pins"]
-        return _page(titles, rows, len(netlist.nets), "net", start)
+        return page(titles, rows, len(netlist.nets), "net", start)
 
     return await _answer(project, write)
 
@@ -324,10 +285,10 @@ async def run_erc(project: str, match: str = "", start: int = 1) -> str:
             [v.severity, v.rule, v.description, v.sheet]
             + ["{:g}, {:g}".format(*v.position), "; ".join(v.items)]
             for v in found
-            if _matches(match, v.severity, v.rule, v.sheet, *v.items)
+            if matches(match, v.severity, v.rule, v.sheet, *v.items)
         ]
         titles = ["Severity", "Rule", "Description", "Sheet", "Position", "Items"]
-        page = _page(titles, rows, len(found), "violation", start)
-        return f"{text}\n\n{_table(['Severity', 'Rule', 'Count'], numbers)}\n\n{page}"
+        listed = page(titles, rows, len(found), "violation", start)
+        return f"{text}\n\n{table(['Severity', 'Rule', 'Count'], numbers)}\n\n{listed}"
     except Exception as error:
         return error_answer(error, "Error running the ERC")

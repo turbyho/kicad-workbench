@@ -3,6 +3,7 @@
 import pytest
 
 from kicad_workbench.tools import schematic as tools
+from kicad_workbench.utils import tables
 from kicad_workbench.utils.erc import ErcResult, Violation
 from kicad_workbench.utils.schematic_reader import parse_netlist
 from kicad_workbench.utils.session import Source
@@ -91,7 +92,7 @@ async def test_the_nets_of_a_name_a_pin_or_a_component(read):
 
 
 async def test_a_long_list_tells_the_next_call(read, monkeypatch):
-    monkeypatch.setattr(tools, "ROW_LIMIT", 1)
+    monkeypatch.setattr(tables, "ROW_LIMIT", 1)
     text = await tools.list_nets("x")
     assert "This answer has the rows 1 to 1" in text and "start=2" in text
     assert "start=" not in await tools.list_nets("x", start=2)
@@ -104,6 +105,9 @@ async def test_the_answer_tells_its_source_and_the_message_of_kicad(read):
     text = await tools.list_nets("x")
     assert "the open window of KiCad (with changes that are not saved)" in text
     assert "⚠️ KiCad tells about this schematic: The schematic has annotation errors" in text
+    assert "variant" not in text
+    read(Source(True, variant="Lite"))
+    assert "It shows the variant 'Lite'." in await tools.list_nets("x")
     read(Source(False, locked=True))
     assert "changes that are not saved are not in this result" in await tools.list_nets("x")
 

@@ -1,6 +1,6 @@
 # Tools
 
-Version 1.0 is in development. It reads a schematic and changes nothing.
+Version 1.0 is in development. It reads a schematic and changes no file of KiCad.
 
 | Tool | Content |
 |---|---|
@@ -9,6 +9,7 @@ Version 1.0 is in development. It reads a schematic and changes nothing.
 | `get_component(project, reference)` | All fields of one component, and its pins with their nets |
 | `list_nets(project, match?, start?)` | The nets with their net class and pins |
 | `run_erc(project, match?, start?)` | The electrical rules check of KiCad: the numbers for each rule, and the violations with their sheet, position and items |
+| `export_bom(project, output?, fields?, group_by?, exclude_dnp?, variant?, start?)` | The bill of materials that KiCad makes, as a table and as a CSV file |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
 A tool call that takes longer than 20 s becomes a background job. The answer starts with

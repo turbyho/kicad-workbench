@@ -8,8 +8,8 @@ from .version_check import VersionNotes
 mcp = FastMCP(
     name="kicad-workbench",
     instructions=f"""KiCad Workbench for KiCad 11. This version is in development: it reads a
-    schematic (sheets, components, nets, ERC) and changes no file. For KiCad 10, the user
-    installs "kicad-workbench<1".
+    schematic (sheets, components, nets, ERC, BOM) and changes no file of KiCad. For KiCad 10,
+    the user installs "kicad-workbench<1".
 
     The user can keep the windows of KiCad open. The line "Source" of an answer tells if
     the data comes from the open window (also the changes that are not saved) or from the
@@ -35,4 +35,4 @@ mcp.add_middleware(BackgroundJobs())
 
 
 # The import of a tool module registers its tools.
-from .tools import jobs, schematic  # noqa: F401, E402
+from .tools import bom, jobs, schematic  # noqa: F401, E402

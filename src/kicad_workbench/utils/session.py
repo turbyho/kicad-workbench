@@ -36,12 +36,14 @@ class Source:
     in_window: bool
     modified: bool = False
     locked: bool = False
+    variant: str = ""
 
     def text(self) -> str:
         """The line about the source for the answer of a tool."""
         if self.in_window:
             state = "with changes that are not saved" if self.modified else "all changes are saved"
-            return f"Source: the open window of KiCad ({state})."
+            text = f"Source: the open window of KiCad ({state})."
+            return text + (f" It shows the variant {self.variant!r}." if self.variant else "")
         if self.locked:
             return (
                 "⚠️ Source: the files on the disk. A window of KiCad has this project open, but "
@@ -145,7 +147,11 @@ def open_schematic(project: Project) -> Iterator[OpenSchematic]:
             )
         schematic = kicad.get_schematic()
         if in_window:
-            source = Source(True, modified=schematic.is_document_modified())
+            source = Source(
+                True,
+                modified=schematic.is_document_modified(),
+                variant=schematic.get_current_variant() or "",
+            )
         else:
             source = Source(False, locked=is_locked(project.schematic))
         yield OpenSchematic(schematic, source)

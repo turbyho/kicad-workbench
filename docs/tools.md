@@ -14,6 +14,7 @@ the components, adds variants, updates the board from the schematic, places the 
 | `set_symbol_fields(project, changes, variant?)` | Write the fields of components (Value, Footprint, MPN and all others), and give each field before and after |
 | `set_symbol_attributes(project, changes, variant?)` | Write the attributes of components: do not populate, not in the BOM, not on the board, not in the position files, not in the simulation |
 | `add_variant(project, name, description?)` | Add a variant to the design |
+| `swap_pins(project, reference, pin_1, pin_2)` | Swap the nets of two pins of a component, for a board with fewer crossings |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items and the minimum rules of the board |
@@ -87,6 +88,11 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   values when the default variant changes, and the answer names them.
 - `add_variant` adds a variant that is equal to the default variant. The board has its own list of
   variants, and the tool does not change it.
+- `swap_pins` moves the label with its wire, or the no-connect flag, from each of two pins to the
+  other pin. The tool does not know which pins have the same function: the agent reads the
+  datasheet and asks you. It refuses a pin with a wire to an other component, a power symbol or
+  a sheet pin, and two pins whose wires go to two buses. Before and after the change, it compares the netlist of KiCad: only the two pins
+  can change. Then `update_board_from_schematic` brings the new nets to the board.
 
 ## Confirmed parts
 

@@ -12,6 +12,8 @@ from ..utils.component_attributes import AttributeWrite, set_attributes
 from ..utils.component_fields import FieldWrite, set_fields
 from ..utils.counts import count_of
 from ..utils.documents import Project, find_project
+from ..utils.pin_swap import Swap
+from ..utils.pin_swap import swap_pins as swap
 from ..utils.schematic_edit import edit_schematic, save_files
 from ..utils.session import Source
 from ..utils.tables import table
@@ -253,6 +255,79 @@ async def add_variant(project: str, name: str, description: str = "") -> str:
         return (
             f"# {found.name}\n\n✅ Variant {name!r} {state}\n\n"
             f"{table(['Variant', 'Description'], rows)}"
+        )
+    except Exception as error:
+        return error_answer(error, "Error changing the schematic")
+
+
+def _swap_pins(project: str, reference: str, pins: tuple[str, str]) -> tuple[Project, Swap, bool]:
+    found = find_project(project)
+    with edit_schematic(found) as opened:
+        done = swap(opened.api, reference, pins)
+        return found, done, save_files(found, opened)
+
+
+@mcp.tool()
+async def swap_pins(project: str, reference: str, pin_1: str, pin_2: str) -> str:
+    """Swap the nets of two pins of one component in the schematic, for a board with fewer
+    crossings.
+
+    Use it when two connections cross on the board and the component has pins with the same
+    function: the channels of a level shifter, the resistors of an array, the GPIO pins of an MCU.
+    The steps: get_ratsnest or view_board shows the crossing, swap_pins changes the schematic,
+    update_board_from_schematic gives the pads their new nets, and route_tracks makes the tracks
+    again.
+
+    KiCad does not know which pins have the same function, and the tool does not examine it. Before
+    the call, read the datasheet, and ask the user if the two pins can change their nets. The two
+    channels of a level shifter have two sides: swap the pins of the two sides. A pin of an MCU
+    can have a function that an other pin does not have (ADC, a clock, a boot pin, a voltage
+    domain), and the firmware needs the new pin: tell the user.
+
+    The symbol stays the same, and the things at the pins change their places: a label with its
+    wire, or a no-connect flag. When the two pins have a label, only the two labels move, also when
+    their wires go to the same bus. The tool compares the netlist of KiCad before and after: only the two pins can change. The same call
+    again swaps the pins back.
+
+    The tool refuses, and changes nothing, when: a pin has a wire to an other component, to a power
+    symbol or to a sheet pin; the wires go to two buses, or only one goes to a bus; the two pins are on two sheets; the design uses the sheet
+    file more than one time; the new place of a wire is not free; a pin has the type "no connect"
+    or it is a hidden power pin. Then the user swaps the pins in the schematic editor.
+
+    The user can keep the window of the schematic open. When its API is on, the change goes into
+    that window as one step of Ctrl+Z, and the user saves it. With no window, the tool saves the
+    schematic. A schematic in the format of KiCad 10 or older is refused: ask the user if the
+    project moves to KiCad 11 (convert_project).
+
+    Args:
+        project: The path of the project file (.kicad_pro), the schematic, the board or the
+            project folder.
+        reference: The reference of the component, for example "U3".
+        pin_1: The number of the first pin in the symbol, for example "4" (not its name).
+        pin_2: The number of the second pin.
+
+    Returns:
+        The state of the change (saved, or in the window), and the two pins with their names, their
+        types and their nets before and after. A net with no label gets its name from its pins,
+        thus this name can change.
+    """
+    try:
+        found, done, saved = await asyncio.to_thread(_swap_pins, project, reference, (pin_1, pin_2))
+        if saved:
+            state = f"changed and saved: `{found.schematic}`"
+        else:
+            state = (
+                "changed in the open window of KiCad, as one step of Ctrl+Z. The change is not "
+                "saved: tell the user to save the schematic."
+            )
+        rows = [
+            [f"{pin.reference}.{pin.number}", pin.name, pin.type, before, after]
+            for pin, before, after in zip(done.pins, done.nets, done.new_nets, strict=True)
+        ]
+        return (
+            f"# {found.name}\n\n✅ The nets of two pins {state}\n\n"
+            f"{table(['Pin', 'Name', 'Type', 'Net before', 'Net now'], rows)}\n\n"
+            "The board does not have this change: update_board_from_schematic brings it there."
         )
     except Exception as error:
         return error_answer(error, "Error changing the schematic")

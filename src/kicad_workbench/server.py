@@ -8,14 +8,25 @@ from .version_check import VersionNotes
 mcp = FastMCP(
     name="kicad-workbench",
     instructions=f"""KiCad Workbench for KiCad 11. This version is in development: it reads a
-    schematic (sheets, components, nets, ERC, BOM), writes the fields of its components,
-    and converts a project of an older version. For KiCad 10, the user installs
+    schematic (sheets, components, nets, ERC, BOM), writes the fields and the attributes of
+    its components, and converts a project of an older version. For KiCad 10, the user installs
     "kicad-workbench<1".
 
     The user can keep the windows of KiCad open. The line "Source" of an answer tells if
     the data comes from the open window (also the changes that are not saved) or from the
     files on the disk. A change goes into the open window, and the user saves it. With no
     window, the tool saves the files.
+
+    The fields of the parts: Value has the general value ("100nF 10V"), MPN the orderable part
+    numbers, and the hidden fields Value_Confirmed and MPN_Confirmed the copies of the last
+    confirmation of the user. Write a confirmed field only after the user confirmed it.
+
+    The MCP server datasheet-lens checks these fields and the datasheets of the parts. When it
+    is available, call its project_check with the BOM (export_bom) after a change of the parts,
+    and write the fields that it names (set_symbol_fields). When it is not available, and the
+    user works on part numbers or datasheets, you can tell the user about it one time, in one
+    sentence: https://github.com/turbyho/datasheet-lens. Do not tell it again, and do not make
+    it a condition: all tools of this server work without it.
 
     An error starts with "❌", a warning with "⚠️".
 

@@ -1,0 +1,163 @@
+"""The change of components in an open schematic, through the API of KiCad 11.
+
+An update of a symbol normally sends the full symbol with its library definition. KiCad then
+makes a second copy of the definition in the file ("R_1"). An update with no definition keeps
+the definition, and in the file only the changed values are different.
+"""
+
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import Any
+
+from ..errors import InputError
+from .session import KicadError
+
+
+@dataclass(frozen=True)
+class Placed:
+    """A symbol on a sheet of the hierarchy: one unit of a component."""
+
+    sheet: Any
+    symbol: Any
+
+    def variant(self, name: str) -> Any | None:
+        """What a variant changes about the symbol on this sheet, or None for no change."""
+        records = self.symbol.proto.variants.variants
+        return next((record for record in records if record.name == name), None)
+
+    def make_variant(self, name: str) -> Any:
+        """The same as variant(), with a new record when the symbol has none.
+
+        KiCad gives a new record with no attributes the attributes of the symbol.
+        """
+        return self.variant(name) or self.symbol.proto.variants.variants.add(name=name)
+
+
+class Changes:
+    """The changed symbols of a schematic, for one commit.
+
+    A sheet file that the design uses two times has one symbol for two references. The symbol
+    is the same, and each reference has its own variants.
+    """
+
+    def __init__(self, variant: str) -> None:
+        self._variant = variant
+        self._items: dict[Any, Placed] = {}
+
+    def __bool__(self) -> bool:
+        return bool(self._items)
+
+    def item(self, unit: Placed) -> Placed:
+        """The symbol to change for a unit."""
+        key = unit.symbol.id.value
+        if self._variant:
+            key = (key, *(part.value for part in unit.sheet.path.proto.path))
+        return self._items.setdefault(key, unit)
+
+    def commit(self, schematic: Any, text: str) -> None:
+        """Send all changed symbols as one commit (one step of Ctrl+Z)."""
+        commit = schematic.begin_commit()
+        try:
+            for item in self._items.values():
+                _update(schematic.for_sheet(item.sheet), item.symbol)
+        except BaseException:
+            schematic.drop_commit(commit)
+            raise
+        schematic.push_commit(commit, text)
+
+
+def find_units(
+    schematic: Any, changes: dict[str, dict[str, Any]], variant: str
+) -> dict[str, list[Placed]]:
+    """The units of each component to change.
+
+    Args:
+        schematic: The schematic of kicad-python.
+        changes: The new values by the reference and the name of the field or the attribute.
+        variant: The name of a variant. Empty: the default variant.
+
+    Raises:
+        InputError: A reference or the variant is not in the design, or a change also changes a
+            component that is not in changes.
+    """
+    if variant:
+        variants = [item.name for item in schematic.get_variants()]
+        if variant not in variants:
+            names = ", ".join(variants) or "none"
+            raise InputError(
+                f"The design has no variant {variant!r}. Its variants: {names}. The user adds a "
+                "variant in KiCad."
+            )
+    placed = [
+        Placed(sheet, symbol)
+        for sheet in schematic.iter_sheets()
+        for symbol in schematic.get_symbols(sheet_path=sheet)
+    ]
+    units = {reference: _units(placed, reference) for reference in changes}
+    if not variant:
+        _check_shared(placed, changes)
+    return units
+
+
+def _units(placed: list[Placed], reference: str) -> list[Placed]:
+    """The placed units of a component."""
+    if not reference[-1:].isdigit() or reference.startswith("#"):
+        raise InputError(
+            f"{reference!r} is not the reference of a component (for example U3). Annotate the "
+            "schematic in KiCad first."
+        )
+    units = [item for item in placed if item.symbol.reference == reference]
+    if not units:
+        raise InputError(f"The schematic has no component {reference!r}.")
+    if len({item.symbol.unit for item in units}) != len(units):
+        raise InputError(
+            f"More than one component has the reference {reference}. Annotate the schematic in "
+            "KiCad first."
+        )
+    return units
+
+
+def _check_shared(placed: list[Placed], changes: dict[str, dict[str, Any]]) -> None:
+    """Refuse a change that also changes a component that the caller did not name.
+
+    A sheet file that the design uses two times has one symbol for two references.
+    """
+    references = defaultdict(set)
+    for item in placed:
+        references[item.symbol.id.value].add(item.symbol.reference)
+    for reference, fields in changes.items():
+        for item in placed:
+            if item.symbol.reference != reference:
+                continue
+            others = references[item.symbol.id.value] - {reference}
+            if wrong := sorted(other for other in others if changes.get(other) != fields):
+                raise InputError(
+                    f"{reference} and {', '.join(wrong)} are one symbol: the design uses its "
+                    "sheet file more than one time. They have the same fields and attributes. "
+                    "Give the same change for each of them, when the user wants to change them "
+                    "all, or write the change into a variant."
+                )
+
+
+def _update(sheet: Any, symbol: Any) -> None:
+    """Send a symbol without the values that KiCad must keep: the definition of the symbol and
+    the descriptions of the variants."""
+    from kipy.proto.common.commands import editor_commands_pb2 as commands
+    from kipy.proto.common.types.base_types_pb2 import ItemRequestStatus
+
+    message = type(symbol.proto)()
+    message.CopyFrom(symbol.proto)
+    message.ClearField("definition")
+    for variant in message.variants.variants:
+        # KiCad removes a variant with an empty description from the list of the project file.
+        variant.ClearField("description")
+    command = commands.UpdateItems()
+    command.header.document.CopyFrom(sheet.document)
+    command.items.add().Pack(message)
+    response = sheet.client.send(command, commands.UpdateItemsResponse)
+    states = [item.status for item in response.updated_items]
+    if response.status != ItemRequestStatus.IRS_OK or len(states) != 1:
+        raise KicadError(f"KiCad refused the change of {symbol.reference}.")
+    if states[0].code != commands.ItemStatusCode.ISC_OK:
+        reason = states[0].error_message or commands.ItemStatusCode.Name(states[0].code)
+        raise KicadError(f"KiCad refused the change of {symbol.reference}: {reason}")

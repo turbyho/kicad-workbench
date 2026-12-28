@@ -118,17 +118,17 @@ def project(tmp_path, monkeypatch):
 
 
 async def test_the_csv_file_is_in_the_project_folder(project):
-    text = await tools.export_bom(str(project.path), output="bom.csv")
+    text = await tools.export_bom(str(project.path), output_path="bom.csv")
     assert (project.path / "bom.csv").read_bytes() == b"data"
     assert f"The CSV file is written: `{project.path / 'bom.csv'}`" in text
     assert project.called == (list(tools.DEFAULT_FIELDS), [], False, "")
-    assert "is replaced" in await tools.export_bom(str(project.path), output="bom.csv")
+    assert "is replaced" in await tools.export_bom(str(project.path), output_path="bom.csv")
 
 
 async def test_an_output_that_is_no_csv_file_is_refused(project):
-    text = await tools.export_bom(str(project.path), output="demo.kicad_sch")
+    text = await tools.export_bom(str(project.path), output_path="demo.kicad_sch")
     assert text.startswith("❌ The output must be a .csv file")
-    text = await tools.export_bom(str(project.path), output="no/bom.csv")
+    text = await tools.export_bom(str(project.path), output_path="no/bom.csv")
     assert text.startswith("❌ The folder of the output does not exist")
     assert project.called is None
 

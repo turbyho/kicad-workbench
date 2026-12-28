@@ -1,7 +1,7 @@
 # Tools
 
-Version 1.0 is in development. It reads a schematic, changes the fields of the components,
-and converts a project of an older version.
+Version 1.0 is in development. It reads a schematic, changes the fields and the attributes of
+the components, and converts a project of an older version.
 
 | Tool | Content |
 |---|---|
@@ -10,8 +10,9 @@ and converts a project of an older version.
 | `get_component(project, reference)` | All fields of one component, and its pins with their nets |
 | `list_nets(project, match?, start?)` | The nets with their net class and pins |
 | `run_erc(project, match?, start?)` | The electrical rules check of KiCad: the numbers for each rule, and the violations with their sheet, position and items |
-| `export_bom(project, output?, fields?, group_by?, exclude_dnp?, variant?, start?)` | The bill of materials that KiCad makes, as a table and as a CSV file |
-| `set_component_fields(project, changes)` | Write the fields of components (Value, Footprint, MPN and all others), and give each field before and after |
+| `export_bom(project, output_path?, fields?, group_by?, exclude_dnp?, variant?, start?)` | The bill of materials that KiCad makes, as a table and as a CSV file |
+| `set_symbol_fields(project, changes, variant?)` | Write the fields of components (Value, Footprint, MPN and all others), and give each field before and after |
+| `set_symbol_attributes(project, changes, variant?)` | Write the attributes of components: do not populate, not in the BOM, not on the board, not in the position files, not in the simulation |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
@@ -44,7 +45,17 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   change.
 - The tool refuses a schematic in the format of KiCad 10 or older, because a save converts it
   and KiCad 10 cannot open it after that. Use `convert_project` first.
-- The board gets the new fields with "Update PCB from Schematic" in KiCad.
+- The board gets the changes with "Update PCB from Schematic" in KiCad.
+- With `variant`, a change applies only to that variant of the design. A variant keeps its own
+  values when the default variant changes, and the answer names them. The tools do not add a
+  variant: add it in KiCad.
+
+## With datasheet-lens
+
+[datasheet-lens](https://github.com/turbyho/datasheet-lens) is an MCP server that gives the
+content of datasheets. It is optional. Its `project_check` compares the BOM of `export_bom` with
+the datasheets of the project, and it names the fields to write with `set_symbol_fields`: `MPN`,
+and the hidden fields `Value_Confirmed` and `MPN_Confirmed`, the copies of the last confirmation.
 
 ## A project of KiCad 10 or older
 

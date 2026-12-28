@@ -1,16 +1,11 @@
-"""The write of the fields of components into an open schematic, through the API of KiCad 11.
-
-An update of a symbol normally sends the full symbol with its library definition. KiCad then
-makes a second copy of the definition in the file ("R_1"). An update with no definition keeps
-the definition, and in the file only the changed fields are different.
-"""
+"""The write of the fields of components into an open schematic, through the API of KiCad 11."""
 
 import re
-from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..errors import InputError
+from .component_edit import Changes, Placed, find_units
 from .counts import count_of
 from .session import KicadError
 
@@ -31,21 +26,15 @@ CROSS_REFERENCE = re.compile(r"\$\{[^{}:]+:[^{}]+\}")
 class FieldWrite:
     """One field of one component, before and after the write.
 
-    Before is None for a new field. When the units had different texts, it has all of them.
+    Before is None for a new field. When the units had different texts, it has all of them. The
+    other variants have an own text, which is different from the new one.
     """
 
     reference: str
     name: str
     before: str | None
     after: str
-
-
-@dataclass(frozen=True)
-class Placed:
-    """A symbol on a sheet of the hierarchy: one unit of a component."""
-
-    sheet: Any
-    symbol: Any
+    other_variants: list[str] = field(default_factory=list)
 
 
 def fields_of(symbol: Any) -> dict[str, Any]:
@@ -54,7 +43,18 @@ def fields_of(symbol: Any) -> dict[str, Any]:
     return fields | {field.name: field for field in symbol.user_fields}
 
 
-def set_fields(schematic: Any, changes: dict[str, dict[str, str]]) -> list[FieldWrite]:
+def text_of(unit: Placed, name: str, variant: str) -> str | None:
+    """The text of a field in a variant, or None when the symbol does not have the field."""
+    field = fields_of(unit.symbol).get(name)
+    if field is None:
+        return None
+    record = unit.variant(variant) if variant else None
+    return record.fields.get(name, field.text.value) if record else field.text.value
+
+
+def set_fields(
+    schematic: Any, changes: dict[str, dict[str, str]], variant: str = ""
+) -> list[FieldWrite]:
     """Write fields into all units of components, as one commit (one step of Ctrl+Z).
 
     The function checks all changes before the first write. It does not save the schematic.
@@ -62,6 +62,7 @@ def set_fields(schematic: Any, changes: dict[str, dict[str, str]]) -> list[Field
     Args:
         schematic: The schematic of kicad-python.
         changes: The new texts by the reference and the name of the field.
+        variant: The name of a variant. Empty: the default variant.
 
     Returns:
         Each field with its text before and after. The text can be the same.
@@ -70,77 +71,49 @@ def set_fields(schematic: Any, changes: dict[str, dict[str, str]]) -> list[Field
         InputError: A change is not possible. The schematic did not change.
         KicadError: KiCad did not make the changes.
     """
-    placed = [
-        Placed(sheet, symbol)
-        for sheet in schematic.iter_sheets()
-        for symbol in schematic.get_symbols(sheet_path=sheet)
-    ]
-    units = {reference: _units(placed, reference) for reference in changes}
-    _check_shared(placed, changes)
-    writes, updates = [], {}
+    units = find_units(schematic, changes, variant)
+    writes, updates = [], Changes(variant)
     for reference, fields in changes.items():
         if len({name.casefold() for name in fields}) != len(fields):
             raise InputError(f"{reference}: two field names are different only in their case.")
         for name, text in fields.items():
             _check_field(reference, name, text, units[reference])
-            before = [fields_of(unit.symbol).get(name) for unit in units[reference]]
-            writes.append(FieldWrite(reference, name, _joined(before), text))
-            for unit, field in zip(units[reference], before, strict=True):
-                if field is None or field.text.value != text:
-                    # A sheet file that the design uses two times has each symbol one time.
-                    updates.setdefault(unit.symbol.id.value, unit)
-                    _set(updates[unit.symbol.id.value].symbol, name, text)
+            if variant:
+                _check_variant(reference, name, units[reference], variant)
+            before = [text_of(unit, name, variant) for unit in units[reference]]
+            others = [] if variant else _other_variants(units[reference], name, text)
+            writes.append(FieldWrite(reference, name, _joined(before), text, others))
+            for unit, old in zip(units[reference], before, strict=True):
+                if old == text:
+                    continue
+                if variant:
+                    updates.item(unit).make_variant(variant).fields[name] = text
+                else:
+                    _set(updates.item(unit).symbol, name, text)
     if updates:
-        _commit(schematic, list(updates.values()))
-        _check_result(schematic, changes)
+        updates.commit(schematic, COMMIT_TEXT)
+        _check_result(schematic, changes, variant)
     return writes
 
 
-def _joined(fields: list[Any]) -> str | None:
+def _other_variants(units: list[Placed], name: str, text: str) -> list[str]:
+    """The variants that have an own, different text. KiCad keeps it."""
+    return sorted(
+        {
+            record.name
+            for unit in units
+            for record in unit.symbol.proto.variants.variants
+            if record.fields.get(name, text) != text
+        }
+    )
+
+
+def _joined(texts: list[str | None]) -> str | None:
     """The text of a field in all units of a component."""
-    texts = list(dict.fromkeys(None if field is None else field.text.value for field in fields))
+    texts = list(dict.fromkeys(texts))
     if len(texts) == 1:
         return texts[0]
     return " | ".join("(no field)" if text is None else repr(text) for text in texts)
-
-
-def _units(placed: list[Placed], reference: str) -> list[Placed]:
-    """The placed units of a component."""
-    if not reference[-1:].isdigit() or reference.startswith("#"):
-        raise InputError(
-            f"{reference!r} is not the reference of a component (for example U3). Annotate the "
-            "schematic in KiCad first."
-        )
-    units = [item for item in placed if item.symbol.reference == reference]
-    if not units:
-        raise InputError(f"The schematic has no component {reference!r}.")
-    if len({item.symbol.unit for item in units}) != len(units):
-        raise InputError(
-            f"More than one component has the reference {reference}. Annotate the schematic in "
-            "KiCad first."
-        )
-    return units
-
-
-def _check_shared(placed: list[Placed], changes: dict[str, dict[str, str]]) -> None:
-    """Refuse a change that also changes a component that the caller did not name.
-
-    A sheet file that the design uses two times has one symbol for two references.
-    """
-    references = defaultdict(set)
-    for item in placed:
-        references[item.symbol.id.value].add(item.symbol.reference)
-    for reference, fields in changes.items():
-        for item in placed:
-            if item.symbol.reference != reference:
-                continue
-            others = references[item.symbol.id.value] - {reference}
-            if wrong := sorted(other for other in others if changes.get(other) != fields):
-                raise InputError(
-                    f"{reference} and {', '.join(wrong)} are one symbol: the design uses its "
-                    "sheet file more than one time. They have the same fields. Give the same "
-                    "change for each of them, when the user wants to change them all."
-                )
 
 
 def _check_field(reference: str, name: str, text: str, units: list[Placed]) -> None:
@@ -161,6 +134,22 @@ def _check_field(reference: str, name: str, text: str, units: list[Placed]) -> N
                 )
 
 
+def _check_variant(reference: str, name: str, units: list[Placed], variant: str) -> None:
+    for unit in units:
+        if name not in fields_of(unit.symbol):
+            # KiCad ignores the text of a variant for a field that the symbol does not have.
+            raise InputError(
+                f"{reference} has no field {name!r}. A variant can only change a field that the "
+                "component has: first write the field with no variant (its text can be empty)."
+            )
+        record = unit.variant(variant)
+        if record and record.HasField("symbol_override"):
+            raise InputError(
+                f"{reference} has an other symbol in the variant {variant!r}, and that symbol gives "
+                "its own fields. The user changes them in KiCad."
+            )
+
+
 def _set(symbol: Any, name: str, text: str) -> None:
     from kipy.schematic_types import SchematicField
 
@@ -177,45 +166,14 @@ def _set(symbol: Any, name: str, text: str) -> None:
     symbol.user_fields.append(field)
 
 
-def _commit(schematic: Any, items: list[Placed]) -> None:
-    commit = schematic.begin_commit()
-    try:
-        for item in items:
-            _update(schematic.for_sheet(item.sheet), item.symbol)
-    except BaseException:
-        schematic.drop_commit(commit)
-        raise
-    schematic.push_commit(commit, COMMIT_TEXT)
-
-
-def _update(sheet: Any, symbol: Any) -> None:
-    """Send a symbol with no definition: KiCad keeps the definition that it has."""
-    from kipy.proto.common.commands import editor_commands_pb2 as commands
-    from kipy.proto.common.types.base_types_pb2 import ItemRequestStatus
-
-    message = type(symbol.proto)()
-    message.CopyFrom(symbol.proto)
-    message.ClearField("definition")
-    command = commands.UpdateItems()
-    command.header.document.CopyFrom(sheet.document)
-    command.items.add().Pack(message)
-    response = sheet.client.send(command, commands.UpdateItemsResponse)
-    states = [item.status for item in response.updated_items]
-    if response.status != ItemRequestStatus.IRS_OK or len(states) != 1:
-        raise KicadError(f"KiCad refused the change of {symbol.reference}.")
-    if states[0].code != commands.ItemStatusCode.ISC_OK:
-        reason = states[0].error_message or commands.ItemStatusCode.Name(states[0].code)
-        raise KicadError(f"KiCad refused the change of {symbol.reference}: {reason}")
-
-
-def _check_result(schematic: Any, changes: dict[str, dict[str, str]]) -> None:
+def _check_result(schematic: Any, changes: dict[str, dict[str, str]], variant: str) -> None:
     """Read the components again, and compare them with the changes."""
-    wrong = []
-    for symbol in schematic.get_symbols():
-        fields = fields_of(symbol)
-        for name, text in changes.get(symbol.reference, {}).items():
-            if name not in fields or fields[name].text.value != text:
-                wrong.append(f"{symbol.reference} {name}")
+    wrong = [
+        f"{reference} {name}"
+        for reference, units in find_units(schematic, changes, variant).items()
+        for name, text in changes[reference].items()
+        if any(text_of(unit, name, variant) != text for unit in units)
+    ]
     if wrong:
         raise KicadError(
             f"KiCad has a different text in {count_of(len(wrong), 'field')} after the change: "

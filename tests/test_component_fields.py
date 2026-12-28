@@ -1,10 +1,15 @@
-"""Tests of the write of fields (utils/component_fields.py) with a schematic of kicad-python."""
+"""Tests of the write of fields and attributes with a schematic of kicad-python.
+
+The modules are utils/component_edit.py, component_fields.py and component_attributes.py.
+"""
 
 import copy
+from types import SimpleNamespace
 
 import pytest
 
 from kicad_workbench.errors import InputError
+from kicad_workbench.utils.component_attributes import AttributeWrite, set_attributes
 from kicad_workbench.utils.component_fields import FieldWrite, set_fields
 from kicad_workbench.utils.session import KicadError
 
@@ -30,14 +35,18 @@ class FakeSchematic:
         return self
 
     def iter_sheets(self):
-        return iter(range(len(self.sheets)))
+        for number in range(len(self.sheets)):
+            path = SimpleNamespace(path=[SimpleNamespace(value=str(number))])
+            yield SimpleNamespace(number=number, path=SimpleNamespace(proto=path))
 
-    def get_symbols(self, sheet_path=None):
-        sheets = self.sheets if sheet_path is None else [self.sheets[sheet_path]]
-        return [copy.deepcopy(symbol) for sheet in sheets for symbol in sheet]
+    def get_symbols(self, sheet_path):
+        return [copy.deepcopy(symbol) for symbol in self.sheets[sheet_path.number]]
+
+    def get_variants(self):
+        return [SimpleNamespace(name="Lite"), SimpleNamespace(name="Pro")]
 
     def for_sheet(self, sheet):
-        return FakeSchematic(*self.sheets, sheet=sheet, main=self)
+        return FakeSchematic(*self.sheets, sheet=sheet.number, main=self)
 
     def begin_commit(self):
         self.log.append("begin")
@@ -60,11 +69,14 @@ class FakeSchematic:
         answer = commands.UpdateItemsResponse(status=ItemRequestStatus.IRS_OK)
         code = "ISC_INVALID_DATA" if self.main.fail else "ISC_OK"
         answer.updated_items.add().status.code = commands.ItemStatusCode.Value(code)
-        for symbol in [] if self.main.ignore else [s for sheet in self.sheets for s in sheet]:
-            if symbol.id.value == message.id.value:
-                reference = symbol.reference
-                symbol._proto.CopyFrom(message)
-                symbol.reference = reference
+        for number, sheet in enumerate([] if self.main.ignore else self.sheets):
+            for symbol in sheet:
+                if symbol.id.value == message.id.value:
+                    old = copy.deepcopy(symbol._proto)
+                    symbol._proto.CopyFrom(message)
+                    symbol._proto.reference_field.CopyFrom(old.reference_field)
+                    if number != self.sheet:  # The variants are apart for each sheet.
+                        symbol._proto.variants.CopyFrom(old.variants)
         return answer
 
 
@@ -165,3 +177,93 @@ def test_a_change_that_kicad_does_not_keep_is_an_error():
     schematic.ignore = True
     with pytest.raises(KicadError, match="a different text in 1 field after the change: R1 Value"):
         set_fields(schematic, {"R1": {"Value": "2k"}})
+
+
+def with_variant(found, name, dnp=False, **fields):
+    record = found._proto.variants.variants.add(name=name, description="")
+    record.attributes.do_not_populate = dnp
+    record.fields.update(fields)
+    return found
+
+
+def test_a_field_of_a_variant_changes_only_the_variant():
+    schematic = FakeSchematic([symbol("a", "R1")], [symbol("a", "R2")])
+    writes = set_fields(schematic, {"R1": {"Value": "2k"}}, "Lite")
+    assert writes == [FieldWrite("R1", "Value", "1k", "2k")]
+    ((sheet, message),) = schematic.sent
+    assert sheet == 0 and message.value_field.text.text == "1k"
+    (record,) = message.variants.variants
+    assert dict(record.fields) == {"Value": "2k"} and not record.HasField("attributes")
+    assert schematic.sheets[1][0].value == "1k"
+
+
+def test_two_references_of_one_symbol_have_their_own_variants():
+    schematic = FakeSchematic([symbol("a", "R1")], [symbol("a", "R2")])
+    set_attributes(schematic, {"R1": {"dnp": True}, "R2": {"exclude_from_bom": True}}, "Lite")
+    records = [message.variants.variants[0].attributes for _, message in schematic.sent]
+    assert [r.do_not_populate for r in records] == [True, False]
+    assert [r.exclude_from_bill_of_materials for r in records] == [False, True]
+
+
+def test_an_update_has_no_description_of_a_variant():
+    schematic = FakeSchematic([with_variant(symbol("a", "R1"), "Lite", Value="3k")])
+    set_fields(schematic, {"R1": {"Value": "2k"}})
+    ((_, message),) = schematic.sent
+    assert not message.variants.variants[0].HasField("description")
+
+
+@pytest.mark.parametrize(
+    ("variant", "name", "message"),
+    [("lite", "Value", "no variant 'lite'. Its variants: Lite, Pro"), ("Lite", "MPN", "no field")],
+)
+def test_a_wrong_change_of_a_variant_is_refused(variant, name, message):
+    schematic = FakeSchematic([symbol("a", "R1")])
+    with pytest.raises(InputError, match=message):
+        set_fields(schematic, {"R1": {name: "x"}}, variant)
+    assert schematic.log == []
+
+
+def test_a_variant_with_an_other_symbol_is_refused_for_fields():
+    found = with_variant(symbol("a", "R1"), "Lite")
+    found._proto.variants.variants[0].symbol_override.entry_name = "R_Small"
+    with pytest.raises(InputError, match="has an other symbol in the variant"):
+        set_fields(FakeSchematic([found]), {"R1": {"Value": "2k"}}, "Lite")
+
+
+def test_the_attributes_go_into_all_units():
+    schematic = FakeSchematic([symbol("a", "U1"), symbol("b", "U1", unit=2)])
+    schematic.sheets[0][1]._proto.attributes.do_not_populate = True
+    writes = set_attributes(schematic, {"U1": {"dnp": True, "exclude_from_board": False}})
+    assert writes == [
+        AttributeWrite("U1", "dnp", None, True),
+        AttributeWrite("U1", "exclude_from_board", False, False),
+    ]
+    ((_, message),) = schematic.sent
+    assert message.id.value == "a" and message.attributes.do_not_populate
+
+
+def test_a_new_record_of_a_variant_has_all_attributes_of_the_symbol():
+    found = symbol("a", "R1")
+    found._proto.attributes.exclude_from_board = True
+    schematic = FakeSchematic([found])
+    set_attributes(schematic, {"R1": {"dnp": True}}, "Lite")
+    ((_, message),) = schematic.sent
+    attributes = message.variants.variants[0].attributes
+    assert attributes.do_not_populate and attributes.exclude_from_board
+    assert not message.attributes.do_not_populate
+
+
+def test_the_variants_that_keep_an_own_value_are_named():
+    found = with_variant(symbol("a", "R1"), "Lite", dnp=True, Value="3k")
+    schematic = FakeSchematic([with_variant(found, "Pro")])
+    (write,) = set_attributes(schematic, {"R1": {"dnp": True}})
+    assert write.other_variants == ["Pro"]
+    (write,) = set_fields(schematic, {"R1": {"Value": "2k"}})
+    assert write.other_variants == ["Lite"]
+
+
+def test_an_attribute_that_kicad_does_not_keep_is_an_error():
+    schematic = FakeSchematic([symbol("a", "R1")])
+    schematic.ignore = True
+    with pytest.raises(KicadError, match="a different value in 1 attribute .*: R1 dnp"):
+        set_attributes(schematic, {"R1": {"dnp": True}})

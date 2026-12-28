@@ -1,4 +1,4 @@
-"""Tests of the change of a schematic (utils/schematic_edit.py) and of set_component_fields."""
+"""Tests of the change of a schematic (utils/schematic_edit.py) and of set_symbol_fields."""
 
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -8,6 +8,7 @@ import pytest
 from kicad_workbench.errors import InputError
 from kicad_workbench.tools import schematic_edit as tools
 from kicad_workbench.utils import schematic_edit
+from kicad_workbench.utils.component_attributes import AttributeWrite
 from kicad_workbench.utils.component_fields import FieldWrite
 from kicad_workbench.utils.documents import Project
 from kicad_workbench.utils.session import OpenSchematic, Source
@@ -107,8 +108,8 @@ def test_only_a_schematic_with_no_window_is_saved(project):
 
 
 async def call(project, monkeypatch, *writes):
-    monkeypatch.setattr(tools, "set_fields", lambda api, changes: list(writes))
-    return await tools.set_component_fields(str(project.project.folder), {"R1": {"Value": "1k"}})
+    monkeypatch.setattr(tools, "set_fields", lambda api, changes, variant: list(writes))
+    return await tools.set_symbol_fields(str(project.project.folder), {"R1": {"Value": "1k"}})
 
 
 async def test_the_answer_for_the_files(project, monkeypatch):
@@ -117,16 +118,35 @@ async def test_the_answer_for_the_files(project, monkeypatch):
     assert "✅ 1 field changed and saved" in text and project.schematic.saves == 1
     assert "| R1 | Value | 1k | (no change) |" in text and "| R1 | MPN | (new field) | X |" in text
     text = await call(project, monkeypatch, same)
-    assert "No change: each field already has its text." in text and project.schematic.saves == 1
+    assert "No change: each field already has its value." in text and project.schematic.saves == 1
 
 
 async def test_the_answer_for_a_window(project, monkeypatch):
     project.source = Source(True, variant="Lite")
     text = await call(project, monkeypatch, FieldWrite("R1", "Value", "2k", "1k"))
     assert "The change is not saved: tell the user to save the schematic." in text
-    assert "⚠️ The window shows the variant 'Lite'." in text and project.schematic.saves == 0
+    assert (
+        "⚠️ The window shows the variant 'Lite'. The tool changed the default variant." in text
+        and project.schematic.saves == 0
+    )
 
 
 async def test_no_change_is_an_error():
     for changes in ({}, {"R1": {}}):
-        assert (await tools.set_component_fields("x", changes)).startswith("❌ Give one or more")
+        assert (await tools.set_symbol_fields("x", changes)).startswith("❌ Give one or more")
+
+
+async def test_the_answer_for_attributes_of_a_variant(project, monkeypatch):
+    project.source = Source(True, variant="Lite")
+    writes = [AttributeWrite("R1", "dnp", False, True), AttributeWrite("U1", "dnp", None, True)]
+    monkeypatch.setattr(tools, "set_attributes", lambda api, changes, variant: writes)
+    changes = {"R1": {"dnp": True}, "U1": {"dnp": True}}
+    text = await tools.set_symbol_attributes(str(project.project.folder), changes, "Lite")
+    assert "✅ 2 attributes of the variant 'Lite' changed in the open window" in text
+    assert "| R1 | dnp | no | yes |" in text and "(different in the units)" in text
+    assert "⚠️" not in text
+
+
+async def test_the_answer_names_the_variants_that_keep_their_value(project, monkeypatch):
+    text = await call(project, monkeypatch, FieldWrite("R1", "Value", "2k", "1k", ["Lite"]))
+    assert "⚠️ The variant 'Lite' keeps its own, different value: R1 Value." in text

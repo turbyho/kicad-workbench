@@ -28,19 +28,19 @@ def _output_file(output: str, project: Project) -> Path:
 
 def _export(
     project: str,
-    output: str,
+    output_path: str,
     fields: list[str],
     group_by: list[str],
     exclude_dnp: bool,
     variant: str,
 ) -> tuple[str, Source, Bom, str]:
     found = find_project(project)
-    file = _output_file(output, found) if output else None
+    file = _output_file(output_path, found) if output_path else None
     with open_schematic(found) as opened:
         source = opened.source
         bom = export(opened.api, fields, group_by, exclude_dnp, variant)
     if file is None:
-        return found.name, source, bom, "No file is written: give output for a CSV file."
+        return found.name, source, bom, "No file is written: give output_path for a CSV file."
     state = "replaced" if file.exists() else "written"
     file.write_bytes(bom.data)
     return found.name, source, bom, f"The CSV file is {state}: `{file}`"
@@ -49,7 +49,7 @@ def _export(
 @mcp.tool()
 async def export_bom(
     project: str,
-    output: str = "",
+    output_path: str = "",
     fields: list[str] | None = None,
     group_by: list[str] | None = None,
     exclude_dnp: bool = False,
@@ -62,7 +62,7 @@ async def export_bom(
     of KiCad. Without group_by, each reference is one row, and the units of one component are
     one row. Power symbols and the components that are excluded from the BOM are not in it.
 
-    For project_check of datasheet-lens, give output and no group_by, and keep the default
+    For project_check of datasheet-lens, give output_path and no group_by, and keep the default
     fields. Then give the path of the CSV file to project_check (argument bom). When the design
     has variants, make one file for each variant, and give project_check all files, the default
     variant first.
@@ -70,7 +70,7 @@ async def export_bom(
     Args:
         project: The path of the project file (.kicad_pro), the schematic, the board or the
             project folder.
-        output: The CSV file to write. The tool replaces an existing file. A relative path
+        output_path: The CSV file to write. The tool replaces an existing file. A relative path
             starts at the project folder. Empty: the tool writes no file.
         fields: The fields in their order. "*" adds all other fields. KiCad makes the fields
             QUANTITY, ITEM_NUMBER, DNP, EXCLUDE_FROM_BOM, EXCLUDE_FROM_BOARD and
@@ -92,7 +92,7 @@ async def export_bom(
     try:
         columns = list(fields or DEFAULT_FIELDS)
         name, source, bom, written = await asyncio.to_thread(
-            _export, project, output, columns, group_by or [], exclude_dnp, variant
+            _export, project, output_path, columns, group_by or [], exclude_dnp, variant
         )
         lines = [f"# BOM of {name}", source.text(), written]
         if bom.variants:

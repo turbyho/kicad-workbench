@@ -1,0 +1,257 @@
+"""The update of a board from its schematic, and the comparison of the two.
+
+KiCad exports the netlist of the schematic and imports it into the board. This is the same work as
+"Update PCB from Schematic", but the schematic and the board can be in two different KiCads: for
+example, one of them in a window and the other one only as a file.
+"""
+
+import tempfile
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ..errors import InputError
+from .board_reader import Footprint, number, read_footprints
+from .component_edit import placed_symbols
+from .net_names import shown_name
+from .schematic_reader import Netlist, natural_key, read_netlist
+from .session import KicadError
+
+Pad = tuple[str, str]  # The reference and the number.
+
+
+@dataclass(frozen=True)
+class NetlistFile:
+    """The netlist of a schematic: the file for the board, and its content."""
+
+    path: Path
+    content: Netlist
+
+
+@dataclass(frozen=True)
+class BoardState:
+    """The parts of a board that an update changes. The nets are by the UUID of the footprint and
+    the number of the pad: more than one pad can have the same number."""
+
+    footprints: list[Footprint]
+    pads: dict[Pad, frozenset[str]]
+    copper: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Imported:
+    """The numbers that KiCad gives for an update."""
+
+    errors: int
+    warnings: int
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What an update changed: the reference and the lines of each footprint, and the pads by
+    their old and new net."""
+
+    footprints: list[tuple[str, list[str]]] = field(default_factory=list)
+    nets: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    copper: int = 0
+
+    def __bool__(self) -> bool:
+        return bool(self.footprints or self.nets or self.copper)
+
+
+@dataclass(frozen=True)
+class Differences:
+    """Where a board does not agree with the netlist."""
+
+    missing: dict[str, str]
+    other_footprint: dict[str, tuple[str, str]]
+    extra: list[str]
+    double: list[str]
+    pins: list[tuple[str, str, str]]
+    left_out: list[str]
+    checked: int
+
+
+@contextmanager
+def netlist_file(schematic: Any) -> Iterator[NetlistFile]:
+    """Export the netlist of an open schematic for the board.
+
+    Raises:
+        InputError: The references of the schematic are not complete.
+        KicadError: KiCad did not make the netlist.
+    """
+    check_references(schematic)
+    with tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder:
+        file = Path(folder).resolve() / "board.net"
+        result = schematic.export_netlist(str(file))
+        if not file.is_file():
+            raise KicadError(f"KiCad made no netlist: {result.message or 'it gives no reason'}")
+        yield NetlistFile(file, read_netlist(schematic))
+
+
+def check_references(schematic: Any) -> None:
+    """Refuse a schematic with a symbol that has no number, or with a double reference.
+
+    The export of a netlist does not refuse them: a footprint gets the reference "R?", and of two
+    components with one reference, only one comes to the board.
+    """
+    units = Counter(
+        (item.symbol.reference, item.symbol.unit)
+        for item in placed_symbols(schematic)
+        if not item.symbol.reference.startswith("#")
+    )
+    names = {reference for reference, _ in units}
+    open_names = {name for name in names if not name[-1:].isdigit()}
+    double = {reference for (reference, _), count in units.items() if count > 1} - open_names
+    if open_names or double:
+        found = [
+            f"{title}: {', '.join(sorted(values, key=natural_key))}."
+            for title, values in (
+                ("References with no number", open_names),
+                ("References of more than one component", double),
+            )
+            if values
+        ]
+        raise InputError(
+            f"The annotation of the schematic is not complete. {' '.join(found)} Nothing changed. "
+            "Tell the user to annotate the schematic in KiCad (Tools, Annotate Schematic)."
+        )
+
+
+def read_state(board: Any) -> BoardState:
+    pads = defaultdict(set)
+    for item in board.get_footprints():
+        for pad in item.definition.pads:
+            if pad.number:
+                pads[item.id.value, pad.number].add(shown_name(pad.net.name))
+    copper = [*board.get_tracks(), *board.get_vias(), *board.get_zones()]
+    return BoardState(
+        footprints=read_footprints(board),
+        pads={key: frozenset(nets) for key, nets in pads.items()},
+        copper={i.id.value: shown_name(i.net.name) if i.net else "" for i in copper},
+    )
+
+
+def import_netlist(
+    board: Any, file: NetlistFile, update_footprints: bool, delete_extra: bool
+) -> Imported:
+    """Let KiCad update the board, as one step of Ctrl+Z. The values and the fields of the
+    footprints always follow the schematic."""
+    result = board.import_netlist(
+        str(file.path),
+        update_footprints=update_footprints,
+        delete_extra_footprints=delete_extra,
+        transfer_groups=False,
+        override_locks=False,
+    )
+    return Imported(result.error_count, result.warning_count)
+
+
+def changes_between(before: BoardState, after: BoardState) -> Changes:
+    """Compare a board before and after its update."""
+    old_ids = {item.id: item for item in before.footprints}
+    new_ids = {item.id for item in after.footprints}
+    # A footprint from the library in the place of an old one can have a new UUID.
+    old_names = {item.reference: item for item in before.footprints if item.id not in new_ids}
+    pads = defaultdict(list)
+    for (key, pad), names in after.pads.items():
+        pads[key].append((pad, names))
+    footprints, nets, kept = [], defaultdict(list), set()
+    for new in after.footprints:
+        old = old_ids.get(new.id) or old_names.get(new.reference)
+        if old is None:
+            text = f"new: {new.name} at ({number(new.x)}, {number(new.y)})"
+            footprints.append((new.reference, [text]))
+            continue
+        kept.add(old.id)
+        if lines := _footprint_changes(old, new):
+            footprints.append((new.reference, lines))
+        for pad, now in pads[new.id]:
+            was = before.pads.get((old.id, pad))
+            if was is not None and was != now:
+                nets[_names(was), _names(now)].append(f"{new.reference}.{pad}")
+    for old in before.footprints:
+        if old.id not in kept:
+            footprints.append((old.reference, [f"removed: {old.name}"]))
+    copper = sum(before.copper.get(key, net) != net for key, net in after.copper.items())
+    return Changes(footprints, dict(nets), copper)
+
+
+def _names(nets: frozenset[str]) -> str:
+    return ", ".join(sorted(net or "no net" for net in nets))
+
+
+def _footprint_changes(old: Footprint, new: Footprint) -> list[str]:
+    values = {
+        "reference": (old.reference, new.reference),
+        "footprint": (old.name, new.name),
+        "Value": (old.value, new.value),
+        "DNP": (old.dnp, new.dnp),
+        "in BOM": (old.in_bom, new.in_bom),
+        "in position files": (old.in_position_files, new.in_position_files),
+    }
+    for name in sorted({*old.fields, *new.fields}):
+        values[name] = old.fields.get(name, ""), new.fields.get(name, "")
+    for name in sorted({*old.variants, *new.variants}):
+        was, now = (", ".join(item.variants.get(name, [])) for item in (old, new))
+        values[f"variant {name}"] = was, now
+    return [f"{name}: {_shown(a)} → {_shown(b)}" for name, (a, b) in values.items() if a != b]
+
+
+def _shown(value: str | bool) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return value or "(empty)"
+
+
+def differences(netlist: Netlist, state: BoardState) -> Differences:
+    """Compare the components and the net of each pin with the board."""
+    parts = {item.reference: item for item in netlist.components if item.on_board}
+    footprints = {item.reference: item for item in state.footprints}
+    counts = Counter(item.reference for item in state.footprints)
+    in_netlist = defaultdict(set)
+    for net in netlist.nets:
+        for pin in net.pins:
+            in_netlist[pin.reference].add(pin.number)
+    pins = []
+    checked = 0
+    for net in netlist.nets:
+        name = shown_name(net.name)
+        for pin in net.pins:
+            if pin.reference not in parts or pin.reference not in footprints:
+                continue
+            checked += 1
+            found = state.pads.get((footprints[pin.reference].id, pin.number))
+            if found is None or not all(_is_net(net, name) for net in found):
+                on_board = "no pad" if found is None else _names(found)
+                pins.append((f"{pin.reference}.{pin.number}", name, on_board))
+    return Differences(
+        missing={name: part.footprint for name, part in parts.items() if name not in footprints},
+        other_footprint={
+            name: (part.footprint, footprints[name].name)
+            for name, part in parts.items()
+            if name in footprints and part.footprint != footprints[name].name
+        },
+        extra=[
+            item.reference or f"{item.name} at ({number(item.x)}, {number(item.y)})"
+            for item in state.footprints
+            if item.in_schematic and item.reference not in parts
+        ],
+        double=[name for name, count in counts.items() if count > 1 and name in parts],
+        pins=pins,
+        left_out=[
+            f"{name}.{number}"
+            for name, part in parts.items()
+            for number in sorted(set(part.symbol_pins) - in_netlist[name], key=natural_key)
+        ],
+        checked=checked,
+    )
+
+
+def _is_net(net: str, name: str) -> bool:
+    """True when a pad has the net of its pin. When more than one pad of a pin with no connection
+    has the same number, KiCad adds a number to the name of the net."""
+    return net == name or (name.startswith("unconnected-(") and net.startswith(f"{name}_"))

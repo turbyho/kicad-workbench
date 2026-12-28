@@ -1,7 +1,7 @@
 # Tools
 
 Version 1.0 is in development. It reads a schematic and a board, changes the fields and the attributes of
-the components, adds variants, places the footprints of a board, routes its tracks, and converts a project of an older version.
+the components, adds variants, updates the board from the schematic, places the footprints of a board, routes its tracks, and converts a project of an older version.
 
 | Tool | Content |
 |---|---|
@@ -23,6 +23,7 @@ the components, adds variants, places the footprints of a board, routes its trac
 | `run_drc(project, match?, start?)` | The design rules check of KiCad: the numbers for each rule, and the violations with their position and items |
 | `get_ratsnest(project, match?, start?)` | The connections that have no copper, with their ends, their length and the nets that they cross |
 | `view_board(project, side?, layers?, region?, ratsnest?)` | A picture (PNG) of the board or of a part of it, with the ratsnest |
+| `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |
 | `move_footprints(project, references, dx?, dy?, rotation?, around?)` | Move and turn a group of footprints as one part |
 | `list_copper(project, region?, match?, start?)` | The pads, the tracks and the vias of a region with their exact places |
@@ -77,7 +78,11 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   change.
 - The tool refuses a schematic in the format of KiCad 10 or older, because a save converts it
   and KiCad 10 cannot open it after that. Use `convert_project` first.
-- The board gets the changes with "Update PCB from Schematic" in KiCad.
+- The board gets the changes of a schematic with `update_board_from_schematic`. KiCad does the
+  update. Then the tool compares the net of each pin with its pad. With `test_only`, the board
+  does not change.
+- The update refuses a schematic with an annotation that is not complete ("R?", or two components
+  with one reference).
 - With `variant`, a change applies only to that variant of the design. A variant keeps its own
   values when the default variant changes, and the answer names them.
 - `add_variant` adds a variant that is equal to the default variant. The board has its own list of

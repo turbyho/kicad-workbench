@@ -137,27 +137,32 @@ def open_schematic(project: Project) -> Iterator[OpenDocument]:
 
 
 @contextmanager
-def open_board(project: Project) -> Iterator[OpenDocument]:
+def open_board(project: Project, window: bool = True) -> Iterator[OpenDocument]:
     """Give the board of a project to read: from its window, else from the file.
+
+    Args:
+        project: The project.
+        window: False: always from the file. A change then stays in the memory of the server.
 
     Raises:
         KicadError: KiCad refuses a request, or it does not answer.
         InputError: KiCad 11 or its Python package is not installed.
     """
-    with _open(project, project.board, "board") as opened:
+    with _open(project, project.board, "board", window) as opened:
         yield opened
 
 
 @contextmanager
-def _open(project: Project, file: Path, document: str) -> Iterator[OpenDocument]:
+def _open(
+    project: Project, file: Path, document: str, window: bool = True
+) -> Iterator[OpenDocument]:
     kipy = import_kipy()
     from kipy.errors import KiCadError
     from kipy.proto.common.types import DocumentType
 
     is_board = document == "board"
-    kicad = _find_window(
-        project, DocumentType.DOCTYPE_PCB if is_board else DocumentType.DOCTYPE_SCHEMATIC
-    )
+    kind = DocumentType.DOCTYPE_PCB if is_board else DocumentType.DOCTYPE_SCHEMATIC
+    kicad = _find_window(project, kind) if window else None
     in_window = kicad is not None
     try:
         if kicad is None:

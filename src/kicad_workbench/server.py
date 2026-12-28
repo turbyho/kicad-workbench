@@ -10,7 +10,7 @@ mcp = FastMCP(
     instructions=f"""KiCad Workbench for KiCad 11. This version is in development: it reads a
     schematic (sheets, components, nets, ERC, BOM) and a board (footprints, nets, stackup,
     DRC, ratsnest, picture), writes the fields and the attributes of the components, adds
-    variants, places footprints, routes tracks, and converts a project of an older version. For KiCad 10, the user installs "kicad-workbench<1".
+    variants, updates the board from the schematic, places footprints, routes tracks, and converts a project of an older version. For KiCad 10, the user installs "kicad-workbench<1".
 
     The user can keep the windows of KiCad open. The line "Source" of an answer tells if
     the data comes from the open window (also the changes that are not saved) or from the
@@ -52,6 +52,7 @@ mcp.add_middleware(BackgroundJobs())
 from .tools import (  # noqa: F401, E402
     board,
     board_edit,
+    board_update,
     bom,
     conversion,
     field_check,

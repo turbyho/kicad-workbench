@@ -48,10 +48,8 @@ async def job_status(job_id: str = "", cancel: bool = False) -> ToolResult:
     the MCP client) loses them. A finished job stays 1 h (the 50 newest finished jobs).
 
     A cancel stops the task of the job at its next step. Work in a thread does not stop:
-    kicad-cli, the Python of KiCad or a file write can still end and change files. Only
-    the schematic edit tools (add_component_from_library, add_wire and the label tools)
-    do not save when the cancel comes before their save. Check the files after a cancel.
-    Cancel a job only when the user asks.
+    kicad-cli, a request to KiCad or a file write can still end and change files. Check the
+    files after a cancel. Cancel a job only when the user asks.
 
     Args:
         job_id: The ID of a job. Empty: the list of the jobs of the server process.

@@ -2,6 +2,11 @@
 
 Each release of KiCad Workbench, with the changes for the user.
 
+## 1.0.0 (not released yet)
+
+Version 1.0 is for KiCad 11 and has new code. It does not support KiCad 10 and older
+versions: with these versions, use `"kicad-workbench<1"`.
+
 ## 0.3.0 (2026-12-28)
 
 KiCad Workbench 0.3.0 adds 13 tools: the server now has 90 tools. With the new tools,
@@ -367,7 +372,7 @@ The notes below give the changes for a user of that server.
   `kicad`: the tools are then `mcp__kicad__<tool>` in Claude Code.
 - Requirements: Python 3.10 or later, KiCad 8, 9 or 10 with kicad-cli. For exact board
   data, install the server into a Python that can import the module `pcbnew` of
-  KiCad ([docs/installation.md](https://github.com/turbyho/kicad-workbench/blob/main/docs/installation.md)).
+  KiCad ([docs/installation.md](https://github.com/turbyho/kicad-workbench/blob/v0.3.0/docs/installation.md)).
 - Dependencies: `kicad-skip`, `python-dotenv`, `jinja2` and the extra `cli` of `mcp`
   are not necessary now. New: `packaging` and `resvg-py`. The extras `hardware` and
   `all` are removed. The extra `test` has `hatchling` (new) and no `pytest-mock`. The

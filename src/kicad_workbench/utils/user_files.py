@@ -26,8 +26,7 @@ def write_atomic(file: Path, data: str | bytes) -> None:
     go to the caller.
 
     Only for the cache files of the server, which the server can make again: no
-    flush to the disk, no copy of the permissions. A KiCad file goes through
-    file_save.save_file (the save of KiCad 10.0.7)."""
+    flush to the disk, no copy of the permissions. KiCad saves the KiCad files."""
     file.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(data, bytes):
         temp = tempfile.NamedTemporaryFile("wb", dir=file.parent, suffix=".tmp", delete=False)

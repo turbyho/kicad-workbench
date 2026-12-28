@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.turbyho/kicad-workbench",
   "title": "KiCad Workbench",
-  "description": "Gives KiCad 10 projects to LLM agents: schematics, boards, ERC, DRC, BOM, edits",
-  "version": "0.3.0",
+  "description": "Gives KiCad 11 projects to LLM agents through the API of KiCad (in development)",
+  "version": "1.0.0.dev0",
   "websiteUrl": "https://github.com/turbyho/kicad-workbench",
   "repository": {
     "url": "https://github.com/turbyho/kicad-workbench",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "kicad-workbench",
-      "version": "0.3.0",
+      "version": "1.0.0.dev0",
       "transport": {
         "type": "stdio"
       }

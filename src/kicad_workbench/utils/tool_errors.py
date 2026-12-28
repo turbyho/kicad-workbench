@@ -1,4 +1,4 @@
-"""The answer of a tool for an exception (CLAUDE.md, "Honest output")."""
+"""The answer of a tool for an exception."""
 
 import subprocess
 import traceback

@@ -176,7 +176,7 @@ def test_an_http_error_is_closed(monkeypatch):
 
 def test_a_write_error_is_a_defect(monkeypatch):
     """The state file cannot be written: a defect of this machine, not of the network."""
-    enable(monkeypatch, installed=__version__)
+    enable(monkeypatch)
     pypi(monkeypatch)
 
     def write(path, text):

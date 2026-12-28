@@ -2,8 +2,8 @@
 
 An MCP client stops a tool call at its timeout and loses the result: Claude Desktop and
 the default of the MCP SDK after 60 s (they ignore MCP_TOOL_TIMEOUT), Claude Code moves a
-long call to the background after 2 min. The tools of the server run kicad-cli and the
-Python of KiCad with limits of 60 to 600 s. Thus each tool call runs as an asyncio task:
+long call to the background after 2 min. A task of KiCad (for example
+the DRC of a large board) can take longer. Thus each tool call runs as an asyncio task:
 
 - The middleware waits for the task up to JOB_WAIT. A call that ends in time gives its
   result as before.
@@ -27,9 +27,8 @@ Limits:
   before JOB_WAIT and sends no cancel (the FastMCP client 3.4.11 at its timeout,
   measured) does not get the result of a call that ends before JOB_WAIT. A call that
   runs longer becomes a job as usual.
-- A cancel stops the task at its next await. Work in a thread (kicad-cli, the Python of
-  KiCad, a file write) does not stop and can still change files. Only the schematic
-  edit tools (schematic_editor._run_edit) check the cancel before their save.
+- A cancel stops the task at its next await. Work in a thread (kicad-cli, a request to
+  KiCad, a file write) does not stop and can still change files.
 """
 
 from __future__ import annotations
@@ -54,10 +53,8 @@ KEEP_JOBS = 50
 JOB_STATUS_TOOL = "job_status"
 
 CANCEL_LIMIT = (
-    "Work in a thread does not stop: kicad-cli, the Python of KiCad or a file write can "
-    "still end and change files. Only the schematic edit tools (add_component_from_library, "
-    "add_wire and the label tools) do not save when the cancel comes before their save. "
-    "Check the files after a cancel."
+    "Work in a thread does not stop: kicad-cli, a request to KiCad or a file write can "
+    "still end and change files. Check the files after a cancel."
 )
 
 

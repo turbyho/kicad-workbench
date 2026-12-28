@@ -100,7 +100,9 @@ def has_private_files() -> bool:
     """Tell if this clone is the private repository: main has .publish-filter.
     A clone of the public repository (GitHub, its CI) has no private files."""
     result = subprocess.run(
-        ["git", "-C", str(ROOT), "cat-file", "-e", "main:.publish-filter"], capture_output=True, check=False
+        ["git", "-C", str(ROOT), "cat-file", "-e", "main:.publish-filter"],
+        capture_output=True,
+        check=False,
     )
     return result.returncode == 0
 
@@ -117,7 +119,9 @@ def private_files() -> set[str]:
     tool = shutil.which("git-publish-filter")
     if tool is None:
         pytest.skip("git-publish-filter is not in PATH: it gives the list of private files")
-    out = subprocess.run([tool, "ls-blocked", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+    out = subprocess.run(
+        [tool, "ls-blocked", "-z"], cwd=ROOT, capture_output=True, check=True
+    ).stdout
     return set(out.decode("utf-8").split("\0")) - {""}
 
 
@@ -143,13 +147,13 @@ def test_sdist_has_the_source_and_the_tests(built):
     assert not [name for name in built["sdist"] if "kicad-ipc" in name]
     if has_private_files():
         expected -= private_files()
-    assert len(expected) > 50
+    assert "src/kicad_workbench/server.py" in expected
     assert expected - built["sdist"] == set()
 
 
 def test_wheel_has_the_package_only(built):
     """The files of the package that git tracks, and the metadata. No other file."""
     package = {f.removeprefix("src/") for f in git_files(f"src/{PACKAGE}")}
-    assert len(package) > 50
+    assert f"{PACKAGE}/server.py" in package
     metadata = {f for f in built["wheel"] if f.startswith(f"{PACKAGE}-{__version__}.dist-info/")}
     assert built["wheel"] - metadata == package

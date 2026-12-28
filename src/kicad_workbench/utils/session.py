@@ -1,0 +1,156 @@
+"""The connection to the KiCad that has a schematic open: a window, or a server for one call.
+
+A window of KiCad that has the schematic open gives also the changes that are not saved.
+When no window has it open, kicad-cli api-server loads the file. The server is only for one
+tool call, and it stops at the end of the call.
+"""
+
+import os
+import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ..errors import InputError, WorkbenchError
+from .documents import Project, is_locked
+from .kicad_cli import find_kicad_cli
+
+CLIENT_NAME = "kicad-workbench"
+SOCKET_ENV = "KICAD_API_SOCKET"
+# A window answers in some milliseconds. A window that shows a dialog does not answer.
+WINDOW_TIMEOUT_MS = 2_000
+READ_TIMEOUT_MS = 30_000
+
+
+class KicadError(WorkbenchError):
+    """KiCad refuses a request, or it does not answer."""
+
+
+@dataclass(frozen=True)
+class Source:
+    """Where the data of an answer comes from."""
+
+    in_window: bool
+    modified: bool = False
+    locked: bool = False
+
+    def text(self) -> str:
+        """The line about the source for the answer of a tool."""
+        if self.in_window:
+            state = "with changes that are not saved" if self.modified else "all changes are saved"
+            return f"Source: the open window of KiCad ({state})."
+        if self.locked:
+            return (
+                "⚠️ Source: the files on the disk. A window of KiCad has this project open, but "
+                "its API does not answer: changes that are not saved are not in this result. "
+                "To read the window, enable the API in KiCad (Preferences, Plugins) and close "
+                "each open dialog."
+            )
+        return "Source: the files on the disk (no window of KiCad has the schematic open)."
+
+
+@dataclass(frozen=True)
+class OpenSchematic:
+    """A schematic of kicad-python (kipy.schematic.Schematic) and the source of its data."""
+
+    api: Any
+    source: Source
+
+
+def import_kipy() -> Any:
+    """Return kicad-python for KiCad 11."""
+    try:
+        import kipy
+        import kipy.schematic  # The version for KiCad 10 has no schematic.
+    except ImportError as error:
+        raise InputError(
+            "The Python package kicad-python for KiCad 11 is not installed (0.10 or later: the "
+            "versions for KiCad 10 cannot read a schematic)."
+        ) from error
+    return kipy
+
+
+def window_sockets() -> list[str]:
+    """The addresses of the API sockets of the running KiCad instances.
+
+    The first instance has the socket api.sock. An instance that finds it in use has the
+    socket api-<PID>.sock. On Windows a socket is a named pipe with no file to list: there,
+    only the first instance is known.
+    """
+    named = os.environ.get(SOCKET_ENV)
+    addresses = [named] if named else []
+    if sys.platform == "win32":
+        return addresses or [f"ipc://{tempfile.gettempdir()}\\kicad\\api.sock"]
+    flatpak = Path.home() / ".var/app/org.kicad.KiCad/cache/tmp/kicad"
+    for folder in (Path(tempfile.gettempdir()) / "kicad", flatpak):
+        addresses += [f"ipc://{path}" for path in sorted(folder.glob("api*.sock"))]
+    return list(dict.fromkeys(addresses))
+
+
+def _has_open(kicad: Any, project: Project) -> bool:
+    from kipy.proto.common.types import DocumentType
+
+    return any(
+        document.project.name == project.name
+        and Path(document.project.path).resolve() == project.folder
+        for document in kicad.get_open_documents(DocumentType.DOCTYPE_SCHEMATIC)
+    )
+
+
+def _find_window(project: Project) -> Any | None:
+    """Return a connection to the KiCad that has the schematic of the project open."""
+    kipy = import_kipy()
+    from kipy.errors import KiCadError
+
+    for address in window_sockets():
+        kicad = kipy.KiCad(
+            socket_path=address, client_name=CLIENT_NAME, timeout_ms=WINDOW_TIMEOUT_MS
+        )
+        try:
+            if _has_open(kicad, project):
+                kicad.close()
+                return kipy.KiCad(
+                    socket_path=address, client_name=CLIENT_NAME, timeout_ms=READ_TIMEOUT_MS
+                )
+        except KiCadError:
+            pass  # A socket of a KiCad that ended, or a KiCad that is busy.
+        kicad.close()
+    return None
+
+
+@contextmanager
+def open_schematic(project: Project) -> Iterator[OpenSchematic]:
+    """Give the schematic of a project to read: from its window, else from the files.
+
+    Raises:
+        KicadError: KiCad refuses a request, or it does not answer.
+        InputError: KiCad 11 or its Python package is not installed.
+    """
+    kipy = import_kipy()
+    from kipy.errors import KiCadError
+
+    kicad = _find_window(project)
+    in_window = kicad is not None
+    try:
+        if kicad is None:
+            kicad = kipy.KiCad(
+                headless=True,
+                kicad_cli_path=find_kicad_cli(),
+                file_path=str(project.schematic),
+                client_name=CLIENT_NAME,
+                timeout_ms=READ_TIMEOUT_MS,
+            )
+        schematic = kicad.get_schematic()
+        if in_window:
+            source = Source(True, modified=schematic.is_document_modified())
+        else:
+            source = Source(False, locked=is_locked(project.schematic))
+        yield OpenSchematic(schematic, source)
+    except (KiCadError, TimeoutError) as error:
+        raise KicadError(f"KiCad cannot read {project.schematic}: {error}") from error
+    finally:
+        if kicad is not None:
+            kicad.close()

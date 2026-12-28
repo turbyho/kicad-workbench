@@ -1,0 +1,58 @@
+"""Tests of utils/documents.py: the project of a file, and the lock of a window."""
+
+import os
+
+import pytest
+
+from kicad_workbench.errors import InputError
+from kicad_workbench.utils.documents import find_project, is_locked
+
+
+def make(folder, *names):
+    for name in names:
+        (folder / name).write_text("", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "name", ["a.kicad_pro", "a.kicad_sch", "a.kicad_pcb", "sheet.kicad_sch", ""]
+)
+def test_each_file_of_the_folder_gives_its_project(tmp_path, name):
+    make(tmp_path, "a.kicad_pro", "a.kicad_sch", "a.kicad_pcb", "sheet.kicad_sch")
+    project = find_project(str(tmp_path / name))
+    assert (project.folder, project.name) == (tmp_path.resolve(), "a")
+    assert project.schematic.name == "a.kicad_sch"
+
+
+def test_a_file_with_the_name_of_a_project_is_clear_with_two_projects(tmp_path):
+    make(tmp_path, "a.kicad_pro", "a.kicad_sch", "b.kicad_pro", "b.kicad_sch", "sheet.kicad_sch")
+    assert find_project(str(tmp_path / "b.kicad_sch")).name == "b"
+    with pytest.raises(InputError, match="more than one project: a, b"):
+        find_project(str(tmp_path / "sheet.kicad_sch"))
+
+
+@pytest.mark.parametrize(
+    ("names", "asked", "message"),
+    [
+        ([], "x.kicad_sch", "does not exist"),
+        (["a.txt"], "a.txt", "is not a project"),
+        (["a.kicad_sch"], "a.kicad_sch", "has no project file"),
+        (["a.kicad_pro"], "a.kicad_pro", "has no schematic"),
+    ],
+)
+def test_the_error_tells_what_is_missing(tmp_path, names, asked, message):
+    make(tmp_path, *names)
+    with pytest.raises(InputError, match=message):
+        find_project(str(tmp_path / asked))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no flock")
+def test_only_a_lock_that_a_process_holds_counts(tmp_path):
+    import fcntl
+
+    file = tmp_path / "a.kicad_sch"
+    assert not is_locked(file)
+    with open(tmp_path / "~a.kicad_sch.lck", "w", encoding="utf-8") as lock:
+        assert not is_locked(file)  # A lock file that a crash left.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert is_locked(file)
+    assert not is_locked(file)

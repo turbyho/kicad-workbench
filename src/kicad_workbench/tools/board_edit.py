@@ -8,6 +8,7 @@ from pydantic import ConfigDict, with_config
 
 from ..errors import InputError
 from ..server import mcp
+from ..utils.board_comparison import new_violations, ratsnest_text, violations_text
 from ..utils.board_edit import (
     Placement,
     edit_board,
@@ -19,11 +20,10 @@ from ..utils.board_edit import (
 from ..utils.board_reader import Footprint, number
 from ..utils.counts import count_of
 from ..utils.documents import find_board
-from ..utils.drc import UNCONNECTED, check_board, limited_rules
-from ..utils.ratsnest import Ratsnest, read_ratsnest
+from ..utils.drc import check_board
+from ..utils.ratsnest import read_ratsnest
 from ..utils.tables import table
 from ..utils.tool_errors import error_answer
-from ..utils.violations import CheckResult, Violation, violation_table
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -35,46 +35,6 @@ class PlacementChange(TypedDict, total=False):
     rotation: float
     side: Literal["front", "back"]
     locked: bool
-
-
-def _keys(result: CheckResult) -> dict[tuple, Violation]:
-    """The violations without the ratsnest, by their rule and their items."""
-    return {
-        (violation.rule, frozenset(violation.ids)): violation
-        for violation in result.violations
-        if violation.rule != UNCONNECTED and violation.severity != "excluded"
-    }
-
-
-def _new_violations(before: CheckResult, after: CheckResult) -> str:
-    """The violations that the change made. The fill of a zone is old after a move: the zones
-    do not count."""
-    old, new = _keys(before), _keys(after)
-    made = [
-        violation
-        for key, violation in new.items()
-        if key not in old and not any(item.startswith("Zone") for item in violation.items)
-    ]
-    gone = sum(key not in new for key in old)
-    text = f"{count_of(len(made), 'new violation')} of the DRC, {gone} gone."
-    if limited := set(limited_rules(before)) | set(limited_rules(after)):
-        text += f" KiCad did not count all violations of {', '.join(sorted(limited))}."
-    if not made:
-        return text
-    return f"⚠️ {text}\n\n{violation_table(made)}"
-
-
-def _ratsnest_text(before: Ratsnest, after: Ratsnest) -> str:
-    rows = [[name, *(_numbers(value))] for name, value in (("Before", before), ("After", after))]
-    return table(["Ratsnest", "Missing connections", "Length (mm)", "Crossings"], rows)
-
-
-def _numbers(ratsnest: Ratsnest) -> list[str]:
-    return [
-        str(len(ratsnest.connections)),
-        f"{ratsnest.length:.1f}",
-        str(len(ratsnest.crossings())),
-    ]
 
 
 def _state(footprint: Footprint) -> str:
@@ -96,7 +56,8 @@ def _place(
         changes = place_footprints(board, new, "Place footprints")
         saved = save_board(found, opened)
         after = check_board(board)
-        ratsnest = _ratsnest_text(old_ratsnest, read_ratsnest(board, after))
+        ratsnest = ratsnest_text(old_ratsnest, read_ratsnest(board, after))
+    made = new_violations(before, after, zones=False)  # A move does not fill the zones.
     placed = count_of(len(changes), "footprint")
     if saved:
         state = f"✅ {placed} placed and saved: `{found.board}`"
@@ -111,7 +72,7 @@ def _place(
     rows = [[reference, _state(old), _state(now)] for reference, (old, now) in changes.items()]
     return (
         f"# {found.board.name}\n\n{state}\n\n{table(['Reference', 'Before', 'After'], rows)}\n\n"
-        f"{ratsnest}\n\n{_new_violations(before, after)}"
+        f"{ratsnest}\n\n{violations_text(before, after, made)}"
     )
 
 

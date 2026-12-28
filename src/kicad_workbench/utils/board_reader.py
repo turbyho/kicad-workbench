@@ -58,6 +58,28 @@ class Pad:
     layers: list[str]
 
 
+@dataclass(frozen=True)
+class Copper:
+    """A pad, a track or a via, with its box (left, top, right, bottom) in mm."""
+
+    name: str
+    net: str
+    layers: list[str]
+    places: list[tuple[float, float]]
+    size: str
+    box: tuple[float, float, float, float]
+    locked: bool = False
+
+    def touches(self, region: Any) -> bool:
+        left, top, right, bottom = self.box
+        return (
+            left <= region.left + region.width
+            and right >= region.left
+            and top <= region.top + region.height
+            and bottom >= region.top
+        )
+
+
 @dataclass
 class BoardNet:
     """The copper of a net. The length is the sum of its tracks, with no vias.
@@ -231,6 +253,58 @@ def read_nets(board: Any) -> list[BoardNet]:
         net.layers = [name for layer, name in names.items() if layer in track_layers[key]]
         net.zone_layers = [name for layer, name in names.items() if layer in zone_layers[key]]
     return sorted(nets.values(), key=lambda net: natural_key(net.name))
+
+
+def read_copper(board: Any) -> list[Copper]:
+    """The pads, the tracks and the vias of a board, by their nets."""
+    names = _layer_names(board)
+    references = {f.id.value: f.reference_field.text.value for f in board.get_footprints()}
+    pads, tracks, vias = board.get_pads(), board.get_tracks(), board.get_vias()
+    found = []
+    for item, box in zip(pads, board.get_item_bounding_box(pads) if pads else [], strict=True):
+        pad = _pad(item, names)
+        size = f"{pad.size}, drill {pad.drill}" if pad.drill else pad.size
+        corner = box.pos.x, box.pos.y, box.pos.x + box.size.x, box.pos.y + box.size.y
+        found.append(
+            Copper(
+                name=f"{references.get(_parent(item), '')}.{pad.number}",
+                net=pad.net,
+                layers=_copper_names(item.padstack.layers, names),
+                places=[(pad.x, pad.y)],
+                size=size,
+                box=tuple(map(_mm, corner)),
+            )
+        )
+    for item in (*tracks, *vias):
+        is_track = hasattr(item, "start")
+        ends = (item.start, item.end) if is_track else (item.position,)
+        places = [(_mm(end.x), _mm(end.y)) for end in ends]
+        width = _mm(item.width if is_track else item.diameter)
+        size = number(width) if is_track else f"{number(width)}, drill "
+        found.append(
+            Copper(
+                name="Track" if is_track else "Via",
+                net=shown_name(item.net.name),
+                layers=_copper_names([item.layer] if is_track else item.padstack.layers, names),
+                places=places,
+                size=size if is_track else size + number(_mm(item.drill_diameter)),
+                box=(
+                    min(x for x, _ in places) - width / 2,
+                    min(y for _, y in places) - width / 2,
+                    max(x for x, _ in places) + width / 2,
+                    max(y for _, y in places) + width / 2,
+                ),
+                locked=item.locked,
+            )
+        )
+    return sorted(found, key=lambda item: (natural_key(item.net), natural_key(item.name)))
+
+
+def _copper_names(layers: Any, names: dict[Any, str]) -> list[str]:
+    """The names of the copper layers that the board has. A padstack can name more layers."""
+    from kipy.util.board_layer import is_copper_layer
+
+    return [names[layer] for layer in layers if layer in names and is_copper_layer(layer)]
 
 
 def _statistics(board: Any) -> dict[str, Any]:

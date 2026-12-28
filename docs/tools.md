@@ -1,7 +1,7 @@
 # Tools
 
 Version 1.0 is in development. It reads a schematic and a board, changes the fields and the attributes of
-the components, adds variants, places the footprints of a board, and converts a project of an older version.
+the components, adds variants, places the footprints of a board, routes its tracks, and converts a project of an older version.
 
 | Tool | Content |
 |---|---|
@@ -25,6 +25,8 @@ the components, adds variants, places the footprints of a board, and converts a 
 | `view_board(project, side?, layers?, region?, ratsnest?)` | A picture (PNG) of the board or of a part of it, with the ratsnest |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |
 | `move_footprints(project, references, dx?, dy?, rotation?, around?)` | Move and turn a group of footprints as one part |
+| `list_copper(project, region?, match?, start?)` | The pads, the tracks and the vias of a region with their exact places |
+| `route_tracks(project, routes?, remove?, test_only?)` | Add tracks and vias along the paths of the agent, and remove tracks. KiCad examines the change first |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
 A tool call that takes longer than 20 s becomes a background job. The answer starts with
@@ -61,11 +63,15 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   gives the violations of the DRC that the change made. The tracks do not move with a footprint, and
   the zones keep their old fill.
 
+- `route_tracks` makes the change on a temporary copy of the board first, fills the zones and runs
+  the DRC. A path with a new error does not go to the board. The agent plans the path: the tool
+  has no automatic search for a path.
+
 ## Changes
 
 - When a window has the document open, the change goes into that window as one step of
   Ctrl+Z. It is not saved: save the document in KiCad. A footprint that goes to the other side of
-  the board makes one more step.
+  the board makes one more step, and also the new fill of the zones after `route_tracks`.
 - With no window, the tool saves the files.
 - When a window has the schematic open and its API does not answer, the tool refuses the
   change.

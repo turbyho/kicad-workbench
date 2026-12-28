@@ -1,0 +1,278 @@
+"""The routing: new tracks and vias from the paths of the agent, and the test of a path.
+
+KiCad examines a path before the board gets it. The DRC of KiCad does not see the changes of an open
+commit. Thus a copy of the board gets the path first, with a new fill of the zones and a DRC.
+"""
+
+import math
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ..errors import InputError
+from .board_edit import NM, commit
+from .board_picture import Region
+from .documents import Project
+from .drc import check_board
+from .net_names import shown_name
+from .ratsnest import Ratsnest, read_ratsnest
+from .session import KicadError, OpenDocument, open_board
+from .violations import CheckResult
+
+FILL_SECONDS = 600
+
+
+@dataclass(frozen=True)
+class Route:
+    """A path of one net. Each point is a pad ("U1.3"), a place (x, y), or a place with the layer
+    from there on (x, y, layer): there, the path gets a via. None: the value of the net class."""
+
+    net: str
+    layer: str
+    points: tuple[str | tuple, ...]
+    width: float | None = None
+    via_diameter: float | None = None
+    via_drill: float | None = None
+
+
+@dataclass(frozen=True)
+class Removal:
+    """The tracks and the vias of a net, or only the ones that are fully in a region."""
+
+    net: str
+    region: Region | None = None
+
+
+@dataclass(frozen=True)
+class Change:
+    routes: tuple[Route, ...] = ()
+    removals: tuple[Removal, ...] = ()
+
+
+@dataclass(frozen=True)
+class Applied:
+    """What a change did: the numbers of its items, and the length of the new tracks in mm."""
+
+    tracks: int
+    vias: int
+    length: float
+    removed: int
+    locked: int
+
+
+@dataclass(frozen=True)
+class Trial:
+    """The result of a change on a copy of the board."""
+
+    applied: Applied
+    before: CheckResult
+    after: CheckResult
+    old_ratsnest: Ratsnest
+    new_ratsnest: Ratsnest
+
+
+@contextmanager
+def _copy_of(project: Project, opened: OpenDocument) -> Iterator[Any]:
+    """A copy of the open board with its project and its rules, with no window."""
+    with tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder:
+        copy = Project(Path(folder).resolve(), project.name)
+        opened.api.save_as(str(copy.board), overwrite=True, include_project=True)
+        with open_board(copy) as other:
+            yield other.api
+
+
+def try_change(project: Project, opened: OpenDocument, change: Change) -> Trial:
+    """Make the change on a copy of the board, and compare the DRC before and after it.
+
+    The zones get a new fill also before the change. Thus an old fill gives no difference.
+
+    Raises:
+        InputError: A net, a pad, a layer or a point of the change is not correct.
+        KicadError: KiCad refuses a request.
+    """
+    with _copy_of(project, opened) as board:
+        fill_zones(board)
+        before = check_board(board)
+        old_ratsnest = read_ratsnest(board, before)
+        applied = apply_change(board, change)
+        after = check_board(board)
+        return Trial(applied, before, after, old_ratsnest, read_ratsnest(board, after))
+
+
+def apply_change(board: Any, change: Change) -> Applied:
+    """Remove and add the copper in one commit, then fill the zones (KiCad makes this a step of
+    its own in the undo list)."""
+    found = _items_to_remove(board, change.removals)
+    removed = [item for item in found if not item.locked]
+    new = _new_items(board, change.routes)
+    if not removed and not new:
+        raise InputError("There is no copper to remove, or all of it is locked. Nothing changed.")
+    with commit(board, "Route tracks"):
+        if removed:
+            board.remove_items(removed)
+        if new and len(board.create_items(new)) != len(new):
+            raise KicadError("KiCad did not make all tracks. Nothing changed.")
+    fill_zones(board)
+    tracks = [item for item in new if hasattr(item, "start")]
+    return Applied(
+        tracks=len(tracks),
+        vias=len(new) - len(tracks),
+        length=sum(track.length() for track in tracks) / NM,
+        removed=len(removed),
+        locked=len(found) - len(removed),
+    )
+
+
+def fill_zones(board: Any) -> None:
+    """Fill all zones, as the key B of the board editor."""
+    from kipy.proto.board.board_types_pb2 import ZoneType
+
+    if any(zone.type == ZoneType.ZT_COPPER for zone in board.get_zones()):
+        board.refill_zones(max_poll_seconds=FILL_SECONDS, poll_interval_seconds=0.1)
+
+
+def _items_to_remove(board: Any, removals: tuple[Removal, ...]) -> list[Any]:
+    if not removals:
+        return []
+    nets = _nets(board)
+    items = {}
+    for removal in removals:
+        name = _net(nets, removal.net).name
+        for item in (*board.get_tracks(), *board.get_vias()):
+            ends = (item.start, item.end) if hasattr(item, "start") else (item.position,)
+            if item.net.name == name and all(_inside(removal.region, end) for end in ends):
+                items[item.id.value] = item
+    return list(items.values())
+
+
+def _inside(region: Region | None, place: Any) -> bool:
+    if region is None:
+        return True
+    x, y = place.x / NM - region.left, place.y / NM - region.top
+    return 0 <= x <= region.width and 0 <= y <= region.height
+
+
+def _nets(board: Any) -> dict[str, Any]:
+    return {shown_name(net.name): net for net in board.get_nets() if net.name}
+
+
+def _net(nets: dict[str, Any], name: str) -> Any:
+    if name not in nets:
+        raise InputError(f"The board has no net {name!r} (list_board_nets). Nothing changed.")
+    return nets[name]
+
+
+def _new_items(board: Any, routes: tuple[Route, ...]) -> list[Any]:
+    """The tracks and the vias of the routes, as items of kicad-python."""
+    from kipy.util.board_layer import is_copper_layer
+
+    if not routes:
+        return []
+    nets = _nets(board)
+    layers = {
+        board.get_layer_name(layer): layer
+        for layer in board.get_enabled_layers()
+        if is_copper_layer(layer)
+    }
+    pads: dict[str, list[Any]] = {}
+    references = {f.id.value: f.reference_field.text.value for f in board.get_footprints()}
+    for pad in board.get_pads():
+        parent = references.get(pad.parent.value, "") if pad.parent else ""
+        pads.setdefault(f"{parent}.{pad.number}", []).append(pad)
+    used = {route.net: _net(nets, route.net) for route in routes}
+    classes = board.get_netclass_for_nets(list(used.values()))
+    items = []
+    for route in routes:
+        net = used[route.net]
+        items += _path(route, net, classes[net.name], layers, pads)
+    return items
+
+
+def _path(
+    route: Route, net: Any, net_class: Any, layers: dict[str, Any], pads: dict[str, list[Any]]
+) -> list[Any]:
+    from kipy.board_types import Track, Via
+
+    def size(value: float | None, default: int | None, name: str) -> int:
+        if value is None and not default:
+            raise InputError(f"The net class of {route.net} has no {name}: give the {name}.")
+        return default if value is None else round(value * NM)
+
+    def layer_of(name: str) -> Any:
+        if name not in layers:
+            raise InputError(
+                f"The board has no copper layer {name!r}. Its copper layers: {', '.join(layers)}. "
+                "Nothing changed."
+            )
+        return layers[name]
+
+    items: list[Any] = []
+    layer_name, last = route.layer, None
+    layer_of(layer_name)
+    for point in route.points:
+        if isinstance(point, str):
+            place = _pad_place(point, route.net, layer_name, layers[layer_name], pads)
+        else:
+            place = _place(point)
+        if last is not None and place != last:
+            track = Track()
+            track.net, track.layer = net, layers[layer_name]
+            track.width = size(route.width, net_class.track_width, "width")
+            track.start, track.end = last, place
+            items.append(track)
+        last = place
+        if not isinstance(point, str) and len(point) == 3:
+            layer_of(point[2])
+            if point[2] == layer_name:
+                raise InputError(
+                    f"The path of {route.net} is on {layer_name} already: a point with a layer "
+                    "makes a via to a different layer. Nothing changed."
+                )
+            layer_name = point[2]
+            via = Via()
+            via.net, via.position = net, place
+            via.diameter = size(route.via_diameter, net_class.via_diameter, "via_diameter")
+            via.drill_diameter = size(route.via_drill, net_class.via_drill, "via_drill")
+            items.append(via)
+    if not items:
+        raise InputError(f"The path of {route.net} has no length. Nothing changed.")
+    if not any(isinstance(item, Track) for item in items):
+        for via in items:
+            via.is_free = True  # Else KiCad can give the net of its neighbors to a single via.
+    return items
+
+
+def _place(point: tuple) -> Any:
+    from kipy.geometry import Vector2
+
+    numbers = point[:2]
+    if (
+        len(point) not in (2, 3)
+        or not all(isinstance(value, int | float) and math.isfinite(value) for value in numbers)
+        or (len(point) == 3 and not isinstance(point[2], str))
+    ):
+        raise InputError(
+            f'{list(point)} is not a point: give a pad ("U1.3"), [x, y], or [x, y, layer] for a '
+            "via. Nothing changed."
+        )
+    return Vector2.from_xy(*(round(value * NM) for value in numbers))
+
+
+def _pad_place(name: str, net: str, layer_name: str, layer: Any, pads: dict[str, list[Any]]) -> Any:
+    found = pads.get(name, [])
+    if not found:
+        raise InputError(f"The board has no pad {name}. Nothing changed.")
+    if len(found) > 1:
+        raise InputError(
+            f"{len(found)} pads have the name {name}: give the place [x, y] of one of them "
+            "(list_copper). Nothing changed."
+        )
+    pad = found[0]
+    if (own := shown_name(pad.net.name)) != net:
+        raise InputError(f"The pad {name} has the net {own or 'none'}, not {net}. Nothing changed.")
+    if layer not in pad.padstack.layers:
+        raise InputError(f"The pad {name} has no copper on {layer_name}. Nothing changed.")
+    return pad.position

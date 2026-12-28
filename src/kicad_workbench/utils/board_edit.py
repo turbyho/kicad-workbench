@@ -141,25 +141,26 @@ def place_footprints(
     items = {item.id.value: item for item in board.get_footprints() if item.id.value in new}
     sides = {footprint.id: footprint.side for footprint in before.values()}
     if flipped := [items[key] for key in new if new[key].side not in (None, sides[key])]:
-        with _commit(board, f"{title}: flip"):
+        with commit(board, f"{title}: flip"):
             if len(board.flip_items(flipped)) != len(flipped):
                 raise KicadError("KiCad did not flip all footprints. Nothing changed.")
     if changed := [items[key] for key in new if _place(items[key], new[key])]:
-        with _commit(board, title):
+        with commit(board, title):
             board.update_items(changed)
     after = find_footprints(board, list(placements))
     return {reference: (before[reference], after[reference]) for reference in placements}
 
 
 @contextmanager
-def _commit(board: Any, title: str) -> Iterator[None]:
-    commit = board.begin_commit()
+def commit(board: Any, title: str) -> Iterator[None]:
+    """One step of Ctrl+Z. An error in the block changes nothing."""
+    token = board.begin_commit()
     try:
         yield
     except BaseException:
-        board.drop_commit(commit)
+        board.drop_commit(token)
         raise
-    board.push_commit(commit, title)
+    board.push_commit(token, title)
 
 
 def _place(item: Any, new: Placement) -> bool:

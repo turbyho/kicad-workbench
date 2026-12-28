@@ -2,7 +2,8 @@
 
 import io
 import json
-from datetime import datetime, timedelta, timezone
+import tomllib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -69,14 +70,14 @@ def pypi(monkeypatch, *versions, yanked=()):
 def write_state(latest: str) -> None:
     vc.state_path().parent.mkdir(parents=True, exist_ok=True)
     vc.state_path().write_text(
-        json.dumps({"checked_at": datetime.now(timezone.utc).isoformat(), "latest": latest})
+        json.dumps({"checked_at": datetime.now(UTC).isoformat(), "latest": latest})
     )
 
 
 def test_newer_release_from_pypi(monkeypatch):
     enable(monkeypatch)
     calls = pypi(monkeypatch)
-    now = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 1, tzinfo=UTC)
     vc.refresh_latest_version(now)
     vc.refresh_latest_version(now + timedelta(hours=1))  # younger than the interval: no request
     assert calls == [vc.PYPI_URL]
@@ -425,8 +426,6 @@ def test_server_has_the_middleware():
 def test_one_source_of_the_version():
     """The build reads the version of the metadata from __version__: the restart
     note compares the two."""
-    tomllib = pytest.importorskip("tomllib")  # Python 3.11 or later
-
     root = Path(__file__).resolve().parent.parent
     pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     assert "version" not in pyproject["project"]

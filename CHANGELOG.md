@@ -6,6 +6,7 @@ Each release of KiCad Workbench, with the changes for the user.
 
 Version 1.0 is for KiCad 11 and has new code. It does not support KiCad 10 and older
 versions: with these versions, use `"kicad-workbench<1"`.
+It needs Python 3.12 or later. It does not need the Python of KiCad (`pcbnew`).
 
 ## 0.3.0 (2026-12-28)
 

@@ -42,9 +42,8 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TypeVar
 
 import mcp.types as mt
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -64,8 +63,6 @@ DISABLE_ENV = "KICAD_WORKBENCH_NO_UPDATE_CHECK"
 CHECK_INTERVAL = timedelta(hours=24)
 TIMEOUT = 5.0
 STATE_FILE = "update_check.json"
-
-T = TypeVar("T")
 
 
 class RequestError(Exception):
@@ -202,7 +199,7 @@ def refresh_latest_version(now: datetime | None = None) -> None:
     (_newest_release) and write it into the state file. No
     request when the stored result is younger than CHECK_INTERVAL. A failed
     request gives RequestError. A different error is a defect."""
-    current = now or datetime.now(timezone.utc)
+    current = now or datetime.now(UTC)
     state = read_state()
     # A time in the future (a clock that moved back) does not stop the check.
     if state is not None and timedelta(0) <= current - state[0] < CHECK_INTERVAL:
@@ -297,7 +294,7 @@ def _record(check: str, error: Exception) -> None:
         log.debug("version check %s failed again", check, exc_info=error)
 
 
-def _checked(check: str, function: Callable[[], T]) -> T | None:
+def _checked[T](check: str, function: Callable[[], T]) -> T | None:
     """The result of function(), or None after a defect (an exception that is not
     an expected condition of the check). The log and the note of _defect_notes
     tell the defect. Each check has its own guard: a defect of one check does not

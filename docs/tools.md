@@ -1,7 +1,7 @@
 # Tools
 
-Version 1.0 is in development. It reads a schematic, and it changes the fields of the
-components.
+Version 1.0 is in development. It reads a schematic, changes the fields of the components,
+and converts a project of an older version.
 
 | Tool | Content |
 |---|---|
@@ -12,6 +12,7 @@ components.
 | `run_erc(project, match?, start?)` | The electrical rules check of KiCad: the numbers for each rule, and the violations with their sheet, position and items |
 | `export_bom(project, output?, fields?, group_by?, exclude_dnp?, variant?, start?)` | The bill of materials that KiCad makes, as a table and as a CSV file |
 | `set_component_fields(project, changes)` | Write the fields of components (Value, Footprint, MPN and all others), and give each field before and after |
+| `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
 A tool call that takes longer than 20 s becomes a background job. The answer starts with
@@ -42,10 +43,24 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 - When a window has the schematic open and its API does not answer, the tool refuses the
   change.
 - The tool refuses a schematic in the format of KiCad 10 or older, because a save converts it
-  and KiCad 10 cannot open it after that. First save the project with KiCad 11.
+  and KiCad 10 cannot open it after that. Use `convert_project` first.
 - The board gets the new fields with "Update PCB from Schematic" in KiCad.
+
+## A project of KiCad 10 or older
+
+The tools that read a schematic also read the older formats, and they convert nothing.
+`convert_project` converts the full project to the format of KiCad 11:
+
+- It converts the sheet files, the board, and the libraries of the project tables that are in
+  the project folder. After an error, the project has its files from before.
+- The old files are in a ZIP file in the project folder. To go back, unpack it into the project
+  folder.
+- Save the project and close it in KiCad for the conversion. The tool checks this, and it refuses
+  a project that is open.
+- After the conversion, open the board, fill all zones again (key B) and run the DRC.
+- KiCad 10 cannot open the converted project. When you need the two versions, convert a copy.
 
 ## Server of KiCad
 
-The server finds `kicad-cli` in the
-standard folders. For an other folder, set the environment variable `KICAD_CLI`.
+The server finds `kicad-cli` in the standard folders. For an other folder, set the
+environment variable `KICAD_CLI`.

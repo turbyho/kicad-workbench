@@ -56,7 +56,8 @@ async def set_component_fields(project: str, changes: dict[str, dict[str, str]])
 
     The tool refuses these changes:
 
-    - A schematic in the format of KiCad 10 or older: a save converts it. Ask the user.
+    - A schematic in the format of KiCad 10 or older: a save converts it. Ask the user if the
+      project moves to KiCad 11 (convert_project).
     - The reference, a component that is not annotated ("R?"), a duplicate reference.
     - A name that is different from a field only in upper case and lower case ("mpn" for "MPN").
     - One of two components that are one symbol, because the design uses their sheet file two

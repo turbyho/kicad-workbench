@@ -19,7 +19,7 @@ KICAD_10_FORMAT = 20260306
 
 
 def format_of(file: Path) -> int:
-    """The version of the file format of a schematic, or 0 when the file has none."""
+    """The version of the format of a KiCad file, or 0 when the file has none."""
     with file.open("rb") as stream:
         found = re.search(rb"\(version\s+(\d+)\)", stream.read(4096))
     return int(found[1]) if found else 0
@@ -62,8 +62,7 @@ def _check_format(project: Project, schematic: Any) -> None:
         f"The schematic has the format of KiCad 10 or older ({names}). A save with KiCad 11 "
         "converts it, and KiCad 10 cannot open it after that. The tool changed nothing. Ask the "
         "user which one is correct:\n"
-        "- The project moves to KiCad 11: the user makes a backup, opens the schematic and the "
-        "board in KiCad 11 and saves them. Then call the tool again.\n"
+        "- The project moves to KiCad 11: call convert_project, then call this tool again.\n"
         "- The project stays in KiCad 10: use KiCad 10 with kicad-workbench 0.3 "
         '("kicad-workbench<1"), or work in a copy of the project.'
     )

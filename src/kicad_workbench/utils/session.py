@@ -1,7 +1,7 @@
-"""The connection to the KiCad that has a schematic open: a window, or a server for one call.
+"""The connection to the KiCad that has a document open: a window, or a server for one call.
 
-A window of KiCad that has the schematic open gives also the changes that are not saved.
-When no window has it open, kicad-cli api-server loads the file. The server is only for one
+A window of KiCad that has the schematic or the board open gives also the changes that are not
+saved. When no window has it open, kicad-cli api-server loads the file. The server is only for one
 tool call, and it stops at the end of the call.
 """
 
@@ -37,6 +37,7 @@ class Source:
     modified: bool = False
     locked: bool = False
     variant: str = ""
+    document: str = "schematic"
 
     def text(self) -> str:
         """The line about the source for the answer of a tool."""
@@ -46,17 +47,18 @@ class Source:
             return text + (f" It shows the variant {self.variant!r}." if self.variant else "")
         if self.locked:
             return (
-                "⚠️ Source: the files on the disk. A window of KiCad has this project open, but "
-                "its API does not answer: changes that are not saved are not in this result. "
+                "⚠️ Source: the files on the disk. A window of KiCad has this "
+                f"{self.document} open, but its API does not answer: changes that are not saved are not in this result. "
                 "To read the window, enable the API in KiCad (Preferences, Plugins) and close "
                 "each open dialog."
             )
-        return "Source: the files on the disk (no window of KiCad has the schematic open)."
+        return f"Source: the files on the disk (no window of KiCad has the {self.document} open)."
 
 
 @dataclass(frozen=True)
-class OpenSchematic:
-    """A schematic of kicad-python (kipy.schematic.Schematic) and the source of its data."""
+class OpenDocument:
+    """A schematic or a board of kicad-python (kipy.schematic.Schematic, kipy.board.Board) and
+    the source of its data."""
 
     api: Any
     source: Source
@@ -92,18 +94,16 @@ def window_sockets() -> list[str]:
     return list(dict.fromkeys(addresses))
 
 
-def _has_open(kicad: Any, project: Project) -> bool:
-    from kipy.proto.common.types import DocumentType
-
+def _has_open(kicad: Any, project: Project, document_type: Any) -> bool:
     return any(
         document.project.name == project.name
         and Path(document.project.path).resolve() == project.folder
-        for document in kicad.get_open_documents(DocumentType.DOCTYPE_SCHEMATIC)
+        for document in kicad.get_open_documents(document_type)
     )
 
 
-def _find_window(project: Project) -> Any | None:
-    """Return a connection to the KiCad that has the schematic of the project open."""
+def _find_window(project: Project, document_type: Any) -> Any | None:
+    """Return a connection to the KiCad that has the document of the project open."""
     kipy = import_kipy()
     from kipy.errors import KiCadError
 
@@ -112,7 +112,7 @@ def _find_window(project: Project) -> Any | None:
             socket_path=address, client_name=CLIENT_NAME, timeout_ms=WINDOW_TIMEOUT_MS
         )
         try:
-            if _has_open(kicad, project):
+            if _has_open(kicad, project, document_type):
                 kicad.close()
                 return kipy.KiCad(
                     socket_path=address, client_name=CLIENT_NAME, timeout_ms=READ_TIMEOUT_MS
@@ -124,39 +124,62 @@ def _find_window(project: Project) -> Any | None:
 
 
 @contextmanager
-def open_schematic(project: Project) -> Iterator[OpenSchematic]:
+def open_schematic(project: Project) -> Iterator[OpenDocument]:
     """Give the schematic of a project to read: from its window, else from the files.
 
     Raises:
         KicadError: KiCad refuses a request, or it does not answer.
         InputError: KiCad 11 or its Python package is not installed.
     """
+    with _open(project, project.schematic, "schematic") as opened:
+        yield opened
+
+
+@contextmanager
+def open_board(project: Project) -> Iterator[OpenDocument]:
+    """Give the board of a project to read: from its window, else from the file.
+
+    Raises:
+        KicadError: KiCad refuses a request, or it does not answer.
+        InputError: KiCad 11 or its Python package is not installed.
+    """
+    with _open(project, project.board, "board") as opened:
+        yield opened
+
+
+@contextmanager
+def _open(project: Project, file: Path, document: str) -> Iterator[OpenDocument]:
     kipy = import_kipy()
     from kipy.errors import KiCadError
+    from kipy.proto.common.types import DocumentType
 
-    kicad = _find_window(project)
+    is_board = document == "board"
+    kicad = _find_window(
+        project, DocumentType.DOCTYPE_PCB if is_board else DocumentType.DOCTYPE_SCHEMATIC
+    )
     in_window = kicad is not None
     try:
         if kicad is None:
             kicad = kipy.KiCad(
                 headless=True,
                 kicad_cli_path=find_kicad_cli(),
-                file_path=str(project.schematic),
+                file_path=str(file),
                 client_name=CLIENT_NAME,
                 timeout_ms=READ_TIMEOUT_MS,
             )
-        schematic = kicad.get_schematic()
+        api = kicad.get_board() if is_board else kicad.get_schematic()
         if in_window:
             source = Source(
                 True,
-                modified=schematic.is_document_modified(),
-                variant=schematic.get_current_variant() or "",
+                modified=api.is_document_modified(),
+                variant=api.get_current_variant() or "",
+                document=document,
             )
         else:
-            source = Source(False, locked=is_locked(project.schematic))
-        yield OpenSchematic(schematic, source)
+            source = Source(False, locked=is_locked(file), document=document)
+        yield OpenDocument(api, source)
     except (KiCadError, TimeoutError) as error:
-        raise KicadError(f"KiCad refused a request for {project.schematic}: {error}") from error
+        raise KicadError(f"KiCad refused a request for {file}: {error}") from error
     finally:
         if kicad is not None:
             kicad.close()

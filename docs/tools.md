@@ -1,6 +1,6 @@
 # Tools
 
-Version 1.0 is in development. It reads a schematic, changes the fields and the attributes of
+Version 1.0 is in development. It reads a schematic and a board, changes the fields and the attributes of
 the components, adds variants, and converts a project of an older version.
 
 | Tool | Content |
@@ -16,6 +16,10 @@ the components, adds variants, and converts a project of an older version.
 | `add_variant(project, name, description?)` | Add a variant to the design |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
+| `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items and the minimum rules of the board |
+| `list_footprints(project, match?, start?)` | The footprints with their side, position, rotation and marks (locked, DNP, not in BOM and others) |
+| `get_footprint(project, reference)` | The fields of one footprint, and its pads with their nets and positions |
+| `list_board_nets(project, match?, start?)` | The nets with their net class, pads, tracks, length, widths, layers, vias and zones |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
 A tool call that takes longer than 20 s becomes a background job. The answer starts with
@@ -26,9 +30,9 @@ loses them.
 ## Source of the data
 
 `project` is the project file, the schematic, the board or the project folder. The tools read
-the schematic through KiCad 11:
+the schematic or the board through KiCad 11:
 
-- When a window of KiCad has the schematic open and its API is on (Preferences, Plugins), the
+- When a window of KiCad has the document open and its API is on (Preferences, Plugins), the
   result has also the changes that are not saved.
 - Else the server starts `kicad-cli api-server` for the call. The result is the state of the
   files. A tool that only reads changes no file.
@@ -37,6 +41,14 @@ When a window has the schematic open, `run_erc` starts the ERC in that window, a
 shows the new markers.
 
 The line "Source" of the answer of a tool that reads tells which one it is.
+
+## Board
+
+- A board needs no schematic and no project: `project` can be a `.kicad_pcb` file alone.
+- The positions are in millimeters from the top left corner of the page, and Y increases
+  downwards, as in the board editor.
+- The length of a net is the sum of its tracks, with no height of the vias.
+- The tools do no DRC: a net with tracks is not always complete.
 
 ## Changes
 

@@ -22,6 +22,11 @@ class Project:
         """The root schematic. KiCad gives it the name of the project."""
         return self.folder / f"{self.name}.kicad_sch"
 
+    @property
+    def board(self) -> Path:
+        """The board. KiCad gives it the name of the project."""
+        return self.folder / f"{self.name}.kicad_pcb"
+
 
 def find_project(path: str) -> Project:
     """Return the project of a project file, a schematic, a board or a project folder.
@@ -30,8 +35,34 @@ def find_project(path: str) -> Project:
     belongs to the only project of its folder.
 
     Raises:
-        InputError: The path is not there, is no KiCad file, or its project is not clear.
+        InputError: The path is not there, is no KiCad file, or its project is not clear, or the
+            project has no schematic.
     """
+    project = _find(path)
+    if not project.schematic.is_file():
+        raise InputError(f"The project {project.name} has no schematic {project.schematic}.")
+    return project
+
+
+def find_board(path: str) -> Project:
+    """Return the project of a board, a project file, a schematic or a project folder.
+
+    A board with no project of its name is a project of its own, as in the board editor.
+
+    Raises:
+        InputError: The path is not there, is no KiCad file, or its project is not clear, or the
+            project has no board.
+    """
+    file = Path(path).expanduser().resolve()
+    if file.suffix == ".kicad_pcb" and file.is_file():
+        return Project(file.parent, file.stem)
+    project = _find(path)
+    if not project.board.is_file():
+        raise InputError(f"The project {project.name} has no board {project.board}.")
+    return project
+
+
+def _find(path: str) -> Project:
     file = Path(path).expanduser().resolve()
     if not file.exists():
         raise InputError(f"The file does not exist: {file}")
@@ -43,22 +74,16 @@ def find_project(path: str) -> Project:
                 ".kicad_sch or .kicad_pcb)."
             )
         if file.with_suffix(".kicad_pro").is_file():
-            return _with_schematic(Project(folder, file.stem))
+            return Project(folder, file.stem)
     names = sorted(project.stem for project in folder.glob("*.kicad_pro"))
     if len(names) == 1:
-        return _with_schematic(Project(folder, names[0]))
+        return Project(folder, names[0])
     if names:
         raise InputError(
             f"The folder {folder} has more than one project: {', '.join(names)}. Give the "
             "project file (.kicad_pro)."
         )
     raise InputError(f"The folder {folder} has no project file (.kicad_pro).")
-
-
-def _with_schematic(project: Project) -> Project:
-    if not project.schematic.is_file():
-        raise InputError(f"The project {project.name} has no schematic {project.schematic}.")
-    return project
 
 
 def is_locked(file: Path) -> bool:

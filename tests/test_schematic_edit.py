@@ -11,7 +11,7 @@ from kicad_workbench.utils import schematic_edit
 from kicad_workbench.utils.component_attributes import AttributeWrite
 from kicad_workbench.utils.component_fields import FieldWrite
 from kicad_workbench.utils.documents import Project
-from kicad_workbench.utils.session import OpenSchematic, Source
+from kicad_workbench.utils.session import OpenDocument, Source
 
 NEW = 20261130
 
@@ -59,7 +59,7 @@ def project(tmp_path, monkeypatch):
 
     @contextmanager
     def open_schematic(project):
-        yield OpenSchematic(found.schematic, found.source)
+        yield OpenDocument(found.schematic, found.source)
 
     monkeypatch.setattr(schematic_edit, "open_schematic", open_schematic)
     monkeypatch.setattr(schematic_edit, "is_locked", lambda file: found.locked)

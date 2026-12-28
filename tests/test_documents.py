@@ -5,7 +5,7 @@ import os
 import pytest
 
 from kicad_workbench.errors import InputError
-from kicad_workbench.utils.documents import find_project, is_locked
+from kicad_workbench.utils.documents import find_board, find_project, is_locked
 
 
 def make(folder, *names):
@@ -56,3 +56,16 @@ def test_only_a_lock_that_a_process_holds_counts(tmp_path):
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert is_locked(file)
     assert not is_locked(file)
+
+
+def test_a_board_needs_no_project_and_no_schematic(tmp_path):
+    for name in ("a.kicad_pro", "a.kicad_pcb", "old.kicad_pcb", "a.kicad_sch"):
+        (tmp_path / name).touch()
+    assert find_board(str(tmp_path / "old.kicad_pcb")).board == tmp_path / "old.kicad_pcb"
+    for name in ("", "a.kicad_pro", "a.kicad_sch", "a.kicad_pcb"):
+        assert find_board(str(tmp_path / name)).name == "a"
+    (tmp_path / "a.kicad_pcb").unlink()
+    with pytest.raises(InputError, match="has no board"):
+        find_board(str(tmp_path))
+    with pytest.raises(InputError, match="does not exist"):
+        find_board(str(tmp_path / "a.kicad_pcb"))

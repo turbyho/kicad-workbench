@@ -1,0 +1,307 @@
+"""The footprints, the nets and the general data of a board, through the API of KiCad 11.
+
+All lengths are in millimeters. The positions are those of the board editor with its default
+settings: the origin is the top left corner of the page, and Y increases downwards.
+"""
+
+import json
+import tempfile
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .schematic_reader import natural_key
+from .session import KicadError
+from .variants import variants_of
+
+NM = 1_000_000
+
+
+@dataclass(frozen=True)
+class Footprint:
+    """A footprint on the board, with the attributes of the default variant."""
+
+    id: str
+    reference: str
+    value: str
+    name: str
+    side: str
+    x: float
+    y: float
+    rotation: float
+    mounting: str
+    locked: bool
+    dnp: bool
+    in_bom: bool
+    in_position_files: bool
+    in_schematic: bool
+    sheet: str
+    fields: dict[str, str] = field(default_factory=dict)
+    variants: dict[str, list[str]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Pad:
+    """A pad of a footprint. The drill is empty for an SMD pad."""
+
+    number: str
+    net: str
+    x: float
+    y: float
+    size: str
+    drill: str
+    layers: list[str]
+
+
+@dataclass
+class BoardNet:
+    """The copper of a net. The length is the sum of its tracks, with no vias.
+
+    More than one pad of a footprint can have the same number: they are one name.
+    """
+
+    name: str
+    net_class: str
+    pads: int = 0
+    pad_names: set[str] = field(default_factory=set)
+    references: set[str] = field(default_factory=set)
+    tracks: int = 0
+    length: float = 0.0
+    widths: set[float] = field(default_factory=set)
+    layers: list[str] = field(default_factory=list)
+    vias: int = 0
+    zone_layers: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class StackupLayer:
+    """A layer of the stackup. A dielectric layer has no name."""
+
+    name: str
+    kind: str
+    thickness: float
+    material: str
+    epsilon_r: float | None
+
+
+@dataclass(frozen=True)
+class BoardInfo:
+    """The general data of a board. The statistics are the JSON report of KiCad."""
+
+    statistics: dict[str, Any]
+    copper_layers: list[str]
+    stackup: list[StackupLayer]
+    minimums: dict[str, float]
+    custom_rules: str
+    nets: int
+    tracks: int
+    zones: int
+    rule_areas: int
+    variants: dict[str, str]
+
+
+def _mm(nanometers: float) -> float:
+    return nanometers / NM
+
+
+def number(value: float) -> str:
+    """A number for an answer: up to four decimals, with no zeros at the end."""
+    text = f"{value:.4f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
+
+
+def _attributes(attributes: Any) -> list[str]:
+    """The marks that a footprint has in a variant."""
+    marks = {
+        "DNP": attributes.do_not_populate,
+        "not in BOM": attributes.exclude_from_bill_of_materials,
+        "not in position files": attributes.exclude_from_position_files,
+    }
+    return [mark for mark, is_set in marks.items() if is_set]
+
+
+def _footprint(item: Any) -> Footprint:
+    from kipy.board_types import Field
+    from kipy.proto.board.board_types_pb2 import BoardLayer, FootprintMountingStyle
+
+    styles = {
+        FootprintMountingStyle.FMS_SMD: "SMD",
+        FootprintMountingStyle.FMS_THROUGH_HOLE: "THT",
+    }
+    own = ("Reference", "Value")
+    fields = {f.name: f.text.value for f in item.texts_and_fields if isinstance(f, Field)}
+    return Footprint(
+        id=item.id.value,
+        reference=item.reference_field.text.value,
+        value=item.value_field.text.value,
+        name=str(item.definition.id),
+        side="back" if item.layer == BoardLayer.BL_B_Cu else "front",
+        x=_mm(item.position.x),
+        y=_mm(item.position.y),
+        rotation=item.orientation.degrees,
+        mounting=styles.get(item.attributes.mounting_style, "unspecified"),
+        locked=item.locked,
+        dnp=item.attributes.do_not_populate,
+        in_bom=not item.attributes.exclude_from_bill_of_materials,
+        in_position_files=not item.attributes.exclude_from_position_files,
+        in_schematic=not item.attributes.not_in_schematic,
+        sheet=item.symbol_sheet_name,
+        fields={name: text for name, text in fields.items() if name not in own},
+        variants={
+            record.name: _attributes(record.proto)
+            + [f"{name}: {text}" for name, text in sorted(record.proto.fields.items())]
+            for record in item.variants
+        },
+    )
+
+
+def read_footprints(board: Any) -> list[Footprint]:
+    """All footprints of a board of kicad-python, by their references."""
+    footprints = [_footprint(item) for item in board.get_footprints()]
+    return sorted(footprints, key=lambda item: natural_key(item.reference))
+
+
+def _layer_names(board: Any) -> dict[Any, str]:
+    return {layer: board.get_layer_name(layer) for layer in board.get_enabled_layers()}
+
+
+def _pad(item: Any, names: dict[Any, str]) -> Pad:
+    size, drill = item.padstack.copper_layers[0].size, item.padstack.drill.diameter
+    hole = [number(_mm(value)) for value in (drill.x, drill.y) if value]
+    return Pad(
+        number=item.number,
+        net=item.net.name,
+        x=_mm(item.position.x),
+        y=_mm(item.position.y),
+        size=f"{number(_mm(size.x))} x {number(_mm(size.y))}",
+        drill=" x ".join(dict.fromkeys(hole)),
+        layers=[names[layer] for layer in item.padstack.layers if layer in names],
+    )
+
+
+def read_pads(board: Any, footprint: Footprint) -> list[Pad]:
+    """The pads of one footprint, by their numbers."""
+    names = _layer_names(board)
+    pads = [_pad(item, names) for item in board.get_pads() if _parent(item) == footprint.id]
+    return sorted(pads, key=lambda pad: natural_key(pad.number))
+
+
+def _parent(item: Any) -> str:
+    return item.parent.value if item.parent else ""
+
+
+def read_nets(board: Any) -> list[BoardNet]:
+    """All nets of a board with their pads and their copper, by their names."""
+    from kipy.proto.board.board_types_pb2 import ZoneType
+
+    names = _layer_names(board)
+    items = [net for net in board.get_nets() if net.name]
+    classes = board.get_netclass_for_nets(items) if items else {}
+    nets = {}
+    for item in items:
+        found = classes.get(item.name)
+        parts = list(found.proto.constituents) or [found.name] if found else []
+        nets[item.name] = BoardNet(item.name, ", ".join(parts))
+    track_layers, zone_layers = defaultdict(set), defaultdict(set)
+    references = {f.id.value: f.reference_field.text.value for f in board.get_footprints()}
+    for pad in board.get_pads():
+        if net := nets.get(pad.net.name):
+            net.pads += 1
+            reference = references.get(_parent(pad), "")
+            net.references.add(reference)
+            net.pad_names.add(f"{reference}.{pad.number}")
+    for track in board.get_tracks():
+        if net := nets.get(track.net.name):
+            net.tracks += 1
+            net.length += _mm(track.length())
+            net.widths.add(_mm(track.width))
+            track_layers[net.name].add(track.layer)
+    for via in board.get_vias():
+        if net := nets.get(via.net.name):
+            net.vias += 1
+    for zone in board.get_zones():
+        if zone.type == ZoneType.ZT_COPPER and zone.net and (net := nets.get(zone.net.name)):
+            zone_layers[net.name] |= set(zone.layers)
+    for net in nets.values():
+        net.layers = [name for layer, name in names.items() if layer in track_layers[net.name]]
+        net.zone_layers = [name for layer, name in names.items() if layer in zone_layers[net.name]]
+    return sorted(nets.values(), key=lambda net: natural_key(net.name))
+
+
+def _statistics(board: Any) -> dict[str, Any]:
+    from kipy.proto.board.board_jobs_pb2 import StatsOutputFormat
+
+    with tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder:
+        file = Path(folder) / "statistics.json"
+        result = board.export_stats(str(file), format=StatsOutputFormat.SOF_JSON)
+        if not file.is_file():
+            raise KicadError(f"KiCad made no statistics: {result.message or 'it gives no reason'}")
+        return json.loads(file.read_text(encoding="utf-8"))
+
+
+def _stackup(board: Any, names: dict[Any, str]) -> list[StackupLayer]:
+    from kipy.proto.board.board_pb2 import BoardStackupLayerType
+
+    kinds = {
+        BoardStackupLayerType.BSLT_COPPER: "copper",
+        BoardStackupLayerType.BSLT_DIELECTRIC: "dielectric",
+        BoardStackupLayerType.BSLT_SOLDERMASK: "solder mask",
+    }
+    layers = []
+    for item in board.get_stackup().layers:
+        if item.type not in kinds or not item.enabled:
+            continue
+        parts = item.dielectric.layers if item.dielectric else []
+        mask = item.soldermask
+        layers.append(
+            StackupLayer(
+                name=names.get(item.layer, ""),
+                kind=kinds[item.type],
+                thickness=_mm(item.thickness),
+                material=", ".join(part.material_name for part in parts if part.material_name)
+                or item.material_name,
+                epsilon_r=parts[0].epsilon_r if len(parts) == 1 else mask and mask.epsilon_r,
+            )
+        )
+    return layers
+
+
+def read_info(board: Any) -> BoardInfo:
+    """The general data of a board.
+
+    Raises:
+        KicadError: KiCad made no statistics.
+    """
+    from kipy.proto.board.board_commands_pb2 import CustomRulesStatus
+    from kipy.proto.board.board_types_pb2 import ZoneType
+
+    names = _layer_names(board)
+    stackup = _stackup(board, names)
+    rules = board.get_design_rules()
+    limits = rules.rules.constraints.proto
+    minimums = {
+        "clearance": limits.min_clearance,
+        "track width": limits.min_track_width,
+        "via diameter": limits.min_via_size,
+        "via annular width": limits.min_via_annular_width,
+        "through hole": limits.min_through_drill,
+        "hole to hole": limits.hole_to_hole_min,
+        "copper to hole": limits.hole_clearance,
+        "copper to edge": limits.copper_edge_clearance,
+    }
+    kinds = defaultdict(int)
+    for zone in board.get_zones():
+        kinds[zone.type] += 1
+    return BoardInfo(
+        statistics=_statistics(board),
+        copper_layers=[layer.name for layer in stackup if layer.kind == "copper"],
+        stackup=stackup,
+        minimums={name: _mm(value.value_nm) for name, value in minimums.items()},
+        custom_rules=CustomRulesStatus.Name(rules.custom_rules_status),
+        nets=sum(bool(net.name) for net in board.get_nets()),
+        tracks=len(board.get_tracks()),
+        zones=kinds[ZoneType.ZT_COPPER],
+        rule_areas=kinds[ZoneType.ZT_RULE_AREA],
+        variants=variants_of(board),
+    )

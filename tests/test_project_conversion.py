@@ -10,7 +10,7 @@ from kicad_workbench.errors import InputError
 from kicad_workbench.tools.conversion import convert_project as tool
 from kicad_workbench.utils import project_conversion
 from kicad_workbench.utils.schematic_reader import Net, Netlist
-from kicad_workbench.utils.session import KicadError, OpenSchematic, Source
+from kicad_workbench.utils.session import KicadError, OpenDocument, Source
 
 OLD, NEW = 20250114, 20261230
 FILES = (
@@ -71,7 +71,7 @@ def kicad(tmp_path, monkeypatch):
     @contextmanager
     def open_schematic(project):
         api = SimpleNamespace(iter_sheets=lambda: iter([root]), save=save)
-        yield OpenSchematic(api, Source(fake.in_window))
+        yield OpenDocument(api, Source(fake.in_window))
 
     monkeypatch.setattr(project_conversion, "open_schematic", open_schematic)
     monkeypatch.setattr(project_conversion, "read_netlist", lambda api: fake.netlists.pop(0))

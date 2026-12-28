@@ -12,7 +12,7 @@ from typing import Any
 
 from ..errors import InputError
 from .documents import Project, is_locked
-from .session import OpenSchematic, open_schematic
+from .session import OpenDocument, open_schematic
 
 # The format of the last KiCad 10 (10.0.9). KiCad 10 cannot open a file with a later format.
 KICAD_10_FORMAT = 20260306
@@ -79,7 +79,7 @@ def _check_lock(project: Project) -> None:
 
 
 @contextmanager
-def edit_schematic(project: Project) -> Iterator[OpenSchematic]:
+def edit_schematic(project: Project) -> Iterator[OpenDocument]:
     """Give the schematic of a project for a change: from its window, else from the files.
 
     Raises:
@@ -94,7 +94,7 @@ def edit_schematic(project: Project) -> Iterator[OpenSchematic]:
         yield opened
 
 
-def save_files(project: Project, opened: OpenSchematic) -> bool:
+def save_files(project: Project, opened: OpenDocument) -> bool:
     """Save the changed schematic when no window has it open. Return True after a save."""
     if opened.source.in_window:
         return False

@@ -12,7 +12,7 @@ mcp = FastMCP(
     DRC, ratsnest, picture), draws a schematic (symbols, wires, labels), writes the fields and the
     attributes of the components, adds variants, swaps the nets of two pins, makes a new board,
     updates the board from the schematic, places footprints and texts, adds copper zones, routes
-    tracks, makes the fabrication files, searches the libraries, copies and draws symbols and footprints for
+    tracks, connects the ground planes with vias, makes the fabrication files, searches the libraries, copies and draws symbols and footprints for
     a library of the project, and converts a project of an older version. For KiCad 10, the user installs "kicad-workbench<1".
 
     The user can keep the windows of KiCad open. The line "Source" of an answer tells if
@@ -69,4 +69,5 @@ from .tools import (  # noqa: F401, E402
     schematic,
     schematic_drawing,
     schematic_edit,
+    via_grid,
 )

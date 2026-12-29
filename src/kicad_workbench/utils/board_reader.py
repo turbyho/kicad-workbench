@@ -72,7 +72,10 @@ def touches(box: tuple[float, float, float, float], region: Any) -> bool:
 
 @dataclass(frozen=True)
 class Copper:
-    """A pad, a track or a via, with its box (left, top, right, bottom) in mm."""
+    """A pad, a track or a via, with its box (left, top, right, bottom) in mm.
+
+    The places are the center, the two ends of a track, or the start, the middle and the end of an arc.
+    """
 
     name: str
     net: str
@@ -286,6 +289,8 @@ def read_copper(board: Any) -> list[Copper]:
     for item in (*tracks, *vias):
         is_track = hasattr(item, "start")
         ends = (item.start, item.end) if is_track else (item.position,)
+        if hasattr(item, "mid"):  # An arc.
+            ends = item.start, item.mid, item.end
         places = [(_mm(end.x), _mm(end.y)) for end in ends]
         width = _mm(item.width if is_track else item.diameter)
         size = number(width) if is_track else f"{number(width)}, drill "

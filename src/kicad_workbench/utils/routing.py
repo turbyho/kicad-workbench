@@ -177,7 +177,8 @@ def apply_change(board: Any, change: Change) -> Applied:
     with commit(board, "Route tracks"):
         if removed:
             board.remove_items(removed)
-        if new and len(board.create_items(new)) != len(new):
+        made = board.create_items(new) if new else []
+        if len(made) != len(new):
             raise KicadError("KiCad did not make all tracks. Nothing changed.")
     fill_zones(board)
     tracks = [item for item in new if hasattr(item, "start")]
@@ -187,7 +188,7 @@ def apply_change(board: Any, change: Change) -> Applied:
         length=sum(track.length() for track in tracks) / NM,
         removed=len(removed),
         locked=len(found) - len(removed),
-        items=tuple(new),
+        items=tuple(made),
     )
 
 

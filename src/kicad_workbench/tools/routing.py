@@ -61,8 +61,8 @@ async def list_copper(
         start: The first row of the answer. One answer has up to 200 rows.
 
     Returns:
-        A table with the item, its net, its copper layers, its place (the center, or the two ends
-        of a track), its width or its size, and its box [left, top, right, bottom] in mm. The box
+        A table with the item, its net, its copper layers, its place (the center, the two ends of a
+        track, or the start, the middle and the end of an arc), its width or its size, and its box [left, top, right, bottom] in mm. The box
         includes the rotation of a pad.
     """
 

@@ -45,7 +45,6 @@ def is_kicad_11(version: str) -> bool:
     return bool(numbers) and (numbers[1] == "11" or numbers.groups() == ("10", "99"))
 
 
-@lru_cache(maxsize=1)
 def use_decimal_point() -> None:
     """Let the KiCad programs that this process starts write numbers with a decimal point.
 
@@ -59,6 +58,7 @@ def use_decimal_point() -> None:
     os.environ["LC_NUMERIC"] = "C"
 
 
+@lru_cache(maxsize=1)
 def find_kicad_cli() -> str:
     """Return the path of the kicad-cli of KiCad 11.
 

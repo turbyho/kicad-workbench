@@ -94,7 +94,7 @@ async def test_all_files_are_converted_and_saved_in_a_zip_file(kicad):
     before = state(kicad.folder)
     text = await tool(str(kicad.folder))
     assert "✅" in text and "2 sheet files, 1 board, 1 symbol library, 1 footprint." in text
-    assert "fill all zones again" in text and kicad.log == ["save", "pcb", "sym", "fp"]
+    assert "call fill_zones, then run_drc" in text and kicad.log == ["save", "pcb", "sym", "fp"]
     assert all(not project_conversion.is_old(kicad.folder / name) for name in FILES)
     (backup,) = kicad.folder.glob("demo-before-kicad-11-*.zip")
     with zipfile.ZipFile(backup) as archive:

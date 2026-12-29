@@ -93,8 +93,8 @@ async def place_footprints_tool(project: str, changes: dict[str, PlacementChange
       the DRC that the change made, for example a pad on an old track.
     - "courtyards_overlap" tells that two footprints are too near. KiCad cannot tell this for a
       footprint with no courtyard.
-    - The zones keep their old fill until the user fills them (key B). The answer does not count
-      violations with a zone.
+    - The zones keep their old fill until fill_zones or the user (key B) fills them. The answer does
+      not count violations with a zone.
     - The answer compares the ratsnest: the number of the missing connections, the sum of their
       lengths and the crossings of two nets, as straight lines. A shorter ratsnest with fewer
       crossings is easier to route, but look also at the current loops of the supplies and at the

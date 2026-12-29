@@ -43,8 +43,8 @@ def _answer(project: Project, result: Conversion) -> str:
     )
     if counts[".kicad_pcb"]:
         text += (
-            "\n\n⚠️ Tell the user to open the board in KiCad 11, to fill all zones again (key B) "
-            "and to run the DRC. The tool did not run the DRC."
+            "\n\n⚠️ The zones have the fill of the older KiCad: call fill_zones, then run_drc. This tool "
+            "did not run the DRC."
         )
     others = sorted(
         file.stem for file in project.folder.glob("*.kicad_pro") if file.stem != project.name

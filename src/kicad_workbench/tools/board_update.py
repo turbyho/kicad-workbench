@@ -194,8 +194,8 @@ async def update_board_from_schematic(
       net: the new violations of the DRC show it ("shorting_items"). Repair it with route_tracks.
     - A net with a new name can lose its net class: the class has the name of the net. The answer
       gives these nets.
-    - The zones keep their old fill until the user fills them (key B), or until route_tracks makes a
-      change. The answer does not count violations with a zone.
+    - The zones keep their old fill until fill_zones, route_tracks or the user (key B) fills them.
+      The answer does not count violations with a zone.
     - A footprint with a different name than in the schematic changes to the footprint of the
       schematic, at the same place. A different library with the same footprint is also a different
       name.

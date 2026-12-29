@@ -50,6 +50,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `list_copper(project, region?, match?, start?)` | The pads, the tracks and the vias of a region with their exact places |
 | `route_tracks(project, routes?, remove?, test_only?)` | Add tracks and vias along the paths of the agent, and remove tracks. KiCad examines the change first |
 | `list_zones(project)` | The copper zones with their net, their copper area and their separate parts |
+| `fill_zones(project)` | Fill all copper zones again (key B of the board editor), and tell how many zones changed |
 | `change_zones(project, add?, remove?, test_only?)` | Add copper zones, for example a ground plane, and remove zones. KiCad examines the change first |
 | `change_keepouts(project, add?, remove?, test_only?)` | Add and remove keepout areas: no tracks, no vias, no copper of the zones, no pads or no footprints in them, for example below an antenna |
 | `add_stitching_vias(project, net?, frequency_mhz?, pitch?, region?, avoid?, via_diameter?, via_drill?, test_only?)` | Connect the ground planes with a grid of vias. The pitch comes from the highest frequency. KiCad examines the vias first |
@@ -95,7 +96,9 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 - The picture is always seen from the front. Thus its positions agree with the other tools.
 - After a placement, the answer compares the ratsnest (the number, the length, the crossings) and
   gives the violations of the DRC that the change made. The tracks do not move with a footprint, and
-  the zones keep their old fill.
+  the zones keep their old fill: call `fill_zones` when the placement is complete.
+- `run_drc` fills a copy of the board and compares the copper. It gives a warning when the fill of the
+  board is old: then the errors at the zones can be wrong.
 
 - `route_tracks` makes the change on a temporary copy of the board first, fills the zones and runs
   the DRC. A path with a new error does not go to the board: the answer has a picture of it, with
@@ -249,7 +252,7 @@ The tools that read a schematic also read the older formats, and they convert no
   folder.
 - Save the project and close it in KiCad for the conversion. The tool checks this, and it refuses
   a project that is open.
-- After the conversion, open the board, fill all zones again (key B) and run the DRC.
+- After the conversion, fill all zones again (`fill_zones` or the key B) and run the DRC.
 - KiCad 10 cannot open the converted project. When you need the two versions, convert a copy.
 
 ## Server of KiCad

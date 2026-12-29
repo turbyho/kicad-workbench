@@ -121,7 +121,7 @@ def test_a_rule_at_the_limit_of_kicad_is_named():
 
 @pytest.fixture
 def opened(monkeypatch):
-    state = SimpleNamespace(result=CheckResult(), in_window=False, loads=0)
+    state = SimpleNamespace(result=CheckResult(), in_window=False, loads=0, fills=(0, 2))
 
     @contextmanager
     def open_board(found):
@@ -136,6 +136,7 @@ def opened(monkeypatch):
     monkeypatch.setattr(tools, "open_board", open_board)
     monkeypatch.setattr(tools, "check_board", lambda api: state.result)
     monkeypatch.setattr(tools, "load_footprint_libraries", load)
+    monkeypatch.setattr(tools, "old_fills", lambda project, opened: state.fills)
     return state
 
 
@@ -151,3 +152,10 @@ async def test_the_report_has_no_sheet_and_tells_the_limit(opened):
     text = await tools.run_drc("x", match="*J1*")
     assert "| Severity | Rule | Description | Position | Items |" in text
     assert "⚠️ KiCad stops to count the violations of one rule at a limit: silk_overlap can" in text
+
+
+async def test_an_old_fill_gives_a_warning_and_no_check_mark(opened):
+    opened.fills = (1, 2)
+    text = await tools.run_drc("x")
+    assert "⚠️ The fill of 1 of 2 copper zones is old" in text and "fill_zones" in text
+    assert "0 errors, 0 warnings" in text and "✅" not in text

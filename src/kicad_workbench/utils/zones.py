@@ -7,9 +7,10 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import NM, commit
+from .documents import Project
 from .net_names import shown_name
 from .routing import fill_zones
-from .session import KicadError
+from .session import KicadError, OpenDocument, copy_of
 
 ID_LENGTH = 8  # The first characters of the ID of KiCad.
 
@@ -125,6 +126,39 @@ def copper_zones(board: Any) -> list[Any]:
     from kipy.proto.board.board_types_pb2 import ZoneType
 
     return [zone for zone in board.get_zones() if zone.type == ZoneType.ZT_COPPER]
+
+
+def new_fill(board: Any) -> tuple[int, int]:
+    """Fill all zones. Return the number of the copper zones whose copper changed, and the number of
+    all copper zones.
+
+    KiCad gives the same polygons for the same board. Thus a zone that changed had an old fill.
+    """
+    old = _fills(board)
+    if not old:
+        return 0, 0
+    fill_zones(board)
+    new = _fills(board)
+    return sum(new.get(key) != fill for key, fill in old.items()), len(old)
+
+
+def old_fills(project: Project, opened: OpenDocument) -> tuple[int, int]:
+    """As new_fill, on a copy of the board: the board does not change."""
+    if not copper_zones(opened.api):
+        return 0, 0
+    with copy_of(project, opened) as board:
+        return new_fill(board)
+
+
+def _fills(board: Any) -> dict[str, dict[int, list[bytes]]]:
+    """The polygons of each copper zone on each layer."""
+    return {
+        zone.id.value: {
+            layer: sorted(polygon.proto.SerializeToString(deterministic=True) for polygon in found)
+            for layer, found in zone.filled_polygons.items()
+        }
+        for zone in copper_zones(board)
+    }
 
 
 def _area(polygon: Any) -> float:

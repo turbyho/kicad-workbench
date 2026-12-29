@@ -28,7 +28,7 @@ from ..utils.board_reader import (
 )
 from ..utils.board_shape import shape_text
 from ..utils.counts import count_of
-from ..utils.documents import find_board
+from ..utils.documents import Project, find_board
 from ..utils.drc import check_board, limited_rules, load_footprint_libraries
 from ..utils.ratsnest import read_ratsnest
 from ..utils.schematic_reader import natural_key
@@ -36,6 +36,7 @@ from ..utils.session import OpenDocument, open_board
 from ..utils.tables import cell, matches, page, table
 from ..utils.tool_errors import error_answer
 from ..utils.violations import report
+from ..utils.zones import old_fills
 
 
 def _read(project: str, read: Callable[[Any], str]) -> str:
@@ -295,7 +296,7 @@ async def list_board_nets(project: str, match: str = "", start: int = 1) -> str:
     return await _answer(project, read)
 
 
-def _drc_text(opened: OpenDocument, match: str, start: int) -> str:
+def _drc_text(project: Project, opened: OpenDocument, match: str, start: int) -> str:
     if not opened.source.in_window:  # A window loads its libraries itself.
         load_footprint_libraries(opened.kicad)
     result = check_board(opened.api)
@@ -304,6 +305,14 @@ def _drc_text(opened: OpenDocument, match: str, start: int) -> str:
         text = (
             f"⚠️ KiCad stops to count the violations of one rule at a limit: {', '.join(rules)} "
             f"can have more violations than the table shows.\n\n{text}"
+        )
+    changed, count = old_fills(project, opened)
+    if changed:
+        text = (
+            f"⚠️ The fill of {changed} of {count_of(count, 'copper zone')} is old, or an older KiCad "
+            "made it: a new fill gives different copper. The DRC examined the old copper: it can show errors that a new fill "
+            f"removes, and other errors can be missing. Call fill_zones, then run_drc again.\n\n"
+            + text.removeprefix("✅ ")  # The board is not correct when its copper is old.
         )
     return text
 
@@ -322,8 +331,10 @@ async def run_drc(project: str, match: str = "", start: int = 1) -> str:
     - "courtyards_overlap" are two footprints that are too near to each other.
     - "lib_footprint_issues" and "lib_footprint_mismatch" compare the board with the libraries of
       this computer. They tell also about a library that is not in the library tables here.
-    - The check uses the zones with the fill that they have now. After a change of the board, the
-      fill can be old.
+    - The check uses the zones with the fill that they have now. The tool fills a copy of the board
+      and compares the copper: when a zone has an old fill, the answer starts with a warning. A
+      board that an older KiCad filled can get it with no change of the board: KiCad 11 fills in a
+      different way.
     - The tool does not compare the board with the schematic.
 
     Args:
@@ -345,7 +356,7 @@ async def run_drc(project: str, match: str = "", start: int = 1) -> str:
     def run() -> str:
         found = find_board(project)
         with open_board(found) as opened:
-            text = _drc_text(opened, match, start)
+            text = _drc_text(found, opened, match, start)
             return f"# DRC of {found.board.name}\n\n{opened.source.text()}\n\n{text}"
 
     try:

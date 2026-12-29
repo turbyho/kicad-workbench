@@ -8,7 +8,7 @@ import pytest
 
 from kicad_workbench.errors import InputError
 from kicad_workbench.tools import board_setup as tools
-from kicad_workbench.utils import board_edit, new_board, routing
+from kicad_workbench.utils import board_edit, new_board, routing, zones
 from kicad_workbench.utils.documents import Project
 from kicad_workbench.utils.keepouts import (
     KeepoutChange,
@@ -384,3 +384,44 @@ async def test_a_keepout_area_with_an_error_does_not_go_to_the_board(opened):
     assert "❌ Nothing changed: the change makes 1 new error" in text
     assert opened.copy.log and not opened.board.log
     assert (await tools.change_keepouts(opened.file)).startswith("❌ Give a keepout area")
+
+
+@pytest.mark.parametrize(
+    ("moved", "in_window", "saves", "state"),
+    [
+        (True, False, 1, "✅ New copper in 1 of 2 zones. Saved: "),
+        (True, True, 0, "tell the user to save the board"),
+        (False, False, 0, "The copper did not change"),
+    ],
+)
+async def test_only_a_new_fill_is_saved(monkeypatch, moved, in_window, saves, state):
+    first, second = zone("11111111"), zone("22222222")
+    board = FakeBoard(first, second, zone("33333333", kind=ZoneType.ZT_RULE_AREA))
+    saved = []
+
+    def fill(board):
+        # KiCad can give the parts in an other sequence: this is no change.
+        shapes = second.proto.filled_polygons[0].shapes.polygons
+        parts = [type(shape).FromString(shape.SerializeToString()) for shape in shapes]
+        del shapes[:]
+        shapes.extend(parts[::-1])
+        if moved:
+            first.proto.filled_polygons[0].shapes.polygons.pop()
+
+    @contextmanager
+    def edit_board(project):
+        yield OpenDocument(board, Source(in_window, document="board"))
+
+    def save_board(project, opened):
+        saved.extend([] if in_window else [project])
+        return not in_window
+
+    monkeypatch.setattr(zones, "fill_zones", fill)
+    monkeypatch.setattr(
+        tools, "find_board", lambda p: SimpleNamespace(board=SimpleNamespace(name=p))
+    )
+    monkeypatch.setattr(tools, "edit_board", edit_board)
+    monkeypatch.setattr(tools, "save_board", save_board)
+    text = await tools.fill_zones("x")
+    assert state in text and "| 11111111 |" in text and "❌" not in text
+    assert len(saved) == saves

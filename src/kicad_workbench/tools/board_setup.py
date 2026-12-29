@@ -31,7 +31,14 @@ from ..utils.schematic_edit import check_format
 from ..utils.session import open_board
 from ..utils.tables import table
 from ..utils.tool_errors import error_answer
-from ..utils.zones import CopperZone, NewZone, ZoneChange, apply_zones, read_zones
+from ..utils.zones import (
+    CopperZone,
+    NewZone,
+    ZoneChange,
+    apply_zones,
+    new_fill,
+    read_zones,
+)
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -394,7 +401,7 @@ async def list_zones(project: str) -> str:
 
     The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
     get_board_info). The fill is the last fill of KiCad: it can be older than the last change of the
-    board. The list has no teardrops, and no zones and areas that are a part of a footprint.
+    board (fill_zones makes a new one). The list has no teardrops, and no zones and areas that are a part of a footprint.
 
     Args:
         project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
@@ -419,6 +426,54 @@ async def list_zones(project: str) -> str:
         return await asyncio.to_thread(read)
     except Exception as error:
         return error_answer(error, "Error reading the zones")
+
+
+@mcp.tool()
+async def fill_zones(project: str) -> str:
+    """Fill all copper zones of a board again, as the key B of the board editor.
+
+    Use it after a change that does not fill the zones (place_footprints, move_footprints,
+    update_board_from_schematic, a change of the user), and when run_drc tells that a fill is old.
+    The tools that examine a change on a copy (route_tracks, change_zones and others) fill the zones
+    themselves.
+
+    - The tool does not run the DRC: call run_drc after it.
+    - A window that has the board open gets the fill as one step of Ctrl+Z, and the user saves it.
+      With no window, the tool saves the board, but only when the copper changed.
+    - The tool refuses a board in the format of KiCad 10 or older.
+
+    Args:
+        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
+            or the project folder.
+
+    Returns:
+        The number of the zones whose copper changed, and the zones as in list_zones.
+    """
+
+    def fill() -> str:
+        found = find_board(project)
+        with edit_board(found) as opened:
+            changed, count = new_fill(opened.api)
+            if not count:
+                state = "Nothing changed."
+            elif not changed:
+                state = "✅ The fill of all zones was correct. The copper did not change."
+            else:
+                state = f"✅ New copper in {changed} of {count_of(count, 'zone')}"
+                if save_board(found, opened):
+                    state += f". Saved: `{found.board}`"
+                else:
+                    state += (
+                        ", in the open window of KiCad. The change is not saved: tell the user to "
+                        "save the board."
+                    )
+            zones = _zone_table(read_zones(opened.api))
+        return f"# {found.board.name}\n\n{state}\n\n{zones}"
+
+    try:
+        return await asyncio.to_thread(fill)
+    except Exception as error:
+        return error_answer(error, "Error filling the zones")
 
 
 def _change(

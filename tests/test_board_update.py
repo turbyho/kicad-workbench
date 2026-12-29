@@ -1,6 +1,7 @@
 """Tests of the update of a board from its schematic (utils/board_update.py)."""
 
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,7 @@ from kicad_workbench.utils.board_update import (
     changes_between,
     check_references,
     differences,
+    pins_to_compare,
 )
 from kicad_workbench.utils.documents import Project
 from kicad_workbench.utils.ratsnest import Ratsnest
@@ -135,7 +137,29 @@ def test_the_differences_of_the_board_and_the_schematic():
     assert found.missing == {"R2": "R:0603"}
     assert found.other_footprint == {"R1": ("R:0805", "R:0603")}
     assert found.extra == ["X1", "X1", "Logo at (1, 2)"]
-    assert found.double == ["R1"]
+    assert (found.double, found.replaced) == ([], ["R1"])
+    marked = [replace(item, in_schematic=item.id != "copy") for item in board.footprints]
+    found = differences(netlist, replace(board, footprints=marked))
+    assert (found.double, found.replaced) == (["R1"], [])
+
+
+def test_a_pad_with_no_pin():
+    netlist = Netlist(components=[component("J1", pins=["1"])], nets=[net("GND", "J1.1")])
+    board = state(footprint("J1"), pads={("id-J1", "1"): ["GND"], ("id-J1", "SH"): [""]})
+    found = differences(netlist, board)
+    assert found.no_pin == ["J1.SH"] and not found.pins
+    assert "no such pin: J1.SH." in tools._differences_text(found)
+
+
+def test_an_other_footprint_shows_the_pins_of_the_symbol():
+    pins = [Pin("U3", "3", "VO", ""), Pin("U3", "1", "VI", ""), Pin("U3", "2", "GND", "")]
+    nets = [Net(f"N{pin.number}", "", [pin]) for pin in pins] + [net("X", "C1.1", "C1.2")]
+    before = state(footprint("U3", name="TO-220"), footprint("C1", name="A"), footprint("U4"))
+    after = state(footprint("U3", name="SOT-223"), footprint("C1", name="B"), footprint("U4"))
+    found = pins_to_compare(Netlist(nets=nets), before, after)
+    assert found == {"U3": [("1", "VI", "N1"), ("2", "GND", "N2"), ("3", "VO", "N3")]}
+    assert "- U3: 1 = VI (N1), 2 = GND (N2), 3 = VO (N3)" in tools._pins_text(found)
+    assert tools._pins_text(pins_to_compare(Netlist(nets=nets), after, after)) == ""
 
 
 def test_the_text_of_the_differences():

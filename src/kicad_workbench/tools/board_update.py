@@ -14,6 +14,7 @@ from ..utils.board_update import (
     differences,
     import_netlist,
     netlist_file,
+    pins_to_compare,
     read_state,
 )
 from ..utils.counts import count_of
@@ -104,7 +105,40 @@ def _differences_text(found: Differences) -> str:
             'schematic". Tell the user to remove the mark in the properties of the footprint and in '
             "the library."
         )
+    if found.replaced:
+        text.append(
+            f"⚠️ Two footprints on the board have the reference {', '.join(found.replaced)}: one of an "
+            "old symbol, and one of the new symbol that has its reference now. "
+            "delete_extra_footprints removes the old one, and each footprint that is not in the "
+            "schematic (not the locked ones)."
+        )
+    if found.no_pin:
+        text.append(f"Pads with no net, because the symbol has no such pin: {_some(found.no_pin)}.")
     return "\n\n".join(text)
+
+
+def _some(names: list[str]) -> str:
+    more = f" and {len(names) - 20} more" if len(names) > 20 else ""
+    return f"{', '.join(names[:20])}{more}"
+
+
+def _pins_text(parts: dict[str, list]) -> str:
+    if not parts:
+        return ""
+    lines = [
+        f"- {name}: "
+        + _some([f"{number} = {title or 'no name'} ({net})" for number, title, net in pins])
+        for name, pins in parts.items()
+    ]
+    return "\n".join(
+        [
+            "⚠️ These components have an other footprint. KiCad compares only the numbers of the pins "
+            "and the pads, not their functions. Compare the pins of the symbol with the datasheet "
+            "of the new part. If they are different, the component needs an other symbol:",
+            "",
+            *lines,
+        ]
+    )
 
 
 def _update(project: str, test_only: bool, update_footprints: bool, delete_extra: bool) -> str:
@@ -135,13 +169,14 @@ def _update(project: str, test_only: bool, update_footprints: bool, delete_extra
         _changes_text(changes_between(old_state, state)),
         "## The board and the schematic",
         _differences_text(differences(file.content, state)),
+        _pins_text(pins_to_compare(file.content, old_state, state)),
         f"KiCad gave {count_of(result.errors, 'error')} and {count_of(result.warnings, 'warning')} "
         "for this update.",
         "## The board before and after",
         ratsnest,
         violations_text(old_check, check, made),
     ]
-    return "\n\n".join(parts)
+    return "\n\n".join(part for part in parts if part)
 
 
 def _check_saved(project: Project) -> None:
@@ -180,7 +215,8 @@ async def update_board_from_schematic(
 
     On a board with work of the user, call it with test_only first, and tell the user the changes.
     New footprints are near the top left corner of the page: place them. Old tracks stay, and can
-    then touch a pad of an other net: the answer gives these violations.
+    then touch a pad of an other net: the answer gives these violations. When a new symbol has the
+    reference of a removed one, the old footprint stays until delete_extra_footprints.
 
     Args:
         project: The project folder, or a file of the project.

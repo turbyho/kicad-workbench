@@ -70,7 +70,12 @@ class Changes:
 
 @dataclass(frozen=True)
 class Differences:
-    """Where a board does not agree with the netlist."""
+    """Where a board does not agree with the netlist.
+
+    double: references with more than one footprint, where one has the mark "Not in schematic".
+    replaced: references with the footprint of an old symbol and the footprint of a new symbol.
+    no_pin: the pads that have no net, because the symbol has no pin with their number.
+    """
 
     missing: dict[str, str]
     other_footprint: dict[str, tuple[str, str]]
@@ -79,6 +84,8 @@ class Differences:
     pins: list[tuple[str, str, str]]
     left_out: list[str]
     checked: int
+    replaced: list[str] = field(default_factory=list)
+    no_pin: list[str] = field(default_factory=list)
 
 
 @contextmanager
@@ -229,6 +236,9 @@ def differences(netlist: Netlist, state: BoardState) -> Differences:
     parts = {item.reference: item for item in netlist.components if item.on_board}
     footprints = {item.reference: item for item in state.footprints}
     counts = Counter(item.reference for item in state.footprints)
+    double = [name for name, count in counts.items() if count > 1 and name in parts]
+    marked = {item.reference for item in state.footprints if not item.in_schematic}
+    names = {item.id: item.reference for item in state.footprints}
     in_netlist = defaultdict(set)
     for net in netlist.nets:
         for pin in net.pins:
@@ -257,7 +267,18 @@ def differences(netlist: Netlist, state: BoardState) -> Differences:
             for item in state.footprints
             if item.in_schematic and item.reference not in parts
         ],
-        double=[name for name, count in counts.items() if count > 1 and name in parts],
+        double=[name for name in double if name in marked],
+        replaced=[name for name in double if name not in marked],
+        no_pin=sorted(
+            {
+                f"{names[key]}.{number}"
+                for key, number in state.pads
+                if names.get(key) in parts
+                and number not in in_netlist[names[key]]
+                and number not in parts[names[key]].symbol_pins
+            },
+            key=natural_key,
+        ),
         pins=pins,
         left_out=[
             f"{name}.{number}"
@@ -266,6 +287,30 @@ def differences(netlist: Netlist, state: BoardState) -> Differences:
         ],
         checked=checked,
     )
+
+
+def pins_to_compare(netlist: Netlist, before: BoardState, after: BoardState) -> dict[str, list]:
+    """The pins of each component with three or more pins whose footprint has a new name.
+
+    KiCad connects a pin with the pad of the same number. When the new part has its functions on
+    other numbers, no check finds it.
+    """
+    old = {item.reference: item.name for item in before.footprints}
+    changed = {
+        item.reference
+        for item in after.footprints
+        if item.reference in old and old[item.reference] != item.name
+    }
+    pins = defaultdict(list)
+    for net in netlist.nets:
+        for pin in net.pins:
+            if pin.reference in changed:
+                pins[pin.reference].append((pin.number, pin.name, shown_name(net.name)))
+    return {
+        name: sorted(rows, key=lambda row: natural_key(row[0]))
+        for name, rows in sorted(pins.items(), key=lambda item: natural_key(item[0]))
+        if len(rows) > 2
+    }
 
 
 def _is_net(net: str, name: str) -> bool:

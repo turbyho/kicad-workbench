@@ -32,10 +32,14 @@ class Violation:
 
 @dataclass(frozen=True)
 class CheckResult:
-    """The violations, and the number of the checks that the project ignores."""
+    """The violations, and the number of the checks that the project ignores.
+
+    ignored: The names of these checks. The API gives them only for the DRC.
+    """
 
     violations: list[Violation] = field(default_factory=list)
     ignored_count: int = 0
+    ignored: tuple[str, ...] = ()
 
 
 def run_task(client: Any, start: Any, name: str) -> Any:
@@ -85,8 +89,9 @@ def _numbers(result: CheckResult, setup: str) -> str:
     if result.ignored_count:
         text += (
             f"\n\nThe project ignores {count_of(result.ignored_count, 'check')} "
-            f"(severity Ignore in {setup})."
+            f"(severity Ignore in {setup})"
         )
+        text += f": {', '.join(result.ignored)}." if result.ignored else "."
     return text
 
 

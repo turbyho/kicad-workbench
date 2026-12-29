@@ -121,6 +121,10 @@ async def set_symbol_fields(
     A new name makes a new hidden field; an empty text does not remove a field. The board gets the
     change with update_board_from_schematic. Write only what the user asked for or confirmed.
 
+    The symbol keeps its pins. A part with an other pin order needs an other symbol, not only an
+    other Footprint: compare get_component with get_library_symbol and the datasheet. To replace a
+    symbol, call remove_schematic_items, then place_symbols with the same reference.
+
     Args:
         project: The project folder, or a file of the project.
         changes: For example {"U3": {"MPN": "TLV75533PDBVR", "MPN_Confirmed":

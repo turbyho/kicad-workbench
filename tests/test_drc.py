@@ -36,6 +36,16 @@ class FakeBoard:
             return response(state=tasks.TS_COMPLETED)
         return response(violations=self.markers, ignored_count=1)
 
+    def get_design_rules(self):
+        from kipy.proto.board.board_rules_pb2 import DrcErrorType
+        from kipy.proto.common.types.base_types_pb2 import RS_ERROR, RS_IGNORE
+
+        severities = {
+            DrcErrorType.DRCET_SILK_CLEARANCE: RS_IGNORE,
+            DrcErrorType.DRCET_CLEARANCE: RS_ERROR,
+        }
+        return SimpleNamespace(rules=SimpleNamespace(severities=severities))
+
     def get_enabled_layers(self):
         from kipy.proto.board.board_types_pb2 import BoardLayer
 
@@ -104,7 +114,7 @@ def test_the_items_have_a_text_and_the_rule_has_the_name_of_the_project_file():
         "Track on F.Cu",
         "Item other",
     ]
-    assert result.ignored_count == 1
+    assert result.ignored_count == 1 and result.ignored == ("silk_overlap",)
 
 
 def test_each_name_of_a_rule_is_a_rule_of_the_api():

@@ -75,8 +75,17 @@ def check_board(board: Any) -> CheckResult:
     result = client.send(drc.GetDrcTaskResult(token=token), drc.DrcTaskResult)
     texts = dict(_item_texts(board)) if result.violations else {}
     return CheckResult(
-        [_violation(marker, texts) for marker in result.violations], result.ignored_count
+        [_violation(marker, texts) for marker in result.violations],
+        result.ignored_count,
+        _ignored(board) if result.ignored_count else (),
     )
+
+
+def _ignored(board: Any) -> tuple[str, ...]:
+    from kipy.proto.common.types.base_types_pb2 import RS_IGNORE
+
+    severities = board.get_design_rules().rules.severities
+    return tuple(sorted(_rule(rule) for rule, value in severities.items() if value == RS_IGNORE))
 
 
 def limited_rules(result: CheckResult) -> list[str]:

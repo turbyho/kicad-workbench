@@ -5,6 +5,7 @@ when you start a larger task, or when the result of a tool is not clear.
 
 - [The data and the open windows](#the-data-and-the-open-windows)
 - [The order of a new design](#the-order-of-a-new-design)
+- [The change of a finished design](#the-change-of-a-finished-design)
 - [Schematic](#schematic)
 - [Fields, attributes and variants](#fields-attributes-and-variants)
 - [Placement](#placement)
@@ -46,6 +47,28 @@ when you start a larger task, or when the result of a tool is not clear.
 9. `export_fabrication`, `export_bom`, `export_step`, `export_schematic_pdf`.
 
 Steps 5 to 7 are a loop. A bad path is often a sign of a bad placement.
+
+## The change of a finished design
+
+1. Before the change, call `run_erc`, `run_drc` and `get_board_info`, and keep the numbers. Violations
+   that are there already are not from your work.
+2. Compare the pins of the old and the new part: `get_component`, `get_library_symbol` and the
+   datasheet. The same package can have its pins in a different order: 7805 has IN, GND, OUT, and
+   AMS1117 has GND, OUT, IN. No check of KiCad finds a wrong order, because it compares only the
+   numbers of the pins and the pads.
+3. When the pins are the same, `set_symbol_fields` with Value, Footprint and MPN is sufficient. When
+   they are different, replace the symbol: `remove_schematic_items`, `place_symbols` with the same
+   reference, `connect_pins`. Write the fields again, for example the MPN.
+4. `run_erc`. "power_pin_not_driven" on a supply that comes from a connector or through a diode: place
+   `power:PWR_FLAG` on that net.
+5. `update_board_from_schematic` with test_only. When a symbol is new, the footprint of the old symbol
+   stays: call it with `delete_extra_footprints`, after you looked at all footprints that go.
+6. `place_footprints`, `route_tracks` with `remove` and `routes` in one call, `change_board_texts`,
+   `fill_zones`, `run_drc`. Then compare with the numbers of step 1.
+
+A board can have its own names of the layers ("top_layer" for F.Cu). `get_board_info` gives them, and all
+tools use them. Look also at the notes in the schematic and on the board: a text with a voltage or the
+name of the old part can be wrong after the change.
 
 ## Schematic
 
@@ -179,8 +202,8 @@ Steps 5 to 7 are a loop. A bad path is often a sign of a bad placement.
 - A board that an older KiCad filled can have an old fill with no change of the board: KiCad 11 fills in
   a different way. Call `fill_zones`.
 - A project ignores some checks: a new project of KiCad ignores 5 of the DRC (for example a missing
-  courtyard) and 4 of the ERC. The user sees them in the setup of the board and of the schematic, page
-  Violation Severity.
+  courtyard) and 4 of the ERC. `run_drc` names them. The user sees them in the setup of the board and
+  of the schematic, page Violation Severity.
 - KiCad gives not more than 499 missing connections.
 
 ## Files to order and to share

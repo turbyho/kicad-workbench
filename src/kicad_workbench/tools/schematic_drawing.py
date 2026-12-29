@@ -127,7 +127,8 @@ async def place_symbols(project: str, symbols: list[SymbolInput], sheet: str = "
     The answer gives the positions of the pins for connect_pins. A power net is a symbol too:
     power:GND, power:+3V3, and power:PWR_FLAG where a supply comes from a connector or a passive
     part. Use a grid of 2.54 mm (the pins must be on 1.27 mm): supplies at the top, grounds at the
-    bottom, signals from left to right, with room for labels. Then look at view_schematic.
+    bottom, signals from left to right, with room for labels. No pin can touch an other pin, a wire
+    or a label: connect them with connect_pins. Then look at view_schematic.
 
     Args:
         project: The project folder, or a file of the project.
@@ -167,8 +168,8 @@ async def connect_pins(
 ) -> str:
     """Draw wires, labels and no-connect flags on a sheet of the schematic.
 
-    A place is a pin ("U1.14", "#PWR01.1") or [x, y] on the grid of 1.27 mm. view_schematic gives
-    the positions of pins. A wire has horizontal and vertical parts: give its corners. Its end on
+    A place is a pin ("U1.14", "#PWR01.1") or [x, y] on the grid of 1.27 mm. Give a pin by its
+    name, not by its position. A wire has horizontal and vertical parts: give its corners. Its end on
     an other wire makes a branch; wires that only cross are not connected. Use wires in a block,
     and labels between blocks. The tool refuses a wire that touches something that you did not
     name. Read the nets of the answer, then run_erc.

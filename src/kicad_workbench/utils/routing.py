@@ -139,7 +139,7 @@ def _draw_errors(
         for item in items
         if hasattr(item, "start")
     ]
-    layer = min(tracks, key=lambda t: _distance(shown[0], *t[1][:2]))[0] if tracks else None
+    layer = min(tracks, key=lambda t: distance(shown[0], *t[1][:2]))[0] if tracks else None
     if layer is None or layer in (BoardLayer.BL_F_Cu, BoardLayer.BL_B_Cu):
         layers = default_layers(board, BACK if layer == BoardLayer.BL_B_Cu else FRONT)
     else:
@@ -158,12 +158,13 @@ def _mm(place: Any) -> Point:
     return place.x / NM, place.y / NM
 
 
-def _distance(point: Point, start: Point, end: Point) -> float:
-    """The distance of a point from a straight track."""
-    dx, dy = end[0] - start[0], end[1] - start[1]
-    along = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / (dx * dx + dy * dy)
-    along = min(1.0, max(0.0, along))
-    return math.dist(point, (start[0] + along * dx, start[1] + along * dy))
+def distance(point: Point, start: Point, end: Point) -> float:
+    """The distance of a point from a straight line between two points."""
+    (x, y), (x1, y1), (x2, y2) = point, start, end
+    square = (x2 - x1) ** 2 + (y2 - y1) ** 2
+    part = ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / square if square else 0
+    part = min(1, max(0, part))
+    return math.hypot(x - x1 - part * (x2 - x1), y - y1 - part * (y2 - y1))
 
 
 def apply_change(board: Any, change: Change) -> Applied:

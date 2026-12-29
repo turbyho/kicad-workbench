@@ -9,10 +9,13 @@ from ..errors import InputError
 from .board_edit import NM, commit
 from .documents import Project
 from .net_names import shown_name
-from .routing import fill_zones
+from .routing import distance, fill_zones
 from .session import KicadError, OpenDocument, copy_of
 
 ID_LENGTH = 8  # The first characters of the ID of KiCad.
+SAME_PLACE = 0.001  # mm: a smaller difference of two fills is only a rounding.
+
+Point = tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -132,14 +135,14 @@ def new_fill(board: Any) -> tuple[int, int]:
     """Fill all zones. Return the number of the copper zones whose copper changed, and the number of
     all copper zones.
 
-    KiCad gives the same polygons for the same board. Thus a zone that changed had an old fill.
+    KiCad gives the same copper for the same board. Thus a zone that changed had an old fill.
     """
     old = _fills(board)
     if not old:
         return 0, 0
     fill_zones(board)
     new = _fills(board)
-    return sum(new.get(key) != fill for key, fill in old.items()), len(old)
+    return sum(not _same_fill(fill, new.get(key, {})) for key, fill in old.items()), len(old)
 
 
 def old_fills(project: Project, opened: OpenDocument) -> tuple[int, int]:
@@ -150,20 +153,50 @@ def old_fills(project: Project, opened: OpenDocument) -> tuple[int, int]:
         return new_fill(board)
 
 
-def _fills(board: Any) -> dict[str, dict[int, list[bytes]]]:
-    """The polygons of each copper zone on each layer."""
+def _fills(board: Any) -> dict[str, dict[int, list[list[Point]]]]:
+    """The outlines and the holes of the copper of each zone on each layer, in mm."""
     return {
         zone.id.value: {
-            layer: sorted(polygon.proto.SerializeToString(deterministic=True) for polygon in found)
+            layer: [_points(line) for part in found for line in (part.outline, *part.holes)]
             for layer, found in zone.filled_polygons.items()
         }
         for zone in copper_zones(board)
     }
 
 
+def _same_fill(old: dict[int, list[list[Point]]], new: dict[int, list[list[Point]]]) -> bool:
+    """True when no corner of one fill is away from the lines of the other fill.
+
+    The polygons are not always equal: with new tracks in the same session, KiCad can give one more
+    corner in the middle of a line than for the board from its file.
+    """
+    return old.keys() == new.keys() and all(
+        _is_on(old[layer], new[layer]) and _is_on(new[layer], old[layer]) for layer in old
+    )
+
+
+def _is_on(lines: list[list[Point]], others: list[list[Point]]) -> bool:
+    """True when each corner of the lines is on one of the other lines."""
+    known = {point for line in others for point in line}
+    return all(
+        any(
+            distance(point, *edge) <= SAME_PLACE
+            for line in others
+            for edge in zip(line, line[1:] + line[:1], strict=True)
+        )
+        for line in lines
+        for point in line
+        if point not in known
+    )
+
+
+def _points(line: Any) -> list[Point]:
+    return [(node.point.x / NM, node.point.y / NM) for node in line.nodes]
+
+
 def _area(polygon: Any) -> float:
     def of(line: Any) -> float:
-        points = [(node.point.x / NM, node.point.y / NM) for node in line.nodes]
+        points = _points(line)
         pairs = zip(points, points[1:] + points[:1], strict=True)
         return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in pairs)) / 2
 

@@ -389,6 +389,8 @@ async def test_a_keepout_area_with_an_error_does_not_go_to_the_board(opened):
 @pytest.mark.parametrize(
     ("moved", "in_window", "saves", "state"),
     [
+        (0.01, False, 1, "✅ New copper in 1 of 2 zones. Saved: "),
+        (0.0005, False, 0, "The copper did not change"),
         (True, False, 1, "✅ New copper in 1 of 2 zones. Saved: "),
         (True, True, 0, "tell the user to save the board"),
         (False, False, 0, "The copper did not change"),
@@ -405,8 +407,13 @@ async def test_only_a_new_fill_is_saved(monkeypatch, moved, in_window, saves, st
         parts = [type(shape).FromString(shape.SerializeToString()) for shape in shapes]
         del shapes[:]
         shapes.extend(parts[::-1])
-        if moved:
-            first.proto.filled_polygons[0].shapes.polygons.pop()
+        shapes = first.proto.filled_polygons[0].shapes.polygons
+        if moved is True:
+            shapes.pop()
+        elif moved:
+            # One more corner next to the middle of the side from (0, 5) to (0, 0).
+            node = shapes[0].outline.nodes.add()
+            node.point.x_nm, node.point.y_nm = round(moved * MM), 5 * MM // 2
 
     @contextmanager
     def edit_board(project):

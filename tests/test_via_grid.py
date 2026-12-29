@@ -292,7 +292,7 @@ def test_the_rows_follow_a_corner(items):
     plan = fence(two_planes())
     parts = track_parts(items, "RF")
     for place in plan.places:
-        near = min(via_fence._distance(place, a, b) for a, b, _width in parts)
+        near = min(via_fence.line_distance(place, a, b) for a, b, _width in parts)
         assert 0.89 <= near <= 1.2
     assert plan.after.distance <= plan.limit + 0.1
 

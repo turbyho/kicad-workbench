@@ -11,6 +11,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_reader import Copper, read_copper
+from .routing import distance as line_distance
 from .via_grid import STEP, Gap, GridPlan, Point, ViaGrid, read_layers
 
 SAMPLE = 0.2  # The distance of the points of the line, in mm.
@@ -137,7 +138,7 @@ def side_line(parts: list[Part], margin: float) -> list[Point]:
     points: dict[tuple[int, int], Point] = {}
 
     def add(point: Point) -> None:
-        if all(_distance(point, a, b) >= width / 2 + margin - 0.01 for a, b, width in parts):
+        if all(line_distance(point, a, b) >= width / 2 + margin - 0.01 for a, b, width in parts):
             points.setdefault((round(point[0] / 0.05), round(point[1] / 0.05)), point)
 
     ends = Counter()
@@ -166,14 +167,6 @@ def side_line(parts: list[Part], margin: float) -> list[Point]:
                 angle = math.tau * index / count
                 add((x + away * math.cos(angle), y + away * math.sin(angle)))
     return list(points.values())
-
-
-def _distance(point: Point, start: Point, end: Point) -> float:
-    (x, y), (x1, y1), (x2, y2) = point, start, end
-    square = (x2 - x1) ** 2 + (y2 - y1) ** 2
-    part = ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / square if square else 0
-    part = min(1, max(0, part))
-    return math.hypot(x - x1 - part * (x2 - x1), y - y1 - part * (y2 - y1))
 
 
 def chains_of(points: list[Point]) -> list[list[Point]]:

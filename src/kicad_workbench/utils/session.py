@@ -16,7 +16,7 @@ from typing import Any
 
 from ..errors import InputError, WorkbenchError
 from .documents import Project, is_locked
-from .kicad_cli import find_kicad_cli
+from .kicad_cli import find_kicad_cli, use_decimal_point
 
 CLIENT_NAME = "kicad-workbench"
 SOCKET_ENV = "KICAD_API_SOCKET"
@@ -164,6 +164,7 @@ def copy_of(project: Project, opened: OpenDocument) -> Iterator[Any]:
 
 def _start_server(file: Path) -> Any:
     """Start kicad-cli api-server with a file. The close of the connection stops the server."""
+    use_decimal_point()
     return import_kipy().KiCad(
         headless=True,
         kicad_cli_path=find_kicad_cli(),

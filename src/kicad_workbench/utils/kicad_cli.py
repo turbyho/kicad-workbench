@@ -46,6 +46,19 @@ def is_kicad_11(version: str) -> bool:
 
 
 @lru_cache(maxsize=1)
+def use_decimal_point() -> None:
+    """Let the KiCad programs that this process starts write numbers with a decimal point.
+
+    KiCad writes some numbers in the format of the user: with a Czech locale, the job file of the
+    Gerber export has "DielectricConstant": "4,1", and a manufacturer cannot read it. kicad-python
+    starts KiCad with the environment of this process. LC_ALL has priority over LC_NUMERIC, thus
+    its value goes to LANG.
+    """
+    if value := os.environ.pop("LC_ALL", None):
+        os.environ["LANG"] = value
+    os.environ["LC_NUMERIC"] = "C"
+
+
 def find_kicad_cli() -> str:
     """Return the path of the kicad-cli of KiCad 11.
 

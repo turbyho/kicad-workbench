@@ -47,3 +47,18 @@ def test_with_no_kicad_11_the_error_names_what_is_installed(monkeypatch):
     installed(monkeypatch, {"/kicad-cli": "10.0.9"})
     with pytest.raises(InputError, match=r"/kicad-cli \(10\.0\.9\).*kicad-workbench<1"):
         kicad_cli.find_kicad_cli()
+
+
+@pytest.mark.parametrize("variables", [{"LC_NUMERIC": "cs_CZ.UTF-8"}, {"LC_ALL": "cs_CZ.UTF-8"}])
+def test_kicad_gets_a_locale_with_a_decimal_point(monkeypatch, variables):
+    for name in ("LC_ALL", "LC_NUMERIC"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+
+    kicad_cli.use_decimal_point()
+
+    assert kicad_cli.os.environ["LC_NUMERIC"] == "C"
+    assert "LC_ALL" not in kicad_cli.os.environ
+    assert kicad_cli.os.environ["LANG"] == variables.get("LC_ALL", "en_US.UTF-8")

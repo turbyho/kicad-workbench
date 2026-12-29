@@ -21,6 +21,7 @@ from ..utils.schematic_picture import draw_sheet
 from ..utils.schematic_reader import Net, natural_key
 from ..utils.session import OpenDocument, open_schematic
 from ..utils.sheet_change import find_sheet, on_sheet
+from ..utils.sheet_page import page_of
 from ..utils.symbol_placement import NM, NewPart, NewSymbol, add_symbols, find_placed, part_of
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
@@ -126,7 +127,7 @@ async def place_symbols(project: str, symbols: list[SymbolInput], sheet: str = "
     with view_schematic. set_symbol_fields then writes other fields, for example MPN.
 
     The tool refuses, and changes nothing, when: a symbol is not in a library, a reference is in
-    use, a pin is not on the grid, a pin would touch an other pin, a wire or a label (this would
+    use, a position is outside of the page, a pin is not on the grid, a pin would touch an other pin, a wire or a label (this would
     connect them), or the design uses the sheet file more than one time.
 
     The user can keep the window of the schematic open. When its API is on, the symbols go into that
@@ -303,12 +304,15 @@ async def view_schematic(
         project: The path of the project file (.kicad_pro), the schematic, the board or the
             project folder.
         sheet: The path of the sheet, for example "/Power/". get_schematic_info gives the paths.
-        region: The part of the sheet in mm: [left, top, width, height]. Empty: the full page.
+        region: The part of the sheet in mm: [left, top, width, height]. Empty: the full page. All
+            positions of the schematic tools are from the top left corner of the page, with y
+            downwards.
         pins_of: The references of components whose pins you need, for example ["U1", "R3"].
         start: The first row of the list of the symbols.
 
     Returns:
-        The PNG image. A text with the source of the data, the region, the symbols whose position is
+        The PNG image. A text with the source of the data, the region, the size of the page with the
+        places of its frame and its title block, the symbols whose position is
         in the region, and the positions of the pins of pins_of.
     """
 
@@ -329,7 +333,7 @@ async def view_schematic(
                 for reference in pins_of or []
                 for symbol in find_placed(placed, target, reference)
             ]
-            source = opened.source.text()
+            source, page_text = opened.source.text(), page_of(opened.api, target).text()
         rows = [
             [item.reference, str(item.unit), item.symbol, item.value, _place(item.place)]
             for item in symbols
@@ -340,7 +344,7 @@ async def view_schematic(
         corner = ", ".join(number(value) for value in (part.left, part.top))
         text = (
             f"# {found.name}\n\n{source}\n\n- Sheet: {sheet}\n- Region: {number(part.width)} x "
-            f"{number(part.height)} mm, the top left corner at {corner}\n\n"
+            f"{number(part.height)} mm, the top left corner at {corner}\n- {page_text}\n\n"
             f"{page(titles, rows, len(symbols), 'symbol', start)}"
         )
         if asked:

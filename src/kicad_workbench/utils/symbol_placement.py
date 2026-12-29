@@ -19,6 +19,7 @@ from .counts import count_of
 from .schematic_reader import Netlist, natural_key
 from .sheet_change import change_sheet, check_one_use, groups, on_sheet
 from .sheet_items import Point, SheetItems, is_on, outside_of, pins_of, point_of
+from .sheet_page import Page, page_of
 
 NM = 1_000_000
 GRID = 1_270_000  # The pins of the libraries and the wires are on this grid.
@@ -89,6 +90,7 @@ def add_symbols(
         names.append(_reference(item, symbol, used))
         used.append((names[-1], symbol.unit, item.lib_id))
         symbol.reference = names[-1]
+    _check_page(trial, page_of(schematic, sheet))
     _check_places(SheetItems(schematic, sheet, placed), trial)
     new = [replace(item, reference=name) for item, name in zip(new, names, strict=True)]
     symbols: list[Any] = []
@@ -325,6 +327,17 @@ def _place_text(symbol: Any, field: Any, place: Point, align: str) -> None:
         "right": Side.HA_RIGHT,
     }[align]
     text.attributes.vertical_alignment = VerticalAlignment.VA_CENTER
+
+
+def _check_page(symbols: list[Any], page: Page) -> None:
+    """Refuse a symbol outside of the page."""
+    for symbol in symbols:
+        x, y = point_of(symbol.position)
+        if not (0 <= x <= page.width * NM and 0 <= y <= page.height * NM):
+            raise InputError(
+                f"{symbol.reference} at {shown((x, y))} is outside of the page ({page.name}, "
+                f"{page.width:g} x {page.height:g} mm). Nothing changed."
+            )
 
 
 def _check_places(items: SheetItems, symbols: list[Any]) -> None:

@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 from kipy import schematic_types as kipy_types
+from kipy.common_types import PageSettings
+from kipy.proto.common.types.base_types_pb2 import PageSettings as PageSettingsMessage
 from kipy.proto.schematic import schematic_types_pb2 as types
 
 from kicad_workbench.errors import InputError
@@ -79,6 +81,9 @@ class FakeSchematic:
 
     def for_sheet(self, sheet):
         return self
+
+    def get_page_settings(self):
+        return PageSettings(PageSettingsMessage(page_size="PS_A5", orientation="PO_LANDSCAPE"))
 
     def begin_commit(self):
         return None
@@ -165,7 +170,8 @@ def test_a_block_in_a_frame_moves_in_it(schematic):
         ([BlockMove(G, 0, "Z")], "no frame 'Z'"),
         ([BlockMove(0, 0, "A")], "a dx or a dy"),
         ([BlockMove(1, 0, "A")], "not on the grid"),
-        ([BlockMove(0, -10 * G, "A")], "outside of the page"),
+        ([BlockMove(0, -10 * G, "A")], "over the top edge of the page"),
+        ([BlockMove(150 * G, 100 * G, "A")], r"over the right and the bottom edge .*A5, 210 x 148"),
         ([BlockMove(G, 0, region=(0, 0, 5, 5))], "has no items"),
         ([BlockMove(G, 0, region=(0, 0, 0, 5))], "are positive"),
         ([BlockMove(G, 0, region=(15, 15, 10, 8))], r"go over the edge .* wire \(20, 22\)"),

@@ -13,6 +13,7 @@ from .board_edit import NM, commit
 from .board_reader import number
 from .session import KicadError
 from .sheet_change import check_one_use
+from .sheet_page import Page, page_of
 from .zones import short_keys
 
 SIZE = 1.27  # The height of a new text in mm, as in the schematic editor.
@@ -194,13 +195,17 @@ def apply_notes(schematic: Any, sheet: Any, change: NoteChange) -> list[str]:
             )
         if by_key[key].locked:
             raise InputError(f"The item {key} is locked. Nothing changed. Ask the user first.")
-    changed = []
+    changed, page = [], page_of(schematic, sheet)
     for key, style in change.changes.items():
         _set(by_key[key], style, key)
+        if any(value is not None for value in (style.x, style.y, style.width, style.height)):
+            _check_page(by_key[key], key, page)
         changed.append(by_key[key])
     removed = [by_key[key] for key in dict.fromkeys(change.removals)]
     new = [item for frame in change.frames for item in _new_frame(frame)]
     new += [_new_text(text) for text in change.texts]
+    for item in new:
+        _check_page(item, f"the new {_kind(item)}", page)
     editor = schematic.for_sheet(sheet)
     with commit(schematic, "Change texts and frames"):
         if changed:
@@ -211,6 +216,22 @@ def apply_notes(schematic: Any, sheet: Any, change: NoteChange) -> list[str]:
         if len(made) != len(new):
             raise KicadError("KiCad did not make all texts and frames. Nothing changed.")
     return [item.id.value for item in made]
+
+
+def _check_page(item: Any, key: str, page: Page) -> None:
+    """Refuse the anchor of a text or a corner of a frame outside of the page."""
+    if _kind(item) == TEXT:
+        places = [_words(item).position]
+    else:
+        places = [_corners(item).top_left, _corners(item).bottom_right]
+    if any(
+        not (0 <= place.x_nm <= page.width * NM and 0 <= place.y_nm <= page.height * NM)
+        for place in places
+    ):
+        raise InputError(
+            f"The place of {key} is outside of the page ({page.name}, {page.width:g} x "
+            f"{page.height:g} mm). Nothing changed."
+        )
 
 
 def _new_text(style: NoteStyle) -> Any:
@@ -263,8 +284,6 @@ def _set(item: Any, style: NoteStyle, key: str) -> None:
         value is not None and value <= 0 for value in numbers[2:]
     ):
         raise InputError(f"A place or a size of {key} is not possible. Nothing changed.")
-    if any(value is not None and value < 0 for value in numbers[:2]):
-        raise InputError(f"The place of {key} is outside of the page. Nothing changed.")
     if style.text is not None and not style.text.strip():
         raise InputError(f"The text of {key} is empty. Nothing changed.")
     horizontal, vertical, lines = _names()

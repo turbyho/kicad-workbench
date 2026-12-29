@@ -16,6 +16,7 @@ from .schematic_reader import Netlist, natural_key
 from .schematic_texts import FRAME, read_notes
 from .sheet_change import change_sheet, check_one_use, items_of, net_names, update_items
 from .sheet_items import Point, pins_of, point_of
+from .sheet_page import Page, page_of
 from .symbol_placement import GRID, NM, Box, shown
 
 # The vectors of an item that are not a position on the sheet.
@@ -70,6 +71,7 @@ def move_blocks(kicad: Any, schematic: Any, sheet: Any, moves: list[BlockMove]) 
     text_boxes = {note.id: _in_nm(note.box) for note in notes.values() if note.box}
     parts = [_part(item, text_boxes) for item in items_of(schematic, sheet)]
     blocks = [(_region(move, notes), _step(move)) for move in moves]
+    page = page_of(schematic, sheet)
     taken: dict[int, str] = {}
     moved, result = [], []
     for region, step in blocks:
@@ -80,8 +82,7 @@ def move_blocks(kicad: Any, schematic: Any, sheet: Any, moves: list[BlockMove]) 
             taken[id(part)] = part.name
         moved.append((inside, step))
         new = _shift_box(region, step)
-        if min(new) < 0:
-            raise InputError(f"The new place {_text(new)} is outside of the page. Nothing changed.")
+        _check_page(new, step, page)
         result.append(MovedBlock(region, new, dict(Counter(part.kind for part in inside))))
     _check_new_places(result, [part for part in parts if id(part) not in taken])
     items = []
@@ -128,6 +129,22 @@ def _step(move: BlockMove) -> Point:
             "the grid. Nothing changed."
         )
     return step
+
+
+def _check_page(new: Box, step: Point, page: Page) -> None:
+    """Refuse a move over an edge of the page. A block that is outside can come back."""
+    left, top, right, bottom = new
+    over = {
+        "left": left < 0 and step[0] < 0,
+        "top": top < 0 and step[1] < 0,
+        "right": right > page.width * NM and step[0] > 0,
+        "bottom": bottom > page.height * NM and step[1] > 0,
+    }
+    if edges := [edge for edge, is_over in over.items() if is_over]:
+        raise InputError(
+            f"The new place {_text(new)} is over the {' and the '.join(edges)} edge of the page "
+            f"({page.name}, {page.width:g} x {page.height:g} mm). Nothing changed."
+        )
 
 
 def _in_nm(box: tuple[float, float, float, float]) -> Box:

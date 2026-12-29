@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from kipy.common_types import PageSettings
 from kipy.geometry import Vector2
 from kipy.proto.common.types import base_types_pb2 as base
 from kipy.proto.common.types import enums_pb2 as enums
@@ -107,6 +108,9 @@ class FakeSchematic:
 
     get_bus_entries = get_text = get_shapes = get_images = get_sheet_symbols
     get_rule_areas = get_tables = get_sheet_symbols
+
+    def get_page_settings(self):
+        return PageSettings(base.PageSettings(page_size=base.PS_A3))
 
     def begin_commit(self):
         self.open_step = list(self.items)
@@ -232,6 +236,7 @@ def test_a_new_symbol_gets_the_next_reference_and_its_values(schematic):
     [
         (NewSymbol("R", 0, 0), "not a symbol of a library"),
         (NewSymbol("Device:R", 1, 0), "not on the grid"),
+        (NewSymbol("Device:R", 340 * G, 10 * G), r"outside of the page \(A3, 420 x 297 mm\)"),
         (NewSymbol("Device:R", 10 * G, 16 * G), "R2.1 would touch R1.2"),
         (NewSymbol("Device:R", 20 * G, 10 * G, reference="X"), "not a reference"),
         (NewSymbol("Device:U", 20 * G, 10 * G, reference="R1"), "is in use"),

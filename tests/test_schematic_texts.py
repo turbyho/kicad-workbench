@@ -4,7 +4,8 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from kipy.common_types import CompoundShape
+from kipy.common_types import CompoundShape, PageSettings
+from kipy.proto.common.types.base_types_pb2 import PageSettings as PageSettingsMessage
 from kipy.schematic_types import SchematicGraphicShape, SchematicText, SchematicTextBox
 
 from kicad_workbench.errors import InputError
@@ -39,6 +40,9 @@ class FakeSchematic:
 
     def get_shapes(self, sheet_path=None):
         return [item for item in self.items if isinstance(item, SchematicGraphicShape)]
+
+    def get_page_settings(self):
+        return PageSettings(PageSettingsMessage(page_size="PS_A5", orientation="PO_LANDSCAPE"))
 
     def begin_commit(self):
         return None
@@ -192,6 +196,8 @@ def test_the_removal_also_of_an_other_shape():
         ({"changes": {"aaaa": NoteStyle(size=0)}}, "not possible"),
         ({"changes": {"aaaa": NoteStyle(x=float("nan"))}}, "not possible"),
         ({"changes": {"aaaa": NoteStyle(x=-1)}}, "outside of the page"),
+        ({"changes": {"bbbb": NoteStyle(width=205)}}, "outside of the page .A5, 210 x 148 mm"),
+        ({"texts": (NoteStyle(text="A", x=1, y=149),)}, "new text is outside of the page"),
         ({"changes": {"aaaa": NoteStyle(text=" ")}}, "is empty"),
         ({"texts": (NoteStyle(text="A", x=1),)}, "needs text, x and y"),
         ({"frames": (NoteStyle(x=1, y=1, width=5),)}, "needs x, y, width and height"),

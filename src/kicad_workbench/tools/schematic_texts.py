@@ -21,6 +21,7 @@ from ..utils.schematic_texts import (
 )
 from ..utils.session import OpenDocument, open_schematic
 from ..utils.sheet_change import find_sheet
+from ..utils.sheet_page import page_of
 from ..utils.symbol_placement import NM
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
@@ -124,7 +125,7 @@ async def list_schematic_texts(project: str, sheet: str = "/", start: int = 1) -
         start: The first row of the answer. One answer has up to 200 rows.
 
     Returns:
-        A table with the ID (for change_schematic_texts), the kind, the text ("/" is a new line), the
+        The size of the page with the places of its frame and its title block, and a table with the ID (for change_schematic_texts), the kind, the text ("/" is a new line), the
         place (the anchor of a text, the top left corner of a frame), the height of the letters, the
         style, and the box [left, top, right, bottom] in mm. KiCad draws a text
         with a height up to 2.54 mm at most 0.6 mm from its box. The box of a text with a variable of
@@ -134,10 +135,11 @@ async def list_schematic_texts(project: str, sheet: str = "/", start: int = 1) -
     def read() -> str:
         found = find_project(project)
         with open_schematic(found) as opened:
-            notes = read_notes(opened.kicad, opened.api, find_sheet(opened.api, sheet))
-            source = opened.source.text()
+            target = find_sheet(opened.api, sheet)
+            notes = read_notes(opened.kicad, opened.api, target)
+            source, page_text = opened.source.text(), page_of(opened.api, target).text()
         rows = page(TITLES, [_row(note) for note in notes], len(notes), "item", start)
-        return f"# {found.name}\n\n{source}\n\n{rows}"
+        return f"# {found.name}\n\n{source}\n\n{page_text}\n\n{rows}"
 
     try:
         return await asyncio.to_thread(read)
@@ -162,7 +164,8 @@ async def change_schematic_texts(
 
     Do this after the drawing of a block: then the size of the block is known (view_schematic). An
     orderly sheet has the frames in rows, with the same top and bottom edges in a row, equal gaps (for
-    example 2.54 mm) and all edges on the grid of 2.54 mm. Leave the title block of the page free.
+    example 2.54 mm) and all edges on the grid of 2.54 mm. Stay inside of the frame of the page, and leave
+    its title block free (list_schematic_texts and view_schematic give the two places).
 
     - The box of each text is in the answer. The tool warns when a text is over an other text or over
       the line of a frame. It does not examine symbols, wires and labels: look at the picture.
@@ -171,7 +174,7 @@ async def change_schematic_texts(
     - The path of the change (an open window, the save, an older format) is as in place_symbols, with
       one step of Ctrl+Z.
 
-    The tool refuses a locked item. It does not change circles, arcs and polygons, but it can remove
+    The tool refuses a locked item, and a place outside of the page. It does not change circles, arcs and polygons, but it can remove
     them.
 
     Args:
@@ -238,7 +241,8 @@ async def move_schematic_blocks(project: str, blocks: list[BlockInput], sheet: s
     with their texts, wires, labels, texts, frames.
 
     Use it to put the blocks into orderly rows after the drawing: the frames of a row with the same
-    top edge, equal gaps, the title block free. Get the frames with list_schematic_texts. To exchange
+    top edge, equal gaps, the title block free. Get the frames and the places of the page with
+    list_schematic_texts. The tool does not refuse a place over the title block. To exchange
     two blocks, or to move a full row, give all of them in one call: only the last places must be free.
 
     A block has the items whose points (the pins of a symbol, the ends of a wire, the anchor of a
@@ -249,8 +253,7 @@ async def move_schematic_blocks(project: str, blocks: list[BlockInput], sheet: s
 
     - a wire, a symbol or an other item goes over the edge of a block. Blocks are connected with
       labels, not with wires (remove_schematic_items, connect_pins).
-    - the new place is not free, or it is over the left or the top edge of the page. The tool does
-      not know the right and the bottom edge: look at the picture (view_schematic).
+    - the new place is not free, or it is over an edge of the page.
     - the distance is not on the grid of 1.27 mm, or the user locked an item.
     - the design uses the sheet file more than one time.
 

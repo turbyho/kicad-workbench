@@ -11,6 +11,7 @@ from ..utils.block_move import BlockMove, move_blocks
 from ..utils.board_reader import number
 from ..utils.counts import count_of
 from ..utils.documents import find_project
+from ..utils.drawing_sheet import drawing_sheet_of
 from ..utils.schematic_texts import (
     Note,
     NoteChange,
@@ -125,8 +126,8 @@ async def list_schematic_texts(project: str, sheet: str = "/", start: int = 1) -
         start: The first row of the answer. One answer has up to 200 rows.
 
     Returns:
-        The size of the page with the places of its frame and its title block, and a table with the ID (for change_schematic_texts), the kind, the text ("/" is a new line), the
-        place (the anchor of a text, the top left corner of a frame), the height of the letters, the
+        The size of the page with the places of its frame and its title block, and a table with the
+        ID (for change_schematic_texts), the kind, the text ("/" is a new line), the place (the anchor of a text, the top left corner of a frame), the height of the letters, the
         style, and the box [left, top, right, bottom] in mm. KiCad draws a text
         with a height up to 2.54 mm at most 0.6 mm from its box. The box of a text with a variable of
         KiCad ("${TITLE}") is the one of the name.
@@ -137,7 +138,8 @@ async def list_schematic_texts(project: str, sheet: str = "/", start: int = 1) -
         with open_schematic(found) as opened:
             target = find_sheet(opened.api, sheet)
             notes = read_notes(opened.kicad, opened.api, target)
-            source, page_text = opened.source.text(), page_of(opened.api, target).text()
+            source = opened.source.text()
+            page_text = f"{page_of(opened.api, target).text()}. {drawing_sheet_of(opened.api, target).text()}"
         rows = page(TITLES, [_row(note) for note in notes], len(notes), "item", start)
         return f"# {found.name}\n\n{source}\n\n{page_text}\n\n{rows}"
 

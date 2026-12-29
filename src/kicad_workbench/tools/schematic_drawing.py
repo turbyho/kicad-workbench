@@ -14,6 +14,7 @@ from ..utils.component_edit import placed_symbols
 from ..utils.connection_drawing import NewLabel, draw_connections
 from ..utils.counts import count_of
 from ..utils.documents import find_project
+from ..utils.drawing_sheet import drawing_sheet_of
 from ..utils.item_removal import remove_items
 from ..utils.library_reader import load_libraries
 from ..utils.schematic_edit import edit_schematic, save_files
@@ -333,7 +334,8 @@ async def view_schematic(
                 for reference in pins_of or []
                 for symbol in find_placed(placed, target, reference)
             ]
-            source, page_text = opened.source.text(), page_of(opened.api, target).text()
+            source = opened.source.text()
+            page_text = f"{page_of(opened.api, target).text()}. {drawing_sheet_of(opened.api, target).text()}"
         rows = [
             [item.reference, str(item.unit), item.symbol, item.value, _place(item.place)]
             for item in symbols

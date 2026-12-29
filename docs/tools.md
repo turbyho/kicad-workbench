@@ -150,7 +150,7 @@ The agent selects the positions: the tools have no automatic layout. The steps a
 - A place is a pin ("U1.14") or a position in mm on the grid of 1.27 mm, from the top left corner of the
   page, with y downwards.
 - `view_schematic` and `list_schematic_texts` give the size of the page and the places of its frame and
-  its title block. The tools refuse a symbol, a text, a frame or a block outside of the page.
+  its title block, also for the drawing sheet of the project (`.kicad_wks`). The tools refuse a symbol, a text, a frame or a block outside of the page.
 - `connect_pins` connects only what the agent names. It refuses a wire that would touch an other
   pin, a label or the end of an other wire on its way, and it refuses to connect two nets that have
   different names. Then it compares the netlist of KiCad before and after. When a connection is

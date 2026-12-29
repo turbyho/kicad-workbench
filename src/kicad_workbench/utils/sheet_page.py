@@ -1,4 +1,4 @@
-"""The page of a sheet: its size, and the areas that the drawing sheet of KiCad takes."""
+"""The size of the page of a sheet."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -26,37 +26,17 @@ _SIZES = {
 }
 
 
-# The default drawing sheet of KiCad: its frame from each edge of the page, and the top left corner of
-# its title block from the right and the bottom edge, in mm.
-_MARGIN = 12
-_TITLE_X, _TITLE_Y = 120, 44
-
-
 @dataclass(frozen=True)
 class Page:
-    """The format of a page with its size in mm. The origin is the top left corner of the page.
-
-    own_sheet: the project has its own drawing sheet, with unknown places of its frame and its title
-    block.
-    """
+    """The format of a page with its size in mm. The origin is the top left corner of the page."""
 
     name: str
     width: float
     height: float
-    own_sheet: bool = False
 
     def text(self) -> str:
-        """The places of the page for a drawing, as [left, top, right, bottom]."""
-        size = f"Page: {self.name}, {number(self.width)} x {number(self.height)} mm"
-        if self.own_sheet:
-            return f"{size}. The project has its own drawing sheet: see its frame in the picture."
-        right, bottom = self.width - _MARGIN, self.height - _MARGIN
-        free = [_MARGIN, _MARGIN, right, bottom]
-        title = [self.width - _TITLE_X, self.height - _TITLE_Y, right, bottom]
-        return (
-            f"{size}. Inside of its frame: [{', '.join(map(number, free))}]. Title block: "
-            f"[{', '.join(map(number, title))}]"
-        )
+        """The format and the size."""
+        return f"Page: {self.name}, {number(self.width)} x {number(self.height)} mm"
 
 
 def page_of(schematic: Any, sheet: Any) -> Page:
@@ -78,4 +58,4 @@ def page_of(schematic: Any, sheet: Any) -> Page:
             width, height = height, width
     else:
         raise KicadError(f"KiCad gives an unknown format of the page: {name}.")
-    return Page(name.replace("_", " "), width, height, bool(settings.drawing_sheet))
+    return Page(name.replace("_", " "), width, height)

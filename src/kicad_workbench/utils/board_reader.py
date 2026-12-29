@@ -134,10 +134,17 @@ class BoardInfo:
     zones: int
     rule_areas: int
     variants: dict[str, str]
+    title_block: dict[str, str]
 
 
 def _mm(nanometers: float) -> float:
     return nanometers / NM
+
+
+def title_values(block: Any) -> dict[str, str]:
+    """The values of a title block of kicad-python by their names, for example "comment 1"."""
+    values = {name: getattr(block, name) for name in ("title", "revision", "date", "company")}
+    return values | {f"comment {number}": text for number, text in block.comments.items()}
 
 
 def number(value: float) -> str:
@@ -434,4 +441,5 @@ def read_info(board: Any) -> BoardInfo:
         zones=kinds[ZoneType.ZT_COPPER],
         rule_areas=kinds[ZoneType.ZT_RULE_AREA],
         variants=variants_of(board),
+        title_block=title_values(board.get_title_block_info()),
     )

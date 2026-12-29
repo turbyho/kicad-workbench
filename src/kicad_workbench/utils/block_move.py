@@ -44,7 +44,7 @@ class MovedBlock:
 
 
 @dataclass(frozen=True)
-class _Part:
+class Part:
     """An item with its name for a message.
 
     The points tell if the item is in a region. The boxes are the area that it takes: one for each
@@ -67,9 +67,9 @@ def move_blocks(kicad: Any, schematic: Any, sheet: Any, moves: list[BlockMove]) 
         KicadError: KiCad refuses a request.
     """
     check_one_use(schematic, sheet)
-    notes = {note.key: note for note in read_notes(kicad, schematic, sheet)}
-    text_boxes = {note.id: _in_nm(note.box) for note in notes.values() if note.box}
-    parts = [_part(item, text_boxes) for item in items_of(schematic, sheet)]
+    read = read_notes(kicad, schematic, sheet)
+    notes = {note.key: note for note in read}
+    parts = _parts(schematic, sheet, read)
     blocks = [(_region(move, notes), _step(move)) for move in moves]
     page = page_of(schematic, sheet)
     taken: dict[int, str] = {}
@@ -101,6 +101,16 @@ def move_blocks(kicad: Any, schematic: Any, sheet: Any, moves: list[BlockMove]) 
 
     change_sheet(schematic, sheet, {"Move blocks": lambda e: update_items(e, items)}, check)
     return result
+
+
+def parts_of(kicad: Any, schematic: Any, sheet: Any) -> list[Part]:
+    """All items of a sheet, with the area that each one takes."""
+    return _parts(schematic, sheet, read_notes(kicad, schematic, sheet))
+
+
+def _parts(schematic: Any, sheet: Any, notes: list[Any]) -> list[Part]:
+    text_boxes = {note.id: _in_nm(note.box) for note in notes if note.box}
+    return [_part(item, text_boxes) for item in items_of(schematic, sheet)]
 
 
 def _region(move: BlockMove, notes: dict[str, Any]) -> Box:
@@ -156,7 +166,7 @@ def _shift_box(box: Box, step: Point) -> Box:
     return box[0] + step[0], box[1] + step[1], box[2] + step[0], box[3] + step[1]
 
 
-def _inside(region: Box, parts: list[_Part]) -> list[_Part]:
+def _inside(region: Box, parts: list[Part]) -> list[Part]:
     """The items in a region.
 
     Raises:
@@ -182,7 +192,7 @@ def _inside(region: Box, parts: list[_Part]) -> list[_Part]:
     return inside
 
 
-def _check_new_places(blocks: list[MovedBlock], others: list[_Part]) -> None:
+def _check_new_places(blocks: list[MovedBlock], others: list[Part]) -> None:
     """Refuse a new place that is not free.
 
     Raises:
@@ -228,7 +238,7 @@ def _positions(message: Any) -> Iterator[Any]:
                 yield from _positions(part)
 
 
-def _part(item: Any, text_boxes: dict[str, Box]) -> _Part:
+def _part(item: Any, text_boxes: dict[str, Box]) -> Part:
     from kipy import schematic_types as types
     from kipy.proto.schematic.schematic_types_pb2 import SchematicLineType
 
@@ -251,7 +261,7 @@ def _part(item: Any, text_boxes: dict[str, Box]) -> _Part:
     if isinstance(item, types.SchematicText):
         place = point_of(item.position)
         box = text_boxes.get(item.id.value, (*place, *place))
-        return _Part(item, "text", f"text {item.value[:30]!r}", (place,), (box,))
+        return Part(item, "text", f"text {item.value[:30]!r}", (place,), (box,))
     if isinstance(item, types.BaseLabel):
         return _made(item, "label", f"label {item.text.value}", [point_of(item.position)])
     kinds = {
@@ -268,13 +278,13 @@ def _part(item: Any, text_boxes: dict[str, Box]) -> _Part:
     return _shape(item)
 
 
-def _made(item: Any, kind: str, name: str, points: list[Point]) -> _Part:
+def _made(item: Any, kind: str, name: str, points: list[Point]) -> Part:
     """An item that takes the box of its points."""
     xs, ys = zip(*points, strict=True)
-    return _Part(item, kind, name, tuple(points), ((min(xs), min(ys), max(xs), max(ys)),))
+    return Part(item, kind, name, tuple(points), ((min(xs), min(ys), max(xs), max(ys)),))
 
 
-def _shape(item: Any) -> _Part:
+def _shape(item: Any) -> Part:
     """A graphic shape or a rule area. A frame and a polygon take only their lines."""
     shape = item.proto.shape
     kind = shape.WhichOneof("geometry")
@@ -294,7 +304,7 @@ def _shape(item: Any) -> _Part:
         (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
         for (x1, y1), (x2, y2) in itertools.pairwise(places)
     )
-    return _Part(item, name, f"{name} {shown(places[0])}", tuple(places), lines)
+    return Part(item, name, f"{name} {shown(places[0])}", tuple(places), lines)
 
 
 def _some(names: list[str]) -> str:

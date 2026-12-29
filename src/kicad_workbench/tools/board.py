@@ -110,7 +110,7 @@ async def get_board_info(project: str) -> str:
             project folder.
 
     Returns:
-        The statistics of KiCad, the minimum rules, the stackup, and the variants of the board
+        The statistics of KiCad, the minimum rules, the title block, the stackup, and the variants of the board
         (the schematic has its own list of variants).
     """
 
@@ -123,6 +123,8 @@ async def get_board_info(project: str) -> str:
             lines.append("- The board has custom rules.")
         elif info.custom_rules == "CRS_INVALID":
             lines.append("- ⚠️ The custom rules have an error: KiCad does not use them.")
+        if block := [f"{name} {cell(text)!r}" for name, text in info.title_block.items() if text]:
+            lines.append(f"- Title block: {', '.join(block)}")
         if info.variants:
             names = [f"{n} ({cell(d)})" if d else n for n, d in info.variants.items()]
             lines.append(f"- The variants of the board: {', '.join(names)}")

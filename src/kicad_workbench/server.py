@@ -74,5 +74,6 @@ from .tools import (  # noqa: F401, E402
     schematic_edit,
     schematic_texts,
     stackup,
+    title_block,
     via_grid,
 )

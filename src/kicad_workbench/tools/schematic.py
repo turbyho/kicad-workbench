@@ -62,14 +62,26 @@ async def get_schematic_info(project: str) -> str:
             project folder.
 
     Returns:
-        The sheets with their path, file and title, the numbers of the components and of the
+        The sheets with their path, file and title block, the numbers of the components and of the
         nets, and the variants of the design with their descriptions. A sheet file that the design
         uses two times has two sheets.
     """
 
     def write(netlist: Netlist) -> str:
-        rows = [[sheet.path, sheet.file, sheet.title] for sheet in netlist.sheets]
+        rows = [
+            [
+                sheet.path,
+                sheet.file,
+                sheet.title,
+                sheet.revision,
+                sheet.date,
+                sheet.company,
+                ", ".join(f"{number}: {text}" for number, text in sheet.comments.items()),
+            ]
+            for sheet in netlist.sheets
+        ]
         marked = [_marks(component) for component in netlist.components]
+        titles = ["Sheet", "File", "Title", "Revision", "Date", "Company", "Comments"]
         text = f"{count_of(len(rows), 'sheet')}, {count_of(len(marked), 'component')}, "
         text += f"{count_of(len(netlist.nets), 'net')}."
         for mark in ("DNP", "not in BOM", "not on board"):
@@ -79,7 +91,7 @@ async def get_schematic_info(project: str) -> str:
         if netlist.variants:
             names = [f"{n} ({cell(d)})" if d else n for n, d in netlist.variants.items()]
             text += f"\n- The variants of the design: {', '.join(names)}"
-        return f"{text}\n\n{table(['Sheet', 'File', 'Title'], rows)}"
+        return f"{text}\n\n{table(titles, rows)}"
 
     return await _answer(project, write)
 

@@ -14,6 +14,8 @@ NETLIST = """<?xml version="1.0" encoding="utf-8"?>
 <export version="E">
   <design>
     <sheet number="1" name="/" tstamps="/"><title_block><title>Main | A</title>
+      <company>ACME</company><rev>1.2</rev><date>2027-01-31</date>
+      <comment number="1" value="" /><comment number="3" value="Test" />
       <source>demo.kicad_sch</source></title_block></sheet>
     <sheet number="2" name="/power/" tstamps="/1/"><title_block><title />
       <source>power.kicad_sch</source></title_block></sheet>
@@ -59,7 +61,10 @@ async def test_the_sheets_and_the_numbers(read):
     text = await tools.get_schematic_info("x")
     assert "2 sheets, 2 components, 2 nets." in text
     assert "- DNP: 1 component\n- not in BOM: 1 component\n- not on board: 1 component" in text
-    assert "| / | demo.kicad_sch | Main \\| A |" in text and "variants" not in text
+    assert (
+        "| / | demo.kicad_sch | Main \\| A | 1.2 | 2027-01-31 | ACME | 3: Test |" in text
+        and "variants" not in text
+    )
 
 
 async def test_the_variants_of_the_design(monkeypatch):

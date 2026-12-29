@@ -203,9 +203,11 @@ async def test_the_general_data(board, monkeypatch):
         zones=1,
         rule_areas=0,
         variants={"Lite": "No GPS"},
+        title_block={"title": "", "revision": "1.2", "comment 2": "Test"},
     )
     monkeypatch.setattr(tools, "read_info", lambda api: info)
     text = await tools.get_board_info("x")
+    assert "- Title block: revision '1.2', comment 2 'Test'\n" in text
     assert "- Size: 1.5000 mm x 1.5000 mm" in text and "- Vias: 5 through\n" in text
     assert "⚠️ The custom rules have an error" in text and "Lite (No GPS)" in text
     assert "| - | dielectric | 1.51 | FR4 | 4.5 |" in text

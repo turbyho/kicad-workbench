@@ -6,7 +6,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 
 | Tool | Content |
 |---|---|
-| `get_schematic_info(project)` | The sheets, the numbers of the components and the nets, and the variants |
+| `get_schematic_info(project)` | The sheets with their title blocks, the numbers of the components and the nets, and the variants |
 | `list_components(project, match?, start?)` | The components with their value, footprint, symbol and marks (DNP, not in BOM, not on board) |
 | `get_component(project, reference)` | All fields of one component, and its pins with their nets |
 | `list_nets(project, match?, start?)` | The nets with their net class and pins |
@@ -23,9 +23,11 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `list_schematic_texts(project, sheet?, start?)` | The free texts, the text boxes and the frames of a sheet with their places and their boxes |
 | `change_schematic_texts(project, frames?, texts?, change?, remove?, sheet?)` | Add frames with titles and texts, change them and remove them |
 | `move_schematic_blocks(project, blocks, sheet?)` | Move blocks (a frame or a region with all its items) to other places, with the same nets |
+| `set_title_block(project, title?, revision?, date?, company?, comments?, sheets?, document?)` | Fill in the title block of the schematic or of the board |
+| `set_page_format(project, page_format, orientation?, width?, height?, sheet?)` | Give a sheet an other page format. A page that is too small for the drawing is refused |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
-| `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items and the minimum rules of the board |
+| `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items, the minimum rules and the title block of the board |
 | `list_footprints(project, match?, start?)` | The footprints with their side, position, rotation and marks (locked, DNP, not in BOM and others) |
 | `get_footprint(project, reference)` | The fields of one footprint, and its pads with their nets and positions |
 | `list_board_nets(project, match?, start?)` | The nets with their net class, pads, tracks, length, widths, layers, vias and zones |
@@ -168,6 +170,11 @@ The agent selects the positions: the tools have no automatic layout. The steps a
 - `move_schematic_blocks` moves a frame or a region with all its items, for orderly rows after the
   drawing. More blocks in one call can change their places. It refuses a wire that goes over the edge of
   a block, and a new place that is not free.
+- `set_title_block` fills in the title, the revision, the date, the company and the comments, of all
+  sheets, of named sheets or of the board. KiCad has no Ctrl+Z for the title block and for the page
+  format: the answer has the old values.
+- `set_page_format` keeps the own drawing sheet of the project. It tells which items are over the title
+  block of the new page.
 - Not possible: sheets, buses, hierarchical labels, a new project, and a move that
   makes the wires longer. Use the schematic editor.
 

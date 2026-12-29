@@ -63,6 +63,10 @@ class Sheet:
     path: str
     file: str
     title: str
+    revision: str = ""
+    date: str = ""
+    company: str = ""
+    comments: dict[int, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -147,6 +151,14 @@ def _sheet(item: ET.Element) -> Sheet:
         path=item.get("name", ""),
         file=_text(item.findtext("title_block/source")),
         title=_text(item.findtext("title_block/title")),
+        revision=_text(item.findtext("title_block/rev")),
+        date=_text(item.findtext("title_block/date")),
+        company=_text(item.findtext("title_block/company")),
+        comments={
+            int(comment.get("number", "0")): comment.get("value", "")
+            for comment in item.iterfind("title_block/comment")
+            if comment.get("value")
+        },
     )
 
 

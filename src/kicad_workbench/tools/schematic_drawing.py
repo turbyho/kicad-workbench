@@ -62,9 +62,10 @@ def _change(
         if save_files(found, opened):
             state = f"Changed and saved: `{found.schematic}`"
         else:
+            undo = f", as {steps} of Ctrl+Z" if steps else ". KiCad has no Ctrl+Z for this change"
             state = (
-                f"Changed in the open window of KiCad, as {steps} of Ctrl+Z. The change is not "
-                "saved: tell the user to save the schematic."
+                f"Changed in the open window of KiCad{undo}. The change is not saved: tell the "
+                "user to save the schematic."
             )
     return f"# {found.name}\n\n✅ {state}\n\n{text}"
 

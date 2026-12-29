@@ -1,4 +1,5 @@
-"""Tests of the grid of vias between the planes (utils/via_grid.py, tools/via_grid.py)."""
+"""Tests of the vias between the planes: the grid (utils/via_grid.py) and the rows along a track
+(utils/via_fence.py), with their tools (tools/via_grid.py)."""
 
 import asyncio
 import math
@@ -8,9 +9,10 @@ import pytest
 
 from kicad_workbench.errors import InputError
 from kicad_workbench.tools import via_grid as tools
-from kicad_workbench.utils import via_grid
+from kicad_workbench.utils import via_fence, via_grid
 from kicad_workbench.utils.board_picture import Region
 from kicad_workbench.utils.board_reader import Copper
+from kicad_workbench.utils.via_fence import chains_of, plan_fence, side_line, track_parts
 from kicad_workbench.utils.via_grid import (
     NoNewViaError,
     Raster,
@@ -242,3 +244,101 @@ def test_a_board_with_sufficient_vias_needs_no_change(copper, monkeypatch):
 def test_the_tool_needs_the_frequency_or_the_pitch(values):
     answer = asyncio.run(tools.add_stitching_vias("x", **values))
     assert "Give the frequency or the pitch" in answer
+
+
+# The rows of vias along a track
+
+
+@pytest.fixture
+def items(copper, monkeypatch):
+    monkeypatch.setattr(via_fence, "read_copper", lambda board: copper)
+    return copper
+
+
+def fence(board, pitch=2, refused=()):
+    return plan_fence(board, ViaGrid("GND", pitch), list(refused), "RF")
+
+
+def test_the_rows_have_equal_distances_on_the_two_sides(items):
+    items.append(track("RF", (4, 5), (16, 5), width=0.4))
+    plan = fence(two_planes())
+    upper = sorted(x for x, y in plan.places if y < 5)
+    lower = sorted(x for x, y in plan.places if y > 5)
+    assert upper == lower == pytest.approx([4, 6, 8, 10, 12, 14, 16], abs=0.11)
+    # Half of the track, the clearance of RF (0.5) and the radius of the via (0.3).
+    assert {round(abs(y - 5), 2) for _x, y in plan.places} <= {1.0, 1.1}
+    assert plan.after.distance <= 1.01 and plan.before is None
+
+
+def test_a_wide_pad_moves_only_the_vias_next_to_it(items):
+    items.append(track("RF", (2, 5), (18, 5), width=0.4))
+    items.append(track("RF", (15, 5), (18, 5), width=1.4, name="J1.1"))
+    plan = fence(two_planes())
+    away = {x: abs(y - 5) for x, y in plan.places}
+    assert all(value <= 1.11 for x, value in away.items() if x < 13)
+    assert all(1.45 <= value <= 1.8 for x, value in away.items() if x > 15)
+
+
+def test_the_rows_follow_a_corner(items):
+    items += [track("RF", (3, 8), (10, 8)), track("RF", (10, 8), (10, 2))]
+    plan = fence(two_planes())
+    parts = track_parts(items, "RF")
+    for place in plan.places:
+        near = min(via_fence._distance(place, a, b) for a, b, _width in parts)
+        assert 0.89 <= near <= 1.2
+    assert plan.after.distance <= plan.limit + 0.1
+
+
+def test_the_vias_that_are_there_count(items):
+    items.append(track("RF", (4, 5), (16, 5)))
+    first = fence(two_planes())
+    items += [track("GND", place, width=0.6, name="Via") for place in first.places]
+    second = fence(two_planes())
+    assert not second.places and second.before == second.after
+
+
+def test_a_refused_place_stays_free(items):
+    items.append(track("RF", (4, 5), (16, 5)))
+    bad = fence(two_planes()).places[0]
+    places = fence(two_planes(), refused=[bad]).places
+    assert min(math.dist(bad, place) for place in places) >= 0.5
+
+
+def test_a_place_with_no_ground_gets_no_via(items):
+    items.append(track("RF", (4, 5), (16, 5)))
+    board = FakeBoard(
+        zone("GND", FRONT, rectangle(0, 0, 20, 10)),
+        zone("GND", BACK, rectangle(0, 0, 10, 10)),
+    )
+    plan = fence(board)
+    assert plan.places and max(x for x, _y in plan.places) <= 9.75
+    assert plan.after.distance > plan.limit
+
+
+def test_an_arc_has_its_true_form():
+    half = math.sqrt(0.5)
+    arc = track("RF", (1, 0), (half, half), (0, 1))
+    for item in (arc, track("RF", (0, 1), (half, half), (1, 0))):
+        parts = track_parts([item], "RF")
+        assert len(parts) == via_fence.ARC_PARTS
+        assert all(math.hypot(*start) == pytest.approx(1) for start, _end, _width in parts)
+        assert min(x for (x, _y), _end, _width in parts) >= -1e-9
+    assert len(track_parts([track("RF", (0, 0), (1, 0), (2, 0))], "RF")) == 1
+
+
+def test_the_line_of_a_corner_is_one_chain_on_each_side():
+    parts = [((0, 0), (5, 0), 0.2), ((5, 0), (5, 5), 0.2)]
+    chains = chains_of(side_line(parts, 0.9))
+    assert len(chains) == 2
+    assert sorted(len(chain) for chain in chains)[0] > 30
+
+
+@pytest.mark.parametrize(("along", "message"), [("GND", "the same net"), ("X", "has no tracks")])
+def test_a_wrong_net_is_refused(items, along, message):
+    with pytest.raises(InputError, match=message):
+        plan_fence(two_planes(), ViaGrid("GND", 2), [], along)
+
+
+def test_the_tool_needs_the_net_and_the_pitch():
+    assert "Give the net of the track" in asyncio.run(tools.add_via_fence("x", "", pitch=2))
+    assert "Give the frequency or the pitch" in asyncio.run(tools.add_via_fence("x", "RF"))

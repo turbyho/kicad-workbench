@@ -45,6 +45,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `change_zones(project, add?, remove?, test_only?)` | Add copper zones, for example a ground plane, and remove zones. KiCad examines the change first |
 | `change_keepouts(project, add?, remove?, test_only?)` | Add and remove keepout areas: no tracks, no vias, no copper of the zones, no pads or no footprints in them, for example below an antenna |
 | `add_stitching_vias(project, net?, frequency_mhz?, pitch?, region?, avoid?, via_diameter?, via_drill?, test_only?)` | Connect the ground planes with a grid of vias. The pitch comes from the highest frequency. KiCad examines the vias first |
+| `add_via_fence(project, along, net?, frequency_mhz?, pitch?, via_diameter?, via_drill?, test_only?)` | Add a row of ground vias on each side of a track, for example along an RF track. The pitch comes from the frequency |
 | `export_fabrication(project, output_folder?, variant?)` | The files to order a board: the Gerber and drill files as a ZIP file, and the positions of the components as a CSV file |
 | `search_library(project, query, kind?, library?, start?)` | The symbols or the footprints of all libraries whose name, description or keywords have all words |
 | `get_library_symbol(project, lib_id, picture?)` | One symbol: its fields, its pins, a picture, and its pins against the pads of its footprint |
@@ -102,7 +103,8 @@ The line "Source" of the answer of a tool that reads tells which one it is.
    connector or on a part with equal pins can help.
 4. `change_keepouts` makes the areas with no copper, for example for an antenna. `change_zones` adds
    the ground plane.
-5. `route_tracks` adds the tracks, then `add_stitching_vias` connects the ground planes.
+5. `route_tracks` adds the tracks. `add_via_fence` adds the ground vias along an RF track, then
+   `add_stitching_vias` connects the ground planes.
 6. `change_board_texts` moves the references to free places, and adds the names of the signals at a
    connector.
 7. `run_drc` and `export_fabrication`.

@@ -10,7 +10,7 @@ with its DRC.
 
 import math
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -59,11 +59,15 @@ class Gap:
 
 @dataclass(frozen=True)
 class GridPlan:
+    """The places of the new vias, and the distances to a connection before and after. "limit" is
+    the largest distance that is good for the pitch."""
+
     places: tuple[Point, ...]
     layers: tuple[str, ...]
     old: int
     before: Gap | None
     after: Gap | None
+    limit: float
 
 
 def pitch_for(frequency: float, epsilon_r: float) -> float:
@@ -151,6 +155,12 @@ class Raster:
             self.add_track(bits, place, place, distance)
         return bits
 
+    def has(self, bits: list[int], place: Point) -> bool:
+        """True when the square of a place is in a shape."""
+        column = math.floor((place[0] - self.left) / STEP)
+        row = math.floor((place[1] - self.top) / STEP)
+        return 0 <= row < self.rows and column >= 0 and bool(bits[row] >> column & 1)
+
     def nearest(self, bits: list[int], place: Point, limit: float) -> Point | None:
         """The square of a shape that is the nearest to a place, not farther than the limit."""
         column = min(self.columns - 1, max(0, math.floor((place[0] - self.left) / STEP)))
@@ -168,7 +178,7 @@ class Raster:
 
 
 @dataclass(frozen=True)
-class _Layers:
+class Layers:
     """The squares where a via can go, the area of the planes, and the connections."""
 
     raster: Raster
@@ -180,9 +190,14 @@ class _Layers:
     clearance: float
 
 
-def try_grid(project: Project, opened: OpenDocument, grid: ViaGrid) -> tuple[GridPlan, Trial]:
+def try_grid(
+    project: Project,
+    opened: OpenDocument,
+    grid: ViaGrid,
+    plan: Callable[[Any, ViaGrid, list[Point]], GridPlan] | None = None,
+) -> tuple[GridPlan, Trial]:
     """Plan a grid, and let KiCad examine it on a copy of the board. A via with an error goes away,
-    and the next plan uses other places.
+    and the next plan uses other places. "plan" selects the places (default: plan_grid).
 
     Raises:
         NoNewViaError: The connections of the board are sufficient, or there is no room for a via.
@@ -193,9 +208,9 @@ def try_grid(project: Project, opened: OpenDocument, grid: ViaGrid) -> tuple[Gri
     plans: list[GridPlan] = []
 
     def apply(board: Any) -> Applied:
-        plans.append(plan_grid(board, grid, refused))
+        plans.append((plan or plan_grid)(board, grid, refused))
         if not plans[-1].places:
-            raise NoNewViaError(_no_place(plans[-1], grid))
+            raise NoNewViaError(_no_place(plans[-1]))
         return apply_change(board, vias_of(board, grid, plans[-1]))
 
     for _attempt in range(ATTEMPTS):
@@ -212,11 +227,11 @@ def try_grid(project: Project, opened: OpenDocument, grid: ViaGrid) -> tuple[Gri
     return plans[-1], trial
 
 
-def _no_place(plan: GridPlan, grid: ViaGrid) -> str:
+def _no_place(plan: GridPlan) -> str:
     if not plan.before:
         return "❌ The zones have no room for a via. Nothing changed."
     distance, (x, y) = plan.before.distance, plan.before.place
-    if distance <= grid.pitch / math.sqrt(2) + STEP:
+    if distance <= plan.limit + STEP:
         return (
             f"✅ No new via is necessary: no place of the zones is farther than {distance:.1f} mm from "
             "a connection of the layers. Nothing changed."
@@ -251,11 +266,12 @@ def plan_grid(board: Any, grid: ViaGrid, refused: list[Point]) -> GridPlan:
     Raises:
         InputError: The net has no fill on two layers, or a size is not possible.
     """
-    layers = _read_layers(board, grid)
+    layers = read_layers(board, grid)
     before = _largest_gap(layers, layers.connections)
     places = _select(layers, grid.pitch, refused)
     after = _largest_gap(layers, [*layers.connections, *places])
-    return GridPlan(tuple(places), layers.names, len(layers.connections), before, after)
+    limit = grid.pitch / math.sqrt(2)
+    return GridPlan(tuple(places), layers.names, len(layers.connections), before, after, limit)
 
 
 def _fills(board: Any, net: str) -> dict[Any, list[list[Point]]]:
@@ -285,7 +301,7 @@ def _keepouts(board: Any) -> list[list[Point]]:
     ]
 
 
-def _read_layers(board: Any, grid: ViaGrid) -> _Layers:
+def read_layers(board: Any, grid: ViaGrid) -> Layers:
     nets = {shown_name(net.name): net for net in board.get_nets() if net.name}
     if grid.net not in nets:
         raise InputError(f"The board has no net {grid.net!r} (list_board_nets). Nothing changed.")
@@ -351,7 +367,7 @@ def _read_layers(board: Any, grid: ViaGrid) -> _Layers:
         for item in copper
         if item.net == grid.net and (item.name == "Via" or (", drill" in item.size and item.layers))
     ]
-    return _Layers(
+    return Layers(
         raster,
         [a & b & ~c for a, b, c in zip(valid, allowed, blocked, strict=True)],
         [a & b for a, b in zip(area, allowed, strict=True)],
@@ -426,7 +442,7 @@ def _blocked(
     return bits
 
 
-def _select(layers: _Layers, pitch: float, refused: list[Point]) -> list[Point]:
+def _select(layers: Layers, pitch: float, refused: list[Point]) -> list[Point]:
     """The places of the vias: first a regular grid, then the parts that it did not reach."""
     raster = layers.raster
     limit = pitch / math.sqrt(2)  # From a via to the middle of four vias.
@@ -481,7 +497,7 @@ def _nodes(raster: Raster, valid: list[int], pitch: float) -> list[Point]:
     return [(x, y) for y in line(top, bottom) for x in line(left, right)]
 
 
-def _largest_gap(layers: _Layers, places: list[Point]) -> Gap | None:
+def _largest_gap(layers: Layers, places: list[Point]) -> Gap | None:
     """The place of the planes that is the farthest from all places. None: there is no place."""
     raster = layers.raster
     if not places or not any(layers.area):

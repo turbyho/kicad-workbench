@@ -9,20 +9,23 @@ import os
 import sys
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from ..errors import InputError, WorkbenchError
 from .documents import Project, is_locked
-from .kicad_cli import find_kicad_cli, use_decimal_point
+from .kicad_cli import decimal_point, find_kicad_cli
 
 CLIENT_NAME = "kicad-workbench"
 SOCKET_ENV = "KICAD_API_SOCKET"
 # A window answers in some milliseconds. A window that shows a dialog does not answer.
 WINDOW_TIMEOUT_MS = 2_000
 READ_TIMEOUT_MS = 30_000
+# One start at a time: a start can change the environment of the process.
+_START = Lock()
 
 
 class KicadError(WorkbenchError):
@@ -153,29 +156,37 @@ def open_board(project: Project, window: bool = True) -> Iterator[OpenDocument]:
 
 
 @contextmanager
-def copy_of(project: Project, opened: OpenDocument) -> Iterator[Any]:
-    """A copy of the open board with its project and its rules, with no window."""
+def copy_of(project: Project, opened: OpenDocument, for_files: bool = False) -> Iterator[Any]:
+    """A copy of the open board with its project and its rules, with no window.
+
+    Args:
+        project: The project.
+        opened: The open board.
+        for_files: True: the files that KiCad exports have a decimal point, also when the user has
+            a decimal comma.
+    """
     with tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder:
         copy = Project(Path(folder).resolve(), project.name)
         opened.api.save_as(str(copy.board), overwrite=True, include_project=True)
-        with open_board(copy) as other:
-            yield other.api
+        with open_server(copy.board, for_files) as kicad:
+            yield kicad.get_board()
 
 
-def _start_server(file: Path) -> Any:
+def _start_server(file: Path, for_files: bool = False) -> Any:
     """Start kicad-cli api-server with a file. The close of the connection stops the server."""
-    use_decimal_point()
-    return import_kipy().KiCad(
-        headless=True,
-        kicad_cli_path=find_kicad_cli(),
-        file_path=str(file),
-        client_name=CLIENT_NAME,
-        timeout_ms=READ_TIMEOUT_MS,
-    )
+    kipy, cli = import_kipy(), find_kicad_cli()
+    with _START, decimal_point() if for_files else nullcontext():
+        return kipy.KiCad(
+            headless=True,
+            kicad_cli_path=cli,
+            file_path=str(file),
+            client_name=CLIENT_NAME,
+            timeout_ms=READ_TIMEOUT_MS,
+        )
 
 
 @contextmanager
-def open_server(file: Path) -> Iterator[Any]:
+def open_server(file: Path, for_files: bool = False) -> Iterator[Any]:
     """Give a KiCad with no window (kipy.KiCad) that has a project file open.
 
     Raises:
@@ -187,7 +198,7 @@ def open_server(file: Path) -> Iterator[Any]:
 
     kicad = None
     try:
-        kicad = _start_server(file)
+        kicad = _start_server(file, for_files)
         yield kicad
     except (KiCadError, TimeoutError) as error:
         raise KicadError(f"KiCad refused a request for {file}: {error}") from error

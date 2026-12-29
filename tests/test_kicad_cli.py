@@ -50,15 +50,13 @@ def test_with_no_kicad_11_the_error_names_what_is_installed(monkeypatch):
 
 
 @pytest.mark.parametrize("variables", [{"LC_NUMERIC": "cs_CZ.UTF-8"}, {"LC_ALL": "cs_CZ.UTF-8"}])
-def test_kicad_gets_a_locale_with_a_decimal_point(monkeypatch, variables):
-    for name in ("LC_ALL", "LC_NUMERIC"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("LANG", "en_US.UTF-8")
-    for name, value in variables.items():
-        monkeypatch.setenv(name, value)
+def test_the_decimal_point_is_only_for_one_start(monkeypatch, variables):
+    environment = {"LANG": "en_US.UTF-8", **variables}
+    monkeypatch.setattr(kicad_cli.os, "environ", dict(environment))
 
-    kicad_cli.use_decimal_point()
+    with pytest.raises(OSError), kicad_cli.decimal_point():
+        inside = dict(kicad_cli.os.environ)
+        raise OSError
 
-    assert kicad_cli.os.environ["LC_NUMERIC"] == "C"
-    assert "LC_ALL" not in kicad_cli.os.environ
-    assert kicad_cli.os.environ["LANG"] == variables.get("LC_ALL", "en_US.UTF-8")
+    assert inside == {"LANG": variables.get("LC_ALL", "en_US.UTF-8"), "LC_NUMERIC": "C"}
+    assert kicad_cli.os.environ == environment

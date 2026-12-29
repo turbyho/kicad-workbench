@@ -5,6 +5,8 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -45,17 +47,30 @@ def is_kicad_11(version: str) -> bool:
     return bool(numbers) and (numbers[1] == "11" or numbers.groups() == ("10", "99"))
 
 
-def use_decimal_point() -> None:
-    """Let the KiCad programs that this process starts write numbers with a decimal point.
+@contextmanager
+def decimal_point() -> Iterator[None]:
+    """Let a KiCad that starts in this context write numbers with a decimal point.
 
     KiCad writes some numbers in the format of the user: with a Czech locale, the job file of the
-    Gerber export has "DielectricConstant": "4,1", and a manufacturer cannot read it. kicad-python
-    starts KiCad with the environment of this process. LC_ALL has priority over LC_NUMERIC, thus
-    its value goes to LANG.
+    Gerber export has "DielectricConstant": "4,1", and a manufacturer cannot read it. Use it only
+    for a copy of a board: KiCad also saves the texts of the dimensions in this format, and the
+    board of the user must keep them.
+
+    kicad-python starts KiCad with the environment of this process, thus the environment changes
+    for the time of the start. LC_ALL has priority over LC_NUMERIC, thus its value goes to LANG.
     """
+    old = {name: os.environ.get(name) for name in ("LC_ALL", "LC_NUMERIC", "LANG")}
     if value := os.environ.pop("LC_ALL", None):
         os.environ["LANG"] = value
     os.environ["LC_NUMERIC"] = "C"
+    try:
+        yield
+    finally:
+        for name, value in old.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 @lru_cache(maxsize=1)

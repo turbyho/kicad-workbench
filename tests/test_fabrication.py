@@ -77,7 +77,8 @@ def board(monkeypatch, tmp_path):
     source = Source(True, modified=True, document="board")
 
     @contextmanager
-    def copy_of(project, opened):
+    def copy_of(project, opened, for_files):
+        assert for_files
         yield found
 
     @contextmanager

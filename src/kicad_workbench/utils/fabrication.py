@@ -73,7 +73,7 @@ def make_files(project: Project, opened: OpenDocument, variant: str) -> Fabricat
             "variants of the schematic."
         )
     with (
-        copy_of(project, opened) as board,
+        copy_of(project, opened, for_files=True) as board,
         tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder,
     ):
         fill_zones(board)

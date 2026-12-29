@@ -24,14 +24,7 @@ from ..utils.counts import count_of
 from ..utils.documents import Project, find_board
 from ..utils.session import copy_of
 from ..utils.tool_errors import error_answer
-
-
-def _vector(values: list[float] | None, name: str) -> tuple[float, float, float]:
-    if values is None:
-        return 0, 0, 0
-    if len(values) != 3:
-        raise InputError(f"{name} must have three numbers: [x, y, z].")
-    return values[0], values[1], values[2]
+from ..utils.tool_inputs import Vector
 
 
 def _items(board: Any, references: list[str]) -> list[Any]:
@@ -66,7 +59,7 @@ def _set(
     path = model_path(found, model)
     given = None
     if offset is not None or rotation is not None:
-        given = Placing(_vector(offset, "offset"), _vector(rotation, "rotation"))
+        given = Placing(tuple(offset or (0, 0, 0)), tuple(rotation or (0, 0, 0)))
     with edit_board(found) as opened:
         items = _items(opened.api, references)
         # The copy is in an other folder, thus it needs the full path of the file.
@@ -157,8 +150,8 @@ async def set_component_model(
     project: str,
     references: list[str],
     model: str,
-    offset: list[float] | None = None,
-    rotation: list[float] | None = None,
+    offset: Vector | None = None,
+    rotation: Vector | None = None,
 ) -> str | list[Image | str]:
     """Give components of a board a 3D model from a STEP file, in place of their old one.
 

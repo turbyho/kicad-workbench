@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import InputError
-from .component_edit import placed_symbols
+from .component_edit import check_one_component, placed_symbols
 from .connection_drawing import meeting
 from .schematic_reader import Netlist, natural_key
 from .sheet_change import PinKey, change_sheet, check_one_use, groups
@@ -36,7 +36,9 @@ def remove_items(
     items = SheetItems(schematic, sheet, placed)
     found: dict[str, tuple[Any, str]] = {}
     for reference in references:
-        for symbol in find_placed(placed, sheet, reference):
+        symbols = find_placed(placed, sheet, reference)
+        check_one_component(reference, symbols)
+        for symbol in symbols:
             found[symbol.id.value] = (symbol, f"{reference} ({symbol.value})")
     dots = {point_of(item.position): item for item in schematic.get_junctions(sheet_path=sheet)}
     for x, y in places:

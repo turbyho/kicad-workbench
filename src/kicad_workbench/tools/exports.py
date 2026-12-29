@@ -2,7 +2,6 @@
 
 import asyncio
 
-from ..errors import InputError
 from ..server import mcp
 from ..utils.board_reader import number
 from ..utils.counts import count_of
@@ -11,6 +10,7 @@ from ..utils.exports import StepFile, make_pdf, make_step, shown_names
 from ..utils.output_files import file_stem, output_folder, write_files
 from ..utils.session import open_board, open_schematic
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import Point
 
 SHOWN_MODELS = 30
 
@@ -67,8 +67,6 @@ def _components(made: StepFile) -> list[str]:
 def _step(
     project: str, folder: str, variant: str, origin: list[float] | None, include_dnp: bool
 ) -> str:
-    if origin is not None and len(origin) != 2:
-        raise InputError("The origin is [x, y] in mm on the board.")
     found = find_board(project)
     target, stem = output_folder(folder, found), file_stem(found, variant)
     with open_board(found) as opened:
@@ -85,7 +83,7 @@ async def export_step(
     project: str,
     output_folder: str = "export",
     variant: str = "",
-    origin: list[float] | None = None,
+    origin: Point | None = None,
     include_dnp: bool = False,
 ) -> str:
     """Make a STEP file of a board with its components, for the design of an enclosure.

@@ -168,9 +168,3 @@ def test_a_board_with_a_simple_body_gets_a_clear_message():
     assert "simple 3D body" in text and "Traceback" not in text
     other = error_answer(NotImplementedError("other"), "Error reading the board")
     assert other.startswith("❌ Error reading the board: other")
-
-
-def test_a_vector_has_three_numbers():
-    assert tools._vector(None, "offset") == (0, 0, 0)
-    with pytest.raises(InputError, match="offset must have three numbers"):
-        tools._vector([1, 2], "offset")

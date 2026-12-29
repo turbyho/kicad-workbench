@@ -115,12 +115,22 @@ def _units(placed: list[Placed], reference: str) -> list[Placed]:
     units = [item for item in placed if item.symbol.reference == reference]
     if not units:
         raise InputError(f"The schematic has no component {reference!r}.")
-    if len({item.symbol.unit for item in units}) != len(units):
-        raise InputError(
-            f"More than one component has the reference {reference}. Annotate the schematic in "
-            "KiCad first."
-        )
+    check_one_component(reference, [item.symbol for item in units])
     return units
+
+
+def check_one_component(reference: str, symbols: list[Any]) -> None:
+    """Refuse a reference that more than one component has, for example R?.
+
+    Args:
+        reference: The reference.
+        symbols: All symbols with the reference.
+    """
+    if len({symbol.unit for symbol in symbols}) != len(symbols):
+        raise InputError(
+            f"More than one component has the reference {reference}. Nothing changed. Tell the "
+            "user to annotate the schematic in KiCad first."
+        )
 
 
 def _check_shared(placed: list[Placed], changes: dict[str, dict[str, Any]]) -> None:

@@ -10,7 +10,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import commit
-from .component_edit import placed_symbols, update_symbols
+from .component_edit import check_one_component, placed_symbols, update_symbols
 from .schematic_texts import TEXT, alignment_names, box_of, boxes_touch, name_of, read_notes
 from .sheet_change import check_one_use, on_sheet
 from .sheet_items import SheetItems
@@ -200,7 +200,10 @@ def change_fields(
         KicadError: KiCad refuses a request.
     """
     check_one_use(schematic, sheet)
-    symbols = {shown_reference(s): s for s in on_sheet(placed_symbols(schematic), sheet)}
+    here = on_sheet(placed_symbols(schematic), sheet)
+    symbols = {shown_reference(symbol): symbol for symbol in here}
+    for name in {*arrange, *(key.partition(".")[0] for key in changes)}:
+        check_one_component(name, [symbol for symbol in here if shown_reference(symbol) == name])
     page, changed, keys = page_of(schematic, sheet), {}, []
     for name in arrange:
         symbol = _symbol(symbols, name)

@@ -24,6 +24,7 @@ from ..utils.library_edit import add_item, check_name
 from ..utils.library_reader import open_libraries, project_file
 from ..utils.symbol_drawing import NewPin, NewSymbol, check_symbol, symbol_text
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import Point
 from .library import (
     compared,
     footprint_answer,
@@ -86,7 +87,7 @@ class PadInput(TypedDict, total=False):
     height: Required[float]
     shape: Literal["roundrect", "rect", "circle", "oval"]
     rotation: float
-    drill: float | list[float]
+    drill: float | Point
     plated: bool
     paste: float
     paste_openings: OpeningsInput
@@ -211,7 +212,7 @@ async def create_footprint(
     library: str,
     name: str,
     pads: list[PadInput],
-    body: list[float],
+    body: Point,
     description: str,
     keywords: str = "",
     courtyard: float | None = None,
@@ -251,8 +252,6 @@ async def create_footprint(
 
     def create() -> list[Image | str] | str:
         found = find_any_project(project)
-        if len(body) != 2:
-            raise InputError("The body has 2 numbers: width, height.")
         footprint = NewFootprint(
             name=name,
             pads=_pads(pads),

@@ -38,6 +38,24 @@ def test_each_parameter_has_a_description(tools):
             assert schema.get("description"), (name, parameter)
 
 
+def test_a_wrong_key_and_a_list_with_a_wrong_length_are_refused(tools):
+    """Without these limits, a tool would leave out an unknown key and tell nothing."""
+
+    def parts(value):
+        if isinstance(value, dict):
+            yield value
+        for child in value.values() if isinstance(value, dict) else value:
+            if isinstance(child, dict | list):
+                yield from parts(child)
+
+    for name, tool in tools.items():
+        for part in parts(tool.parameters):
+            if isinstance(part.get("properties"), dict):
+                assert part.get("additionalProperties") is False, (name, part.get("title"))
+            if part.get("items") == {"type": "number"} and name != "change_stackup":
+                assert part.get("maxItems"), (name, part)
+
+
 def test_no_answer_goes_two_times(tools):
     """With an output schema, FastMCP sends the text again as structured content."""
     assert [name for name, tool in tools.items() if tool.output_schema is not None] == []

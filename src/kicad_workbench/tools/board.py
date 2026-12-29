@@ -37,6 +37,7 @@ from ..utils.schematic_reader import natural_key
 from ..utils.session import OpenDocument, open_board
 from ..utils.tables import cell, matches, page, table
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import RegionInput
 from ..utils.violations import report
 from ..utils.zones import old_fills
 
@@ -344,7 +345,7 @@ async def view_board(
     project: str,
     side: Literal["front", "back"] = "front",
     layers: list[str] | None = None,
-    region: list[float] | None = None,
+    region: RegionInput | None = None,
     ratsnest: bool = True,
     labels: bool = True,
 ) -> list[Image | str] | str:
@@ -402,7 +403,7 @@ async def view_board_3d(
     side: Literal["front", "back"] = "front",
     tilt: float = 40,
     turn: float = 0,
-    region: list[float] | None = None,
+    region: RegionInput | None = None,
 ) -> list[Image | str] | str:
     """Give a 3D picture of a board with its components, from any direction.
 

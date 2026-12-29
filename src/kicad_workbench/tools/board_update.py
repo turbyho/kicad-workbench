@@ -17,7 +17,7 @@ from ..utils.board_update import (
     pins_to_compare,
     read_state,
 )
-from ..utils.counts import count_of
+from ..utils.counts import count_of, some_of
 from ..utils.documents import Project, find_board, find_project
 from ..utils.drc import check_board, load_footprint_libraries
 from ..utils.ratsnest import read_ratsnest
@@ -113,13 +113,10 @@ def _differences_text(found: Differences) -> str:
             "schematic (not the locked ones)."
         )
     if found.no_pin:
-        text.append(f"Pads with no net, because the symbol has no such pin: {_some(found.no_pin)}.")
+        text.append(
+            f"Pads with no net, because the symbol has no such pin: {some_of(found.no_pin, 20)}."
+        )
     return "\n\n".join(text)
-
-
-def _some(names: list[str]) -> str:
-    more = f" and {len(names) - 20} more" if len(names) > 20 else ""
-    return f"{', '.join(names[:20])}{more}"
 
 
 def _pins_text(parts: dict[str, list]) -> str:
@@ -127,7 +124,7 @@ def _pins_text(parts: dict[str, list]) -> str:
         return ""
     lines = [
         f"- {name}: "
-        + _some([f"{number} = {title or 'no name'} ({net})" for number, title, net in pins])
+        + some_of([f"{number} = {title or 'no name'} ({net})" for number, title, net in pins], 20)
         for name, pins in parts.items()
     ]
     return "\n".join(

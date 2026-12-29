@@ -2,6 +2,8 @@
 
 from typing import Any, Literal, Required, TypedDict
 
+from pydantic import ConfigDict, with_config
+
 from ..server import mcp
 from ..utils.documents import find_project
 from ..utils.new_sheet import NewPin, NewSheet, add_pins, add_sheet
@@ -14,6 +16,7 @@ NEXT = (
 )
 
 
+@with_config(ConfigDict(extra="forbid"))
 class SheetPinInput(TypedDict, total=False):
     """A pin of a sheet."""
 

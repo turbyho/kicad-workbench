@@ -6,6 +6,7 @@ from typing import Any
 
 from ..errors import InputError
 from .block_move import parts_of
+from .counts import some_of
 from .documents import Project
 from .drawing_sheet import drawing_sheet_of
 from .schematic_edit import own_drawing_sheet
@@ -13,7 +14,6 @@ from .session import KicadError
 from .sheet_page import FORMATS, USER, Page, page_of
 from .symbol_placement import NM
 
-SHOWN = 10  # The items that a message names.
 MIL = 0.0254  # KiCad rounds an own size to this step, in mm.
 
 
@@ -64,7 +64,7 @@ def change_page(
     if outside := [p.name for p in parts if _is_out(p.boxes, new) and not _is_out(p.boxes, old)]:
         raise InputError(
             f"These items would be outside of the page {new.name} ({new.width:g} x "
-            f"{new.height:g} mm): {_some(outside)}. Move them first (move_schematic_blocks), or "
+            f"{new.height:g} mm): {some_of(outside)}. Move them first (move_schematic_blocks), or "
             "select a larger format. Nothing changed."
         )
     editor = opened.api.for_sheet(sheet)
@@ -104,16 +104,11 @@ def _over(box: Any, area: tuple[float, ...]) -> bool:
     return box[0] < right and left < box[2] and box[1] < bottom and top < box[3]
 
 
-def _some(names: list[str]) -> str:
-    more = f" and {len(names) - SHOWN} more" if len(names) > SHOWN else ""
-    return ", ".join(names[:SHOWN]) + more
-
-
 def covered_text(change: PageChange) -> str:
     """The warning about items over the title block, or an empty text."""
     if not change.covered:
         return ""
     return (
-        f"⚠️ Over the title block or an other part of the drawing sheet: {_some(change.covered)}. "
+        f"⚠️ Over the title block or an other part of the drawing sheet: {some_of(change.covered)}. "
         "Move them with move_schematic_blocks."
     )

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import InputError
+from .counts import some_of
 from .schematic_reader import Netlist, natural_key
 from .schematic_texts import FRAME, read_notes
 from .sheet_change import change_sheet, check_one_use, items_of, net_names, update_items
@@ -21,7 +22,6 @@ from .symbol_placement import GRID, NM, Box, shown
 
 # The vectors of an item that are not a position on the sheet.
 _NO_PLACE = {"size", "transform_origin_offset"}
-SHOWN = 10  # The items that a refusal names.
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ def move_blocks(kicad: Any, schematic: Any, sheet: Any, moves: list[BlockMove]) 
         old, now = net_names(before), net_names(after)
         pins = [pin for pin in old.keys() | now.keys() if old.get(pin) != now.get(pin)]
         changed = sorted((f"{reference}.{number}" for reference, number in pins), key=natural_key)
-        return f"The move changes the nets of {_some(changed)}." if changed else ""
+        return f"The move changes the nets of {some_of(changed)}." if changed else ""
 
     change_sheet(schematic, sheet, {"Move blocks": lambda e: update_items(e, items)}, check)
     return result
@@ -182,11 +182,11 @@ def _inside(region: Box, parts: list[Part]) -> list[Part]:
             over.append(part.name)
     if over:
         raise InputError(
-            f"These items go over the edge of the block {_text(region)}: {_some(over)}. Give a "
+            f"These items go over the edge of the block {_text(region)}: {some_of(over)}. Give a "
             "larger region, or put labels between the blocks in place of the wires. Nothing changed."
         )
     if locked := [part.name for part in inside if getattr(part.item, "locked", False)]:
-        raise InputError(f"The user locked {_some(locked)}. Nothing changed.")
+        raise InputError(f"The user locked {some_of(locked)}. Nothing changed.")
     if not inside:
         raise InputError(f"The block {_text(region)} has no items. Nothing changed.")
     return inside
@@ -213,7 +213,7 @@ def _check_new_places(blocks: list[MovedBlock], others: list[Part]) -> None:
         ]
         if found:
             raise InputError(
-                f"The new place {_text(block.new)} is not free: {_some(found)}. Move these items in "
+                f"The new place {_text(block.new)} is not free: {some_of(found)}. Move these items in "
                 "the same call, or select an other place. Nothing changed."
             )
 
@@ -305,11 +305,6 @@ def _shape(item: Any) -> Part:
         for (x1, y1), (x2, y2) in itertools.pairwise(places)
     )
     return Part(item, name, f"{name} {shown(places[0])}", tuple(places), lines)
-
-
-def _some(names: list[str]) -> str:
-    more = f" and {len(names) - SHOWN} more" if len(names) > SHOWN else ""
-    return ", ".join(names[:SHOWN]) + more
 
 
 def _text(box: Box) -> str:

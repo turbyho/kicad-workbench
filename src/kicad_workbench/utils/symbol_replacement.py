@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import InputError
-from .component_edit import placed_symbols, update_symbols
+from .component_edit import check_one_component, placed_symbols, update_symbols
 from .connection_drawing import line_between, overlap
 from .library_reader import pad_numbers
 from .schematic_reader import Netlist, natural_key
@@ -108,6 +108,7 @@ def replace_symbol(
     units = [item for item in placed if item.symbol.reference == reference]
     if not units:
         raise InputError(f"The schematic has no component {reference!r}. Nothing changed.")
+    check_one_component(reference, [item.symbol for item in units])
     unit, *others = units
     check_one_use(schematic, unit.sheet)
     old = unit.symbol
@@ -143,6 +144,12 @@ def replace_symbol(
             f"There is no place for {lib_id} where short wires can connect its pins with the old "
             "wires. Nothing changed. Move the items around it (move_schematic_blocks), or use "
             "remove_schematic_items, place_symbols and connect_pins."
+        )
+    moved = [items.wires[index][0] for index in fit.shorter] + [i for i in flags.values() if i]
+    if any(item.locked for item in moved):
+        raise InputError(
+            f"The user locked a wire or a no-connect flag at {reference} that must change. Nothing "
+            "changed."
         )
     symbol, fields, kept = _new_symbol(old, fit, value, footprint)
     new_pins = {pin.number: pin for pin in part_of(symbol).pins}

@@ -14,6 +14,7 @@ from ..errors import InputError
 from .board_edit import commit
 from .component_edit import Placed, placed_symbols
 from .schematic_reader import Netlist, natural_key, read_netlist
+from .sheet_change import net_names
 from .sheet_items import (
     Point,
     SheetItems,
@@ -97,7 +98,7 @@ def swap_pins(schematic: Any, reference: str, numbers: tuple[str, str]) -> Swap:
             "editor."
         )
     before = read_netlist(schematic)
-    old_nets = _nets(before)
+    old_nets = net_names(before)
     pair = (reference, numbers[0]), (reference, numbers[1])
     if missing := [f"{ref}.{number}" for ref, number in pair if (ref, number) not in old_nets]:
         raise InputError(
@@ -133,7 +134,7 @@ def swap_pins(schematic: Any, reference: str, numbers: tuple[str, str]) -> Swap:
             "user to swap the pins in the schematic editor. When the schematic is open there, "
             "Ctrl+Z two times removes the two steps."
         )
-    new_nets = _nets(after)
+    new_nets = net_names(after)
     return Swap(
         (first, second),
         (old_nets[pair[0]], old_nets[pair[1]]),
@@ -333,10 +334,6 @@ def _wrong_pins(before: Netlist, after: Netlist, pair: tuple) -> list[str]:
     expected, found = groups(before, True), groups(after, False)
     wrong = {pin for pin in expected.keys() | found.keys() if expected.get(pin) != found.get(pin)}
     return sorted((f"{ref}.{number}" for ref, number in wrong), key=natural_key)
-
-
-def _nets(netlist: Netlist) -> dict[tuple[str, str], str]:
-    return {(pin.reference, pin.number): net.name for net in netlist.nets for pin in net.pins}
 
 
 def _items(item: Attached) -> list[Any]:

@@ -512,6 +512,18 @@ def test_a_removal_with_no_item_or_a_locked_item_is_refused(parts):
             item_removal.remove_items(parts, parts.sheet, references, places)
 
 
+def test_a_reference_of_two_components_is_refused(parts):
+    """The tool would remove the two components, or connect one of them without a word."""
+    for item in parts.get_symbols()[:2]:
+        item.reference = "R?"
+    with pytest.raises(InputError, match="More than one component has the reference R?"):
+        item_removal.remove_items(parts, parts.sheet, ["R?"], [])
+    for change in ({"labels": [NewLabel("A", "R?.1")]}, {"flags": ["R?.1"]}):
+        with pytest.raises(InputError, match="More than one component has the reference R?"):
+            draw(parts, **change)
+    assert not parts.steps
+
+
 def test_the_removal_gives_the_pins_that_lost_a_connection(parts):
     parts.netlists = [netlist(A="R1.1 R2.1 R3.1"), netlist(A="R1.1", B="R3.1")]
     done = item_removal.remove_items(parts, parts.sheet, ["R2"], [])

@@ -18,6 +18,7 @@ from ..utils.drc import check_board
 from ..utils.session import open_board
 from ..utils.tables import matches, page, table
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import RegionInput
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -57,7 +58,7 @@ def _marks(text: BoardText) -> str:
 @mcp.tool(output_schema=None)
 async def list_board_texts(
     project: str,
-    region: list[float] | None = None,
+    region: RegionInput | None = None,
     match: str = "",
     hidden: bool = False,
     start: int = 1,

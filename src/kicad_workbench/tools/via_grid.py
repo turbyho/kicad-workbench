@@ -16,6 +16,7 @@ from ..utils.counts import count_of
 from ..utils.documents import find_board
 from ..utils.routing import apply_change
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import RegionInput
 from ..utils.via_fence import plan_fence
 from ..utils.via_grid import (
     PART_OF_WAVE,
@@ -118,8 +119,8 @@ async def add_stitching_vias(
     net: str = "GND",
     frequency_mhz: float = 0,
     pitch: float = 0,
-    region: list[float] | None = None,
-    avoid: list[list[float]] | None = None,
+    region: RegionInput | None = None,
+    avoid: list[RegionInput] | None = None,
     via_diameter: float | None = None,
     via_drill: float | None = None,
     test_only: bool = False,

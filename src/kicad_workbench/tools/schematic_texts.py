@@ -27,6 +27,7 @@ from ..utils.symbol_placement import NM
 from ..utils.symbol_texts import FieldStyle, FieldText, change_fields, covered, read_fields
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import RegionInput
 from .schematic_drawing import answer_change
 
 Align = Literal["left", "center", "right"]
@@ -83,7 +84,7 @@ class BlockInput(TypedDict, total=False):
     """A block to move: a frame or a region, and the distance."""
 
     frame: str
-    region: list[float]
+    region: RegionInput
     dx: float
     dy: float
 

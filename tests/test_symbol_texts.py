@@ -127,6 +127,15 @@ def test_wrong_changes_are_refused(sheet, changes, text):
     assert not sheet.sent
 
 
+def test_a_reference_of_two_components_is_refused(sheet):
+    """The tool would change one of them without a word."""
+    sheet.symbols.append(symbol())
+    for changes, arrange in (({"R1.Value": FieldStyle(x=1)}, ()), ({}, ("R1",))):
+        with pytest.raises(InputError, match="More than one component has the reference R1"):
+            change_fields(sheet.api, None, changes, arrange)
+    assert not sheet.sent
+
+
 def test_a_locked_symbol_and_a_symbol_with_no_free_side_are_refused(sheet, monkeypatch):
     sheet.symbols[:] = [symbol(locked=True)]
     with pytest.raises(InputError, match="locked R1"):

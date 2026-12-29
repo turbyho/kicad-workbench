@@ -31,6 +31,7 @@ from ..utils.schematic_edit import check_format
 from ..utils.session import open_board
 from ..utils.tables import table
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import Corner, Point
 from ..utils.zones import (
     CopperZone,
     NewZone,
@@ -47,7 +48,7 @@ class ZoneInput(TypedDict, total=False):
 
     net: Required[str]
     layers: Required[list[str]]
-    outline: list[list[float]]
+    outline: list[Point]
     name: str
     priority: int
     clearance: float
@@ -61,7 +62,7 @@ class ZoneInput(TypedDict, total=False):
 class KeepoutInput(TypedDict, total=False):
     """A new keepout area. The outline is a list of the corners [x, y] in mm."""
 
-    outline: Required[list[list[float]]]
+    outline: Required[list[Point]]
     layers: list[str]
     forbid: list[Literal["tracks", "vias", "pads", "zones", "footprints"]]
     name: str
@@ -71,7 +72,7 @@ class KeepoutInput(TypedDict, total=False):
 class ShapeInput(TypedDict, total=False):
     """A closed form in mm: corners [x, y] or [x, y, radius], or a circle with its center."""
 
-    corners: list[list[float]]
+    corners: list[Corner]
     x: float
     y: float
     diameter: float

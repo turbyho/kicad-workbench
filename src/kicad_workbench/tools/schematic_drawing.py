@@ -2,17 +2,18 @@
 
 import asyncio
 from collections.abc import Callable
-from typing import Any, Literal, Required, TypedDict
+from typing import Annotated, Any, Literal, Required, TypedDict
 
 from fastmcp.utilities.types import Image
+from pydantic import ConfigDict, Field, with_config
 
 from ..errors import InputError
 from ..server import mcp
-from ..utils.board_picture import Region
+from ..utils.board_picture import read_region
 from ..utils.board_reader import number
 from ..utils.component_edit import placed_symbols
 from ..utils.connection_drawing import NewLabel, draw_connections
-from ..utils.counts import count_of
+from ..utils.counts import count_of, some_of
 from ..utils.documents import find_project
 from ..utils.drawing_sheet import drawing_sheet_of
 from ..utils.item_removal import remove_items
@@ -29,8 +30,10 @@ from ..utils.symbol_replacement import Replaced
 from ..utils.symbol_replacement import replace_symbol as replace_part
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import Point, RegionInput
 
 
+@with_config(ConfigDict(extra="forbid"))
 class SymbolInput(TypedDict, total=False):
     """A symbol to place."""
 
@@ -42,14 +45,15 @@ class SymbolInput(TypedDict, total=False):
     footprint: str
     rotation: Literal[0, 90, 180, 270]
     mirror: Literal["x", "y"]
-    unit: int
+    unit: Annotated[int, Field(ge=1)]
 
 
+@with_config(ConfigDict(extra="forbid"))
 class LabelInput(TypedDict, total=False):
     """A label to draw."""
 
     text: Required[str]
-    at: Required[str | list[float]]
+    at: Required[str | Point]
     kind: Literal["global", "local", "hierarchical"]
     shape: Literal["input", "output", "bidirectional", "tri-state", "passive"]
     side: Literal["left", "right", "top", "bottom"]
@@ -123,8 +127,7 @@ def _nets(nets: list[Net]) -> str:
     rows = []
     for net in nets:
         pins = [f"{pin.reference}.{pin.number}" for pin in net.pins]
-        shown = ", ".join(pins[:20]) + (f" and {len(pins) - 20} more" if len(pins) > 20 else "")
-        rows.append([net.name, str(len(pins)), shown])
+        rows.append([net.name, str(len(pins)), some_of(pins, 20)])
     return table(["Net", "Pins", "All pins of the net"], rows)
 
 
@@ -169,7 +172,7 @@ async def place_symbols(project: str, symbols: list[SymbolInput], sheet: str = "
 @mcp.tool(output_schema=None)
 async def connect_pins(
     project: str,
-    wires: list[list[str | list[float]]] | None = None,
+    wires: list[list[str | Point]] | None = None,
     labels: list[LabelInput] | None = None,
     no_connects: list[str] | None = None,
     sheet: str = "/",
@@ -223,7 +226,7 @@ async def connect_pins(
 async def remove_schematic_items(
     project: str,
     references: list[str] | None = None,
-    places: list[list[float]] | None = None,
+    places: list[Point] | None = None,
     sheet: str = "/",
 ) -> str:
     """Remove components, wires, labels and no-connect flags from a sheet of the schematic.
@@ -242,9 +245,7 @@ async def remove_schematic_items(
         done = remove_items(opened.api, target, references or [], places or [])
         text = "Removed:\n\n" + "\n".join(f"- {item}" for item in done.items)
         if done.pins:
-            pins = ", ".join(done.pins[:50])
-            more = f" and {len(done.pins) - 50} more" if len(done.pins) > 50 else ""
-            text += f"\n\nOther pins with a changed connection: {pins}{more}"
+            text += f"\n\nOther pins with a changed connection: {some_of(done.pins, 50)}"
         if done.labels:
             text += f"\n\n⚠️ Labels with no wire and no pin now: {', '.join(done.labels)}."
         return text
@@ -330,7 +331,7 @@ async def replace_symbol(
 async def view_schematic(
     project: str,
     sheet: str = "/",
-    region: list[float] | None = None,
+    region: RegionInput | None = None,
     pins_of: list[str] | None = None,
     start: int = 1,
 ) -> list[Image | str] | str:
@@ -349,11 +350,9 @@ async def view_schematic(
 
     def draw() -> list[Image | str]:
         found = find_project(project)
-        if region is not None and len(region) != 4:
-            raise InputError("The region has 4 numbers: left, top, width, height.")
         with open_schematic(found) as opened:
             target = find_sheet(opened.api, sheet)
-            png, part = draw_sheet(opened.api, target, Region(*region) if region else None)
+            png, part = draw_sheet(opened.api, target, read_region(region))
             placed = placed_symbols(opened.api)
             symbols = sorted(
                 map(part_of, on_sheet(placed, target)),

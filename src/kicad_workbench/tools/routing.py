@@ -19,6 +19,7 @@ from ..utils.routing import Applied, Change, Removal, Route, Trial, apply_change
 from ..utils.session import open_board
 from ..utils.tables import matches, page
 from ..utils.tool_errors import error_answer
+from ..utils.tool_inputs import RegionInput
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -38,12 +39,12 @@ class RemovalInput(TypedDict, total=False):
     """The tracks and vias of a net, all or only the ones that are fully in the region."""
 
     net: Required[str]
-    region: list[float]
+    region: RegionInput
 
 
 @mcp.tool(output_schema=None)
 async def list_copper(
-    project: str, region: list[float] | None = None, match: str = "", start: int = 1
+    project: str, region: RegionInput | None = None, match: str = "", start: int = 1
 ) -> str:
     """List the pads, the tracks and the vias of a board with their exact places, to plan a path.
 

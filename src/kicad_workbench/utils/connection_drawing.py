@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import InputError
-from .component_edit import Placed, placed_symbols
+from .component_edit import Placed, check_one_component, placed_symbols
 from .library_reader import pad_numbers
 from .schematic_reader import Net, Netlist
 from .sheet_change import (
@@ -130,7 +130,8 @@ class _Drawing:
 
     def __init__(self, schematic: Any, sheet: Any, placed: list[Placed]) -> None:
         self.items = SheetItems(schematic, sheet, placed)
-        self.pins = sheet_pins(on_sheet(placed, sheet))
+        self.symbols = on_sheet(placed, sheet)
+        self.pins = sheet_pins(self.symbols)
         self.dots = {point_of(i.position) for i in schematic.get_junctions(sheet_path=sheet)}
         self.names = [(place, item.text.value) for item, place in self.items.labels]
         self.names += [(pin.place, pin.power) for pin in self.pins.values() if pin.power]
@@ -290,6 +291,8 @@ class _Drawing:
                 + (f"The pins of {reference}: {', '.join(pins)}. " if pins else "")
                 + "A pin is the reference and the number, for example U1.14. Nothing changed."
             )
+        reference = name.rpartition(".")[0]
+        check_one_component(reference, [i for i in self.symbols if i.reference == reference])
         return self.pins[name]
 
     def point(self, place: list[float]) -> Point:

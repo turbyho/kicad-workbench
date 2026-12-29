@@ -51,7 +51,8 @@ def _components(made: StepFile) -> list[str]:
         parts.append("\n".join(["The models that can be missing:", "", *rows]))
         parts.append(
             "The 3D models of KiCad can be a separate package. Their folder is in Preferences, "
-            "Configure Paths."
+            "Configure Paths. When the library has no model of a component, set_component_model "
+            "gives it a STEP file from an other source."
         )
     if made.no_model:
         parts.append(

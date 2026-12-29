@@ -5,7 +5,7 @@ KiCad Workbench is an MCP server that lets an AI agent work with KiCad projects.
 
 **This branch is version 1.0 for KiCad 11. It is in development: it reads a schematic
 and a board, draws a schematic with frames and texts, changes the components, makes a board, updates the board from the
-schematic, places footprints and texts, changes the outline and the stackup of a board, sets the design rules, the net classes and the custom rules of differential pairs, adds copper zones and keepout areas, routes tracks, connects the ground planes with vias, also along an RF track, makes the files to order a board, a STEP file and a PDF file of the schematic, draws
+schematic, places footprints and texts, changes the outline and the stackup of a board, sets the design rules, the net classes and the custom rules of differential pairs, adds copper zones and keepout areas, routes tracks, connects the ground planes with vias, also along an RF track, makes the files to order a board, gives components a 3D model, makes a STEP file and a PDF file of the schematic, draws
 library items and converts a project of an older version ([tools](docs/tools.md)).** With KiCad 10, use version 0.3:
 
 ```sh

@@ -57,6 +57,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `add_stitching_vias(project, net?, frequency_mhz?, pitch?, region?, avoid?, via_diameter?, via_drill?, test_only?)` | Connect the ground planes with a grid of vias. The pitch comes from the highest frequency. KiCad examines the vias first |
 | `add_via_fence(project, along, net?, frequency_mhz?, pitch?, via_diameter?, via_drill?, test_only?)` | Add a row of ground vias on each side of a track, for example along an RF track. The pitch comes from the frequency |
 | `export_fabrication(project, output_folder?, variant?)` | The files to order a board: the Gerber and drill files as a ZIP file, and the positions of the components as a CSV file |
+| `set_component_model(project, references, model, offset?, rotation?)` | A 3D model from a STEP file for components of the board. The tool finds its place on the pads and in the holes, compares it with them, and gives two pictures |
 | `export_step(project, output_folder?, variant?, origin?, include_dnp?)` | A STEP file of the board with its components, for the design of an enclosure. The answer lists the components that are not in the file because their 3D model is missing |
 | `export_schematic_pdf(project, output_folder?, variant?, black_and_white?)` | A PDF file of the full schematic, one page for each sheet |
 | `search_library(project, query, kind?, library?, start?)` | The symbols or the footprints of all libraries whose name, description or keywords have all words |

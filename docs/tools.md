@@ -19,6 +19,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `view_schematic(project, sheet?, region?, pins_of?, start?)` | A picture (PNG) of a sheet or of a part of it, with the positions of the symbols and of the pins |
 | `place_symbols(project, symbols, sheet?)` | Place components, power symbols and flags from the libraries |
 | `connect_pins(project, wires?, labels?, no_connects?, sheet?)` | Draw wires, labels and no-connect flags, and give the nets that changed |
+| `update_symbols_from_library(project, symbols)` | Give the placed components the changed symbols of their library. The wires, the fields and the footprints on the board stay |
 | `replace_symbol(project, reference, symbol, value?, footprint?, pins?)` | Give a component an other library symbol. The new pins get the nets of the old pins, with short wires, and the component keeps its place on the board |
 | `remove_schematic_items(project, references?, places?, sheet?)` | Remove components, wires, labels and no-connect flags |
 | `list_schematic_texts(project, sheet?, start?)` | The free texts, the text boxes and the frames of a sheet with their places and their boxes |

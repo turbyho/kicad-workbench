@@ -234,9 +234,8 @@ async def change_library_symbol(
         if used := [item for item in changed if item in users]:
             rows = "\n".join(f"- {item}: {some_of(users[item], 20)}" for item in used)
             text += (
-                "\n\n⚠️ These components still have the old symbol. replace_symbol gives them the "
-                "new one: give pins for a pin with a new name, and look at the fields that it "
-                f"changes.\n\n{rows}"
+                "\n\n⚠️ These components still have the old symbol. update_symbols_from_library gives "
+                f"them the new one.\n\n{rows}"
             )
         return with_pictures(pictures("symbol", done.written.target.path, name, symbol.units), text)
 

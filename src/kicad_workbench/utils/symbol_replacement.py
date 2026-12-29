@@ -473,9 +473,7 @@ def _new_symbol(
     message = type(old.proto)()
     message.CopyFrom(old.proto)
     message.definition.CopyFrom(source.proto.definition)
-    message.lib_id.CopyFrom(source.proto.lib_id)
-    if not message.lib_id.entry_name:
-        message.lib_id.CopyFrom(source.proto.definition.id)
+    message.ClearField("lib_id")  # The definition has it. KiCad would write it one more time.
     message.transform.CopyFrom(source.proto.transform)
     message.body_style.CopyFrom(source.proto.body_style)
     # These settings are for the pins of the old symbol.

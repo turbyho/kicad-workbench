@@ -241,6 +241,8 @@ name of the old part can be wrong after the change.
   pins can have more than one unit, for example one for the supplies.
 - `change_library_symbol` changes only the values that you give. The pins of a derived symbol come from its
   parent: change the parent. All symbols that are derived from it then have the new pins.
+- A change in the library does not change the placed components: call `update_symbols_from_library`. It
+  keeps their fields and tells which ones are different in the library.
 - `create_footprint`: a bottom view of a datasheet has the pads mirrored. An exposed pad usually has
   solder paste on a part of 0.5 to 0.8 of its area, as the datasheet tells.
 

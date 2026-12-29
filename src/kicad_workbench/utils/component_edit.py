@@ -160,6 +160,13 @@ def update_symbol(sheet: Any, symbol: Any) -> None:
     update_symbols(sheet, [symbol])
 
 
+def without_descriptions(message: Any) -> None:
+    """KiCad removes a variant with an empty description from the list of the project file. Thus no
+    description goes to KiCad."""
+    for variant in message.variants.variants:
+        variant.ClearField("description")
+
+
 def update_symbols(sheet: Any, symbols: list[Any], with_definition: bool = False) -> None:
     """Send symbols without the values that KiCad must keep: the definition of the symbol and
     the descriptions of the variants.
@@ -176,9 +183,7 @@ def update_symbols(sheet: Any, symbols: list[Any], with_definition: bool = False
         message.CopyFrom(symbol.proto)
         if not with_definition:
             message.ClearField("definition")
-        for variant in message.variants.variants:
-            # KiCad removes a variant with an empty description from the list of the project file.
-            variant.ClearField("description")
+        without_descriptions(message)
         command.items.add().Pack(message)
     response = sheet.client.send(command, commands.UpdateItemsResponse)
     states = [item.status for item in response.updated_items]

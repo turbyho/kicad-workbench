@@ -104,7 +104,7 @@ def edit_symbol(project: Project, lib_id: str, change: SymbolChange) -> Edited:
     def is_correct(item: Any) -> bool:
         new = symbols_of(target.path.read_text(encoding="utf-8"))
         texts = {**old, name: wanted}
-        return same(item, expected(before, change)) and (
+        return same(_sorted(item), _sorted(expected(before, change))) and (
             {other: parts(value) for other, value in new.items()}
             == {other: parts(value) for other, value in texts.items()}
         )
@@ -140,6 +140,11 @@ def expected(symbol: Symbol, change: SymbolChange) -> Symbol:
         keywords=symbol.keywords if change.keywords is None else change.keywords,
         filters=symbol.filters if change.filters is None else list(change.filters),
     )
+
+
+def _sorted(symbol: Symbol) -> Symbol:
+    """KiCad writes the pins in the sequence of their numbers, thus a new number moves a pin."""
+    return replace(symbol, pins=sorted(symbol.pins, key=repr))
 
 
 def _comes_from(known: Mapping[str, Any], item: Any, name: str) -> bool:

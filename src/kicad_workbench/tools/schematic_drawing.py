@@ -28,6 +28,7 @@ from ..utils.sheet_page import page_of
 from ..utils.symbol_placement import NM, NewPart, NewSymbol, add_symbols, find_placed, part_of
 from ..utils.symbol_replacement import Replaced
 from ..utils.symbol_replacement import replace_symbol as replace_part
+from ..utils.symbol_update import Updated, library_items, update_from_library
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
 from ..utils.tool_inputs import Point, RegionInput
@@ -289,6 +290,69 @@ def _replaced_text(reference: str, lib_id: str, done: Replaced) -> str:
             "them with get_component."
         )
     return "\n\n".join(parts)
+
+
+def _updated_text(done: Updated) -> str:
+    parts = []
+    if done.symbols:
+        rows = [f"- {name}: {some_of(items, 20)}" for name, items in done.symbols.items()]
+        parts.append("The symbols have the definition of the library:\n\n" + "\n".join(rows))
+    if done.same:
+        parts.append(f"No difference to the library: {', '.join(done.same)}.")
+    if done.numbers:
+        rows = [f"- {old} is now pin {number}" for old, number in done.numbers]
+        parts.append("Pins with a new number at the same place:\n\n" + "\n".join(rows))
+    if done.lost:
+        parts.append(
+            f"⚠️ No pin is now at the place of these pins, which had a connection: "
+            f"{some_of(done.lost, 30)}. Look at the sheet, and draw the wires again."
+        )
+    if done.new:
+        rows = [f"- {pin}: {net or 'no net'}" for pin, net in done.new[:30]]
+        parts.append("⚠️ Pins at a new place, with their nets:\n\n" + "\n".join(rows))
+    if done.no_pad:
+        parts.append(
+            f"⚠️ The footprint has no pad for {some_of(done.no_pad, 30)}. Give the component an other "
+            "footprint, or correct the numbers."
+        )
+    if done.symbols and not (done.lost or done.new or done.no_pad):
+        parts.append("Each pin has the same connections as before.")
+    if done.copies:
+        parts.append(
+            f"⚠️ {some_of(done.copies, 20)}: these components have an own copy of a symbol in the "
+            "schematic. The tool did not change them. replace_symbol gives them the library symbol."
+        )
+    if done.fields:
+        rows = [[name, text, some_of(items, 10)] for name, text, items in done.fields]
+        parts.append(
+            "The fields of the components stay. These are different in the library "
+            "(set_symbol_fields changes them):\n\n"
+            + table(["Field", "Text in the library", "Components with an other text"], rows)
+        )
+    return "\n\n".join(parts)
+
+
+@mcp.tool(output_schema=None)
+async def update_symbols_from_library(
+    project: str, symbols: Annotated[list[str], Field(min_length=1)]
+) -> str:
+    """Give the placed components the changed symbols of their library.
+
+    The wires, the fields and the footprints on the board stay. The answer tells the pins whose
+    place changed. For an other symbol, use replace_symbol.
+
+    Args:
+        project: The project folder, or a file of the project.
+        symbols: Library IDs, for example ["own:TPS7A02"]. All components with them change.
+    """
+
+    def change(opened: OpenDocument, _: Any) -> str:
+        items = library_items(find_project(project), list(dict.fromkeys(symbols)))
+        if not opened.source.in_window:
+            load_libraries(opened.kicad, "symbol")
+        return _updated_text(update_from_library(opened.api, items))
+
+    return await answer_change(project, None, change, "two steps")
 
 
 @mcp.tool(output_schema=None)

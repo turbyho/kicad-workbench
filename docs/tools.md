@@ -140,6 +140,8 @@ editor.
   datasheet and asks you. It refuses a pin with a wire to an other component, a power symbol or
   a sheet pin, and two pins whose wires go to two buses. Before and after the change, it compares the netlist of KiCad: only the two pins
   can change. Then `update_board_from_schematic` brings the new nets to the board.
+- A net class has the name of its net. When a net gets a new name in the schematic,
+  `update_board_from_schematic` tells which nets lost their class, and `change_design_rules` repairs it.
 
 ## Drawing a schematic
 
@@ -157,7 +159,8 @@ The agent selects the positions: the tools have no automatic layout. The steps a
   wrong, the schematic gets its old state again.
 - `place_symbols` puts the reference and the value next to the body of the symbol, on a side with no
   pin. A new component gets the first free number.
-- KiCad keeps a straight wire as one item: `remove_schematic_items` removes all of it.
+- KiCad keeps a straight wire as one item: `remove_schematic_items` removes all of it. The answer gives
+  the labels that have no wire after that.
 - The tools refuse a sheet file that the design uses more than one time.
 - `change_schematic_texts` puts a frame with a title around each function block, and adds notes. It
   tells when a text is over an other text or over the line of a frame. A change of a frame does not move

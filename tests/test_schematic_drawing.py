@@ -8,7 +8,7 @@ from kipy.geometry import Vector2
 from kipy.proto.common.types import base_types_pb2 as base
 from kipy.proto.common.types import enums_pb2 as enums
 from kipy.proto.schematic import schematic_types_pb2 as types
-from kipy.schematic_types import Junction, SchematicLine, SchematicSymbolInstance
+from kipy.schematic_types import Junction, LocalLabel, SchematicLine, SchematicSymbolInstance
 
 from kicad_workbench.errors import InputError
 from kicad_workbench.tools import schematic_drawing as tools
@@ -476,6 +476,16 @@ def test_a_dot_goes_with_the_wire_that_needs_it(parts):
     assert done.items == ["R2 (V)", "wire (25.4, 20.32) to (12.7, 20.32)"]
     assert ends(parts) == [(10, 13, 10, 20)]
     assert not dots(parts)
+
+
+def test_a_label_that_loses_its_wire_is_in_the_answer(parts):
+    parts.items += [line(10, 20, 20, 20)]
+    label = LocalLabel()
+    label.position, label.text.value = Vector2.from_xy_mm(*at(15, 20)), "NET"
+    label.proto.id.value = "label"
+    parts.items.append(label)
+    done = item_removal.remove_items(parts, parts.sheet, [], [at(12, 20)])
+    assert done.labels == ["NET at (19.05, 25.4)"]
 
 
 def test_a_dot_that_loses_nothing_stays(parts):

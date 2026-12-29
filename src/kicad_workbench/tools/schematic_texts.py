@@ -126,11 +126,12 @@ async def list_schematic_texts(project: str, sheet: str = "/", start: int = 1) -
         start: The first row of the answer. One answer has up to 200 rows.
 
     Returns:
-        The size of the page with the places of its frame and its title block, and a table with the
-        ID (for change_schematic_texts), the kind, the text ("/" is a new line), the place (the anchor of a text, the top left corner of a frame), the height of the letters, the
-        style, and the box [left, top, right, bottom] in mm. KiCad draws a text
-        with a height up to 2.54 mm at most 0.6 mm from its box. The box of a text with a variable of
-        KiCad ("${TITLE}") is the one of the name.
+        The size of the page with the places of its frame and its title block, and a table with the ID (for
+        change_schematic_texts), the kind, the text ("/" is a new line), the place (the anchor of a
+        text, the top left corner of a frame), the height of the letters, the style, and the box
+        [left, top, right, bottom] in mm. KiCad draws a text with a height up to 2.54 mm at most 0.6
+        mm from its box. The box of a text with a variable of KiCad ("${TITLE}") is the one of the
+        name.
     """
 
     def read() -> str:
@@ -139,7 +140,8 @@ async def list_schematic_texts(project: str, sheet: str = "/", start: int = 1) -
             target = find_sheet(opened.api, sheet)
             notes = read_notes(opened.kicad, opened.api, target)
             source = opened.source.text()
-            page_text = f"{page_of(opened.api, target).text()}. {drawing_sheet_of(opened.api, target).text()}"
+            places = drawing_sheet_of(opened.api, target)
+            page_text = f"{page_of(opened.api, target).text()}. {places.text()}"
         rows = page(TITLES, [_row(note) for note in notes], len(notes), "item", start)
         return f"# {found.name}\n\n{source}\n\n{page_text}\n\n{rows}"
 
@@ -165,9 +167,10 @@ async def change_schematic_texts(
     nothing: the name of a net is a label (connect_pins).
 
     Do this after the drawing of a block: then the size of the block is known (view_schematic). An
-    orderly sheet has the frames in rows, with the same top and bottom edges in a row, equal gaps (for
-    example 2.54 mm) and all edges on the grid of 2.54 mm. Stay inside of the frame of the page, and leave
-    its title block free (list_schematic_texts and view_schematic give the two places).
+    orderly sheet has the frames in rows, with the same top and bottom edges in a row, equal gaps
+    (for example 2.54 mm) and all edges on the grid of 2.54 mm. Stay inside of the frame of the
+    page, and leave its title block free (list_schematic_texts and view_schematic give the two
+    places).
 
     - The box of each text is in the answer. The tool warns when a text is over an other text or over
       the line of a frame. It does not examine symbols, wires and labels: look at the picture.
@@ -176,8 +179,8 @@ async def change_schematic_texts(
     - The path of the change (an open window, the save, an older format) is as in place_symbols, with
       one step of Ctrl+Z.
 
-    The tool refuses a locked item, and a place outside of the page. It does not change circles, arcs and polygons, but it can remove
-    them.
+    The tool refuses a locked item, and a place outside of the page. It does not change circles, arcs
+    and polygons, but it can remove them.
 
     Args:
         project: The path of the project file (.kicad_pro), the schematic, the board or the
@@ -242,10 +245,10 @@ async def move_schematic_blocks(project: str, blocks: list[BlockInput], sheet: s
     """Move blocks of the schematic to other places on the sheet, with all that is in them: symbols
     with their texts, wires, labels, texts, frames.
 
-    Use it to put the blocks into orderly rows after the drawing: the frames of a row with the same
-    top edge, equal gaps, the title block free. Get the frames and the places of the page with
-    list_schematic_texts. The tool does not refuse a place over the title block. To exchange
-    two blocks, or to move a full row, give all of them in one call: only the last places must be free.
+    Use it to put the blocks into orderly rows after the drawing: the frames of a row with the same top
+    edge, equal gaps, the title block free. Get the frames and the places of the page with
+    list_schematic_texts. The tool does not refuse a place over the title block. To exchange two
+    blocks, or to move a full row, give all of them in one call: only the last places must be free.
 
     A block has the items whose points (the pins of a symbol, the ends of a wire, the anchor of a
     text) are all in it. The connections stay: the tool compares the nets of KiCad before and after,

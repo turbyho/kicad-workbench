@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
-from .board_reader import Footprint, number, read_footprints
+from .board_reader import Footprint, number, read_footprints, read_net_classes
 from .component_edit import placed_symbols
 from .net_names import shown_name
 from .schematic_reader import Netlist, natural_key, read_netlist
@@ -39,6 +39,7 @@ class BoardState:
     footprints: list[Footprint]
     pads: dict[Pad, frozenset[str]]
     copper: dict[str, str]
+    classes: dict[str, str] = field(default_factory=dict)  # The net class of each net with a pad.
 
 
 @dataclass(frozen=True)
@@ -52,11 +53,16 @@ class Imported:
 @dataclass(frozen=True)
 class Changes:
     """What an update changed: the reference and the lines of each footprint, and the pads by
-    their old and new net."""
+    their old and new net.
+
+    classes: the old name, the new name, the old class and the new class of each net whose class
+    changed with its name. The assignment of a class has the name of the net.
+    """
 
     footprints: list[tuple[str, list[str]]] = field(default_factory=list)
     nets: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     copper: int = 0
+    classes: list[tuple[str, str, str, str]] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return bool(self.footprints or self.nets or self.copper)
@@ -128,10 +134,14 @@ def read_state(board: Any) -> BoardState:
             if pad.number:
                 pads[item.id.value, pad.number].add(shown_name(pad.net.name))
     copper = [*board.get_tracks(), *board.get_vias(), *board.get_zones()]
+    used = frozenset().union(*pads.values())
+    nets = [net for net in board.get_nets() if net.name and shown_name(net.name) in used]
+    classes = read_net_classes(board, nets)
     return BoardState(
         footprints=read_footprints(board),
         pads={key: frozenset(nets) for key, nets in pads.items()},
         copper={i.id.value: shown_name(i.net.name) if i.net else "" for i in copper},
+        classes={shown_name(name): found for name, found in classes.items()},
     )
 
 
@@ -177,7 +187,14 @@ def changes_between(before: BoardState, after: BoardState) -> Changes:
         if old.id not in kept:
             footprints.append((old.reference, [f"removed: {old.name}"]))
     copper = sum(before.copper.get(key, net) != net for key, net in after.copper.items())
-    return Changes(footprints, dict(nets), copper)
+    # A pad that goes to an other net that is there already takes the class of that net: this is
+    # correct. Only a net that lost its old name can lose its class.
+    classes = [
+        (was, now, before.classes[was], after.classes[now])
+        for was, now in nets
+        if was in before.classes and was not in after.classes and now in after.classes
+    ]
+    return Changes(footprints, dict(nets), copper, [row for row in classes if row[2] != row[3]])
 
 
 def _names(nets: frozenset[str]) -> str:

@@ -226,18 +226,25 @@ def _parent(item: Any) -> str:
     return item.parent.value if item.parent else ""
 
 
+def read_net_classes(board: Any, nets: list[Any]) -> dict[str, str]:
+    """The net class of each net. A net with more than one class has all their names."""
+    classes = board.get_netclass_for_nets(nets) if nets else {}
+    names = {}
+    for net in nets:
+        found = classes.get(net.name)
+        parts = list(found.proto.constituents) or [found.name] if found else []
+        names[net.name] = ", ".join(parts)
+    return names
+
+
 def read_nets(board: Any) -> list[BoardNet]:
     """All nets of a board with their pads and their copper, by their names."""
     from kipy.proto.board.board_types_pb2 import ZoneType
 
     names = _layer_names(board)
     items = [net for net in board.get_nets() if net.name]
-    classes = board.get_netclass_for_nets(items) if items else {}
-    nets = {}
-    for item in items:
-        found = classes.get(item.name)
-        parts = list(found.proto.constituents) or [found.name] if found else []
-        nets[item.name] = BoardNet(shown_name(item.name), ", ".join(parts))
+    classes = read_net_classes(board, items)
+    nets = {item.name: BoardNet(shown_name(item.name), classes[item.name]) for item in items}
     track_layers, zone_layers = defaultdict(set), defaultdict(set)
     references = {f.id.value: f.reference_field.text.value for f in board.get_footprints()}
     for pad in board.get_pads():

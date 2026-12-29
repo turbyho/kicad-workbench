@@ -174,6 +174,18 @@ def test_a_schematic_with_no_full_annotation_is_refused(monkeypatch, symbols, me
         check_references(None)
 
 
+def test_a_net_that_loses_its_class_with_its_name():
+    part = footprint("U1")
+    pads = [("id-U1", str(number)) for number in (1, 2, 3)]
+    before = state(part, pads=dict(zip(pads, (["/ANT"], ["/A"], ["B"]), strict=True)))
+    after = state(part, pads=dict(zip(pads, (["ANT"], ["B"], ["/A"]), strict=True)))
+    before.classes.update({"/ANT": "RF", "/A": "USB", "B": "Default"})
+    after.classes.update({"ANT": "Default", "/A": "USB", "B": "Default"})
+    changes = changes_between(before, after)
+    assert changes.classes == [("/ANT", "ANT", "RF", "Default")]
+    assert "| /ANT | ANT | RF | Default |" in tools._changes_text(changes)
+
+
 @pytest.fixture
 def project(monkeypatch, tmp_path):
     """A project whose update gives R1 a new value. The list has the work of the tool."""

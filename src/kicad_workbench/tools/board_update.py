@@ -45,6 +45,17 @@ def _changes_text(changes: Changes) -> str:
         rows = [[old, new, ", ".join(pads)] for (old, new), pads in changes.nets.items()]
         text.append(f"{count_of(sum(map(len, changes.nets.values())), 'pad')} with a new net.")
         text.append(_limited(["Net before", "Net after", "Pads"], rows))
+    if changes.classes:
+        text.append(
+            "⚠️ These nets have a new name, and with it a different net class. The assignment of a "
+            "class has the name of the net: correct it with change_design_rules (the nets)."
+        )
+        text.append(
+            _limited(
+                ["Net before", "Net after", "Class before", "Class after"],
+                [list(row) for row in changes.classes],
+            )
+        )
     if changes.copper:
         text.append(
             f"{count_of(changes.copper, 'item')} of copper (tracks, vias, zones) got a new net."
@@ -181,6 +192,8 @@ async def update_board_from_schematic(
       board. Place them with place_footprints.
     - The tracks do not move. After a change of the nets, an old track can touch a pad with an other
       net: the new violations of the DRC show it ("shorting_items"). Repair it with route_tracks.
+    - A net with a new name can lose its net class: the class has the name of the net. The answer
+      gives these nets.
     - The zones keep their old fill until the user fills them (key B), or until route_tracks makes a
       change. The answer does not count violations with a zone.
     - A footprint with a different name than in the schematic changes to the footprint of the

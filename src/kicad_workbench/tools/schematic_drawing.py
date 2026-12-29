@@ -127,9 +127,9 @@ async def place_symbols(project: str, symbols: list[SymbolInput], sheet: str = "
     symbol, and a symbol with pins on all sides, keeps the places of its library. Look at the result
     with view_schematic. set_symbol_fields then writes other fields, for example MPN.
 
-    The tool refuses, and changes nothing, when: a symbol is not in a library, a reference is in
-    use, a position is outside of the page, a pin is not on the grid, a pin would touch an other pin, a wire or a label (this would
-    connect them), or the design uses the sheet file more than one time.
+    The tool refuses, and changes nothing, when: a symbol is not in a library, a reference is in use, a
+    position is outside of the page, a pin is not on the grid, a pin would touch an other pin, a
+    wire or a label (this would connect them), or the design uses the sheet file more than one time.
 
     The user can keep the window of the schematic open. When its API is on, the symbols go into that
     window as two steps of Ctrl+Z, and the user saves them. With no window, the tool saves the
@@ -272,7 +272,8 @@ async def remove_schematic_items(
         sheet: The path of the sheet, for example "/Power/".
 
     Returns:
-        The state of the change, the removed items, and the other pins whose connections changed.
+        The state of the change, the removed items, the other pins whose connections changed, and
+        the labels that have no wire and no pin now.
     """
 
     def change(opened: OpenDocument, target: Any) -> str:
@@ -282,6 +283,8 @@ async def remove_schematic_items(
             pins = ", ".join(done.pins[:50])
             more = f" and {len(done.pins) - 50} more" if len(done.pins) > 50 else ""
             text += f"\n\nOther pins with a changed connection: {pins}{more}"
+        if done.labels:
+            text += f"\n\n⚠️ Labels with no wire and no pin now: {', '.join(done.labels)}."
         return text
 
     return await answer_change(project, sheet, change)
@@ -312,9 +315,9 @@ async def view_schematic(
         start: The first row of the list of the symbols.
 
     Returns:
-        The PNG image. A text with the source of the data, the region, the size of the page with the
-        places of its frame and its title block, the symbols whose position is
-        in the region, and the positions of the pins of pins_of.
+        The PNG image. A text with the source of the data, the region, the size of the page with the places
+        of its frame and its title block, the symbols whose position is in the region, and the
+        positions of the pins of pins_of.
     """
 
     def draw() -> list[Image | str]:
@@ -335,7 +338,8 @@ async def view_schematic(
                 for symbol in find_placed(placed, target, reference)
             ]
             source = opened.source.text()
-            page_text = f"{page_of(opened.api, target).text()}. {drawing_sheet_of(opened.api, target).text()}"
+            places = drawing_sheet_of(opened.api, target)
+            page_text = f"{page_of(opened.api, target).text()}. {places.text()}"
         rows = [
             [item.reference, str(item.unit), item.symbol, item.value, _place(item.place)]
             for item in symbols

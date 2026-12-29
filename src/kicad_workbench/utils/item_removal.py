@@ -8,16 +8,18 @@ from .component_edit import placed_symbols
 from .connection_drawing import meeting
 from .schematic_reader import Netlist, natural_key
 from .sheet_change import PinKey, change_sheet, check_one_use, groups
-from .sheet_items import SheetItems, is_on, point_of
+from .sheet_items import Point, SheetItems, is_on, point_of
 from .symbol_placement import NM, find_placed, shown
 
 
 @dataclass(frozen=True)
 class Removal:
-    """The texts of the removed items, and the other pins whose connections changed."""
+    """The texts of the removed items, the other pins whose connections changed, and the labels that
+    lost their wire or their pin."""
 
     items: list[str]
     pins: list[str]
+    labels: list[str]
 
 
 def remove_items(
@@ -61,6 +63,7 @@ def remove_items(
     # A dot goes when it loses a wire or a pin, and less than three of the others meet there. All
     # other dots stay, also a dot of a bus.
     old_count = {place: meeting(place, items) for place in dots}
+    held = [(i, at) for i, at in items.labels if _holds(items, at)]
     items.wires = [line for line in items.wires if line[0].id.value not in found]
     for names in items.others.values():
         names[:] = [name for name in names if name.rpartition(".")[0] not in references]
@@ -78,7 +81,20 @@ def remove_items(
         },
         lambda before, after: "",
     )
-    return Removal([text for _, text in found.values()], _changed_pins(before, after, references))
+    return Removal(
+        [text for _, text in found.values()],
+        _changed_pins(before, after, references),
+        [
+            f"{item.text.value} at {shown(at)}"
+            for item, at in held
+            if item.id.value not in found and not _holds(items, at)
+        ],
+    )
+
+
+def _holds(items: SheetItems, place: Point) -> bool:
+    """Tell if a wire or a pin is at the place of a label."""
+    return bool(items.others.get(place)) or any(is_on(place, *ends) for _, *ends in items.wires)
 
 
 def _changed_pins(before: Netlist, after: Netlist, references: list[str]) -> list[str]:

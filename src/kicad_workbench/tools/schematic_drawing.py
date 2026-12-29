@@ -17,6 +17,7 @@ from ..utils.documents import find_project
 from ..utils.drawing_sheet import drawing_sheet_of
 from ..utils.item_removal import remove_items
 from ..utils.library_reader import load_libraries
+from ..utils.new_sheet import SheetPlace, sheet_places
 from ..utils.schematic_edit import edit_schematic, save_files
 from ..utils.schematic_picture import draw_sheet
 from ..utils.schematic_reader import Net, natural_key
@@ -47,7 +48,7 @@ class LabelInput(TypedDict, total=False):
 
     text: Required[str]
     at: Required[str | list[float]]
-    kind: Literal["global", "local"]
+    kind: Literal["global", "local", "hierarchical"]
     shape: Literal["input", "output", "bidirectional", "tri-state", "passive"]
     side: Literal["left", "right", "top", "bottom"]
 
@@ -98,6 +99,16 @@ def _pins(parts: list[NewPart]) -> str:
         for pin in part.pins
     ]
     return table(["Pin", "Name", "Type", "Position", "Side"], rows)
+
+
+def sheet_table(sheets: list[SheetPlace]) -> str:
+    """The sheet symbols of a sheet, with their pins."""
+    rows = []
+    for sheet in sheets:
+        pins = "; ".join(f"{name} ({side}) {_place(at)}" for name, side, at in sheet.pins)
+        box = f"{_place(sheet.box[:2])} to {_place(sheet.box[2:])}"
+        rows.append([sheet.path, sheet.file, box, pins])
+    return table(["Sheet", "File", "Box", "Pins with their positions"], rows)
 
 
 def _nets(nets: list[Net]) -> str:
@@ -185,6 +196,8 @@ async def connect_pins(
     symbol), or a position [x, y] in mm on the grid of 1.27 mm. place_symbols gives the positions of
     the pins, and view_schematic gives them for symbols that are there already.
 
+    A sheet pin has no name here: give its position, from add_schematic_sheet or view_schematic.
+
     A wire goes through its places with horizontal and vertical parts: give the corners. The end of a
     wire on an other wire makes a branch, and the tool draws the dot. Wires that only cross are not
     connected. Use wires inside of a block, and labels between blocks.
@@ -207,9 +220,10 @@ async def connect_pins(
         wires: The wires. Each wire is a list of two or more places, for example
             [["U1.17", [99.06, 71.12], "C1.1"], ["U1.2", [101.6, 71.12]]].
         labels: The labels. text: the name of the net. at: a pin, or a position on a wire. kind:
-            "global" (the default, the same net on all sheets) or "local" (only this sheet). shape:
-            the form of a global label, seen from the net: "input", "output", "bidirectional",
-            "tri-state" or "passive" (the default). side: the direction of the text; without it, away
+            "global" (the default, the same net on all sheets), "local" (only this sheet) or
+            "hierarchical" (the net of the sheet pin with the same name, on the parent sheet). shape:
+            the form of a global or a hierarchical label, seen from the net: "input", "output",
+            "bidirectional", "tri-state" or "passive" (the default). side: the direction of the text; without it, away
             from the pin or from the end of the wire.
         no_connects: The pins that stay open, for example ["U1.8"]. The ERC then gives no error for
             them.
@@ -317,8 +331,8 @@ async def view_schematic(
 
     Returns:
         The PNG image. A text with the source of the data, the region, the size of the page with the places
-        of its frame and its title block, the symbols whose position is in the region, and the
-        positions of the pins of pins_of.
+        of its frame and its title block, the symbols whose position is in the region, the
+        positions of the pins of pins_of, and the sheets below this one with the positions of their pins.
     """
 
     def draw() -> list[Image | str]:
@@ -339,6 +353,7 @@ async def view_schematic(
                 for symbol in find_placed(placed, target, reference)
             ]
             source = opened.source.text()
+            below = sheet_places(opened.api, target)
             places = drawing_sheet_of(opened.api, target)
             page_text = f"{page_of(opened.api, target).text()}. {places.text()}"
         rows = [
@@ -356,6 +371,8 @@ async def view_schematic(
         )
         if asked:
             text += f"\n\n{_pins(asked)}"
+        if below:
+            text += f"\n\n{sheet_table(below)}"
         return [Image(data=png, format="png"), text]
 
     try:

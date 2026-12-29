@@ -200,7 +200,7 @@ def _check_new_places(blocks: list[MovedBlock], others: list[Part]) -> None:
     """
     for number, block in enumerate(blocks):
         for other in blocks[:number]:
-            if _overlap(block.new, other.new):
+            if overlap(block.new, other.new):
                 raise InputError(
                     f"Two blocks would be over each other: {_text(other.new)} and "
                     f"{_text(block.new)}. Nothing changed."
@@ -209,7 +209,7 @@ def _check_new_places(blocks: list[MovedBlock], others: list[Part]) -> None:
         found = [
             part.name
             for part in others
-            if any(_overlap(block.new, box) and not _overlap(block.old, box) for box in part.boxes)
+            if any(overlap(block.new, box) and not overlap(block.old, box) for box in part.boxes)
         ]
         if found:
             raise InputError(
@@ -218,7 +218,7 @@ def _check_new_places(blocks: list[MovedBlock], others: list[Part]) -> None:
             )
 
 
-def _overlap(area: Box, box: Box) -> bool:
+def overlap(area: Box, box: Box) -> bool:
     """True when a box, a line or a point is in an area. The edge of the area does not count."""
     return area[0] < box[2] and box[0] < area[2] and area[1] < box[3] and box[1] < area[3]
 

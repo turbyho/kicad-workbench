@@ -98,7 +98,7 @@ class FakeSchematic:
         return self._all("Junction")
 
     def get_labels(self, sheet_path=None):
-        return self._all("GlobalLabel", "LocalLabel")
+        return self._all("GlobalLabel", "LocalLabel", "HierarchicalLabel")
 
     def get_no_connects(self, sheet_path=None):
         return self._all("NoConnectMarker")
@@ -382,18 +382,20 @@ def test_a_label_goes_away_from_its_pin_or_wire(parts):
             NewLabel("A", at(5, 5), shape="output"),
             NewLabel("B", "R2.1"),
             NewLabel("C", "R2.2", kind="local", side="left"),
+            NewLabel("H", "R1.2", kind="hierarchical", shape="input"),
         ],
     )
-    a, b, c = parts.get_labels()
+    a, b, c, h = parts.get_labels()
     assert (a.spin_style, a.shape) == (types.SLSS_LEFT, types.SLSH_OUTPUT)
     assert a.intersheet_refs_field.text.value == "${INTERSHEET_REFS}"
     assert (b.spin_style, c.spin_style) == (types.SLSS_UP, types.SLSS_LEFT)
     assert type(c).__name__ == "LocalLabel"
+    assert (type(h).__name__, h.shape) == ("HierarchicalLabel", types.SLSH_INPUT)
     for label, message in [
         (NewLabel("D", at(1, 1)), "no wire and no pin"),
         (NewLabel("D", at(20, 7)), "Give the name of the pin"),
         (NewLabel("D", "R2.1"), "is a label or a no-connect flag already"),
-        (NewLabel(" ", "R1.2"), "needs a text"),
+        (NewLabel(" ", at(5, 5)), "needs a text"),
     ]:
         with pytest.raises(InputError, match=message):
             draw(parts, labels=[label])

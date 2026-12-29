@@ -214,7 +214,8 @@ class _Drawing:
                 f"At {shown(place)} is a pin. Give the name of the pin as the place of the label "
                 f"{label.text}. Nothing changed."
             )
-        if not pin and not wires:
+        # A sheet pin has only a place.
+        if not pin and not wires and place not in self.items.others:
             raise InputError(
                 f"At {shown(place)} is no wire and no pin for the label {label.text}. Nothing "
                 "changed."
@@ -370,13 +371,26 @@ def _line(start: Point, end: Point) -> Any:
     return line
 
 
+def label_shape(name: str) -> Any:
+    """The shape of a global label, a hierarchical label or a sheet pin."""
+    from kipy.proto.schematic.schematic_types_pb2 import SchematicLabelShape as Shape
+
+    return {
+        "input": Shape.SLSH_INPUT,
+        "output": Shape.SLSH_OUTPUT,
+        "bidirectional": Shape.SLSH_BIDI,
+        "tri-state": Shape.SLSH_TRISTATE,
+        "passive": Shape.SLSH_PASSIVE,
+    }[name]
+
+
 def _label(label: NewLabel, place: Point, side: str) -> Any:
     from kipy.geometry import Vector2
-    from kipy.proto.schematic.schematic_types_pb2 import SchematicLabelShape as Shape
     from kipy.proto.schematic.schematic_types_pb2 import SchematicLabelSpinStyle as Spin
-    from kipy.schematic_types import GlobalLabel, LocalLabel
+    from kipy.schematic_types import GlobalLabel, HierarchicalLabel, LocalLabel
 
-    item = GlobalLabel() if label.kind == "global" else LocalLabel()
+    kinds = {"global": GlobalLabel, "local": LocalLabel, "hierarchical": HierarchicalLabel}
+    item = kinds[label.kind]()
     item.position = Vector2.from_xy(*place)
     item.text.value = label.text
     item.spin_style = {
@@ -385,14 +399,9 @@ def _label(label: NewLabel, place: Point, side: str) -> Any:
         "top": Spin.SLSS_UP,
         "bottom": Spin.SLSS_BOTTOM,
     }[side]
+    if label.kind != "local":
+        item.shape = label_shape(label.shape)
     if label.kind == "global":
-        item.shape = {
-            "input": Shape.SLSH_INPUT,
-            "output": Shape.SLSH_OUTPUT,
-            "bidirectional": Shape.SLSH_BIDI,
-            "tri-state": Shape.SLSH_TRISTATE,
-            "passive": Shape.SLSH_PASSIVE,
-        }[label.shape]
         # The editor gives each global label this field: the list of the sheets with the label.
         field = item.intersheet_refs_field
         field.name = "Intersheet References"

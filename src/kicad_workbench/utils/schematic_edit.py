@@ -26,13 +26,16 @@ def format_of(file: Path) -> int:
     return int(found[1]) if found else 0
 
 
-def sheet_files(project: Project, sheet: Any, parent: Path | None = None) -> set[Path]:
+def sheet_files(
+    project: Project, sheet: Any, parent: Path | None = None, new_sheets: bool = False
+) -> set[Path]:
     """The files of a sheet and of all sheets below it.
 
     Args:
         project: The project.
         sheet: A sheet of the hierarchy of kicad-python (SheetInstance).
         parent: The file of the parent sheet. None for the root sheet.
+        new_sheets: Leave out a sheet that has no file: a window makes it at the first save.
 
     Raises:
         InputError: A file is not there.
@@ -43,11 +46,13 @@ def sheet_files(project: Project, sheet: Any, parent: Path | None = None) -> set
         # The path of a sheet file starts at the folder of its parent sheet.
         places = [folder / sheet.filename for folder in (parent.parent, project.folder)]
         file = next((place for place in places if place.is_file()), None)
+        if file is None and new_sheets:
+            return set()
         if file is None:
             raise InputError(f"The file of the sheet {sheet.name} is not there: {places[0]}")
     files = {file.resolve()}
     for child in sheet.children:
-        files |= sheet_files(project, child, file)
+        files |= sheet_files(project, child, file, new_sheets)
     return files
 
 
@@ -101,7 +106,8 @@ def edit_schematic(project: Project) -> Iterator[OpenDocument]:
         if not opened.source.in_window:
             check_lock(project.schematic)
         root = next(iter(opened.api.iter_sheets()))
-        check_format(sheet_files(project, root), "schematic")
+        files = sheet_files(project, root, new_sheets=opened.source.in_window)
+        check_format(files, "schematic")
         yield opened
 
 

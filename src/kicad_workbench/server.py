@@ -72,6 +72,7 @@ from .tools import (  # noqa: F401, E402
     schematic,
     schematic_drawing,
     schematic_edit,
+    schematic_sheets,
     schematic_texts,
     stackup,
     title_block,

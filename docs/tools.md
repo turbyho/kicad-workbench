@@ -23,6 +23,8 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `list_schematic_texts(project, sheet?, start?)` | The free texts, the text boxes and the frames of a sheet with their places and their boxes |
 | `change_schematic_texts(project, frames?, texts?, change?, remove?, sheet?)` | Add frames with titles and texts, change them and remove them |
 | `move_schematic_blocks(project, blocks, sheet?)` | Move blocks (a frame or a region with all its items) to other places, with the same nets |
+| `add_schematic_sheet(project, name, x, y, pins?, width?, height?, file?, sheet?)` | Add a new, empty sheet with its pins below a sheet |
+| `add_sheet_pins(project, sheet, pins)` | Add pins to a sheet that is there |
 | `set_title_block(project, title?, revision?, date?, company?, comments?, sheets?, document?)` | Fill in the title block of the schematic or of the board |
 | `set_page_format(project, page_format, orientation?, width?, height?, sheet?)` | Give a sheet an other page format. A page that is too small for the drawing is refused |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
@@ -175,8 +177,11 @@ The agent selects the positions: the tools have no automatic layout. The steps a
   format: the answer has the old values.
 - `set_page_format` keeps the own drawing sheet of the project. It tells which items are over the title
   block of the new page.
-- Not possible: sheets, buses, hierarchical labels, a new project, and a move that
-  makes the wires longer. Use the schematic editor.
+- `add_schematic_sheet` makes a new sheet with its file. A sheet pin connects to the hierarchical label
+  with the same name in the sheet: `connect_pins` draws it. The tool refuses a file that is there
+  already, because KiCad would write over it. With an open window, KiCad makes the file at the save.
+- Not possible: the removal of a sheet, a second use of a sheet file, buses, a new project, and a move
+  that makes the wires longer. Use the schematic editor.
 
 ## Libraries
 

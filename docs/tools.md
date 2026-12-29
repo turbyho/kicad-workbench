@@ -29,6 +29,8 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `run_drc(project, match?, start?)` | The design rules check of KiCad: the numbers for each rule, and the violations with their position and items |
 | `get_ratsnest(project, match?, start?)` | The connections that have no copper, with their ends, their length and the nets that they cross |
 | `view_board(project, side?, layers?, region?, ratsnest?, labels?)` | A picture (PNG) of the board or of a part of it, with the ratsnest, a grid in mm, the numbers of the pads and the names of the nets |
+| `get_design_rules(project)` | The minimum rules of the board, the net classes with their sizes and nets |
+| `change_design_rules(project, minimums?, net_classes?, nets?, test_only?)` | Set the minimum rules, add or change net classes, and give the nets their class. The answer gives the violations that the new rules find |
 | `create_board(project, width, height, corner_radius?, copper_layers?, left?, top?)` | A new board for a project that has only a schematic: the layers and a rectangular outline |
 | `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |
@@ -89,8 +91,9 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 
 ## From a schematic to a board
 
-1. `create_board` makes the board. Set the rules of your manufacturer in the board setup of KiCad.
-2. `update_board_from_schematic` brings the footprints and the nets.
+1. `create_board` makes the board.
+2. `update_board_from_schematic` brings the footprints and the nets. `change_design_rules` sets the
+   rules of your manufacturer and the net classes.
 3. `place_footprints`, then `view_board` with the ratsnest. When nets cross, `swap_pins` on a
    connector or on a part with equal pins can help.
 4. `change_zones` adds the ground plane.

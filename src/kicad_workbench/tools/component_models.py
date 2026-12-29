@@ -153,7 +153,7 @@ async def set_component_model(
     offset: Vector | None = None,
     rotation: Vector | None = None,
 ) -> str | list[Image | str]:
-    """Give components of a board a 3D model from a STEP file, in place of their old one.
+    """Give components of a board a 3D model from a STEP file, in place of their old models.
 
     Use it for a component that export_step reports as missing. Copy the file into the project
     folder first, and look at its license. With no offset and rotation, the tool finds the place on

@@ -337,6 +337,7 @@ def test_wires_that_cross_get_no_dot(parts):
         (["R1.9", "R2.1"], "no pin 'R1.9'. The pins of R1: R1.1, R1.2"),
         (["R1.1", "R2.2"], "not horizontal or vertical"),
         (["R1.1", [1, 1]], "not on the grid"),
+        (["R1.1", at(400, 5)], "outside of the page"),
         ([at(10, 5), at(10, 9)], "would touch R1.1"),
         (["R1.1", at(10, 7)], "not horizontal or vertical"),
         (["R1.1", at(30, 7)], "would touch R2.1"),

@@ -125,6 +125,9 @@ def test_ids_that_start_equal_are_given_in_full():
     assert [item.key for item in read_zones(board)] == ["00000000-1", "00000000-2", "12345678"]
     with pytest.raises(InputError, match="no zone '00000000'"):
         apply_zones(board, ZoneChange(removals=("00000000",)))
+    for part in ("0", "1234567", ""):  # A part of an ID must not remove a zone.
+        with pytest.raises(InputError, match="no zone"):
+            apply_zones(board, ZoneChange(removals=(part,)))
     apply_zones(board, ZoneChange(removals=("00000000-2",)))
     assert [item.id.value for item in board.zones] == ["00000000-1", "12345678-1"]
 
@@ -154,6 +157,9 @@ def test_a_zone_with_no_outline_covers_the_board():
         ({"spoke_width": 0.1}, "narrower than its min_width"),
         ({"outline": ((0, 0), (1, 1))}, "three or more points"),
         ({"outline": ((0, 0), (1, 1), (float("nan"), 0))}, "three or more points"),
+        ({"outline": ((0, 0), (5, 0), (2, 0))}, "has no area"),
+        ({"outline": ((0, 0), (5, 5), (5, 0), (0, 9))}, "crosses or touches itself"),
+        ({"outline": ((0, 0), (5000, 0), (5, 5))}, "too far or too large"),
     ],
 )
 def test_a_wrong_zone_is_refused(values, message):
@@ -161,6 +167,13 @@ def test_a_wrong_zone_is_refused(values, message):
     with pytest.raises(InputError, match=message):
         apply_zones(board, ZoneChange((NewZone(**{"net": "GND", "layers": ("F.Cu",), **values}),)))
     assert not board.log
+
+
+def test_an_outline_can_end_at_its_first_corner():
+    board = FakeBoard()
+    square = ((0, 0), (4, 0), (4, 3), (0, 3), (0, 0))
+    apply_zones(board, ZoneChange((NewZone("GND", ("F.Cu",), square),)))
+    assert len(list(board.made[-1].outline.outline.nodes)) == 4
 
 
 def test_a_board_with_no_outline_needs_the_outline_of_the_zone():

@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ..errors import InputError
-from .board_edit import NM, commit
+from .board_edit import NM, commit, to_nm
 from .board_reader import touches
 from .session import KicadError
 
@@ -204,7 +204,10 @@ def apply_texts(board: Any, change: TextChange) -> list[str]:
 def _find(items: dict[str, _Item], key: str) -> _Item:
     item = items.get(key) or items.get(f"{key}.Reference")
     if not item:
-        raise InputError(f"The board has no text {key!r} (list_board_texts). Nothing changed.")
+        raise InputError(
+            f"The board has no text {key!r}, or two footprints have this reference: take the keys "
+            "of list_board_texts. Nothing changed."
+        )
     return item
 
 
@@ -244,8 +247,8 @@ def _set(item: _Item, style: TextStyle, layers: dict[str, Any]) -> None:
         origin = item.footprint.position.x, item.footprint.position.y
     if style.x is not None or style.y is not None:
         x, y = _turn(text.position.x, text.position.y, turn)
-        x = x + origin[0] if style.x is None else style.x * NM
-        y = y + origin[1] if style.y is None else style.y * NM
+        x = x + origin[0] if style.x is None else to_nm(style.x)
+        y = y + origin[1] if style.y is None else to_nm(style.y)
         x, y = _turn(x - origin[0], y - origin[1], -turn)
         text.position = Vector2.from_xy(round(x), round(y))
     if style.rotation is not None:
@@ -253,10 +256,10 @@ def _set(item: _Item, style: TextStyle, layers: dict[str, Any]) -> None:
     if style.size is not None:
         old = attributes.size.y
         ratio = attributes.stroke_width / old if old else THICKNESS
-        attributes.size = Vector2.from_xy(round(style.size * NM), round(style.size * NM))
+        attributes.size = Vector2.from_xy(to_nm(style.size), to_nm(style.size))
         attributes.stroke_width = round(style.size * ratio * NM)
     if style.thickness is not None:
-        attributes.stroke_width = round(style.thickness * NM)
+        attributes.stroke_width = to_nm(style.thickness)
     if style.align is not None:
         attributes.horizontal_alignment = _aligns()[style.align]
     if style.layer is not None:

@@ -6,13 +6,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import InputError
-from .board_edit import NM, commit
+from .board_edit import NM, commit, to_nm
+from .contour import area_of, crosses_itself
 from .documents import Project
 from .net_names import shown_name
 from .routing import distance, fill_zones
 from .session import KicadError, OpenDocument, copy_of
 
 ID_LENGTH = 8  # The first characters of the ID of KiCad.
+SMALLEST_AREA = 0.0001  # mm²: a smaller outline is a line.
 SAME_PLACE = 0.001  # mm: a smaller difference of two fills is only a rounding.
 
 Point = tuple[float, float]
@@ -207,16 +209,18 @@ def zones_to_remove(zones: list[Any], keys: tuple[str, ...], noun: str) -> list[
     """The zones with these IDs. The noun is for the messages.
 
     Raises:
-        InputError: An ID is not there or not clear, or a zone is locked.
+        InputError: An ID is not there, or a zone is locked.
     """
+    by_key = {zone.id.value: zone for zone in zones}
+    by_key |= dict(zip(short_keys(zones), zones, strict=True))
     result = {}
     for key in keys:
-        found = [zone for zone in zones if key and zone.id.value.startswith(key)]
-        if len(found) != 1:
+        found = by_key.get(key)
+        if found is None:
             raise InputError(f"The board has no {noun} {key!r} (list_zones). Nothing changed.")
-        if found[0].locked:
+        if found.locked:
             raise InputError(f"The {noun} {key} is locked. Nothing changed. Ask the user first.")
-        result[found[0].id.value] = found[0]
+        result[found.id.value] = found
     return list(result.values())
 
 
@@ -267,12 +271,12 @@ def _new_zone(board: Any, new: NewZone, nets: dict[str, Any], layers: dict[str, 
     zone.name, zone.priority = new.name, new.priority
     zone.net = nets[new.net]
     zone.layers = [layers[name] for name in new.layers]
-    zone.clearance = round(new.clearance * NM)
-    zone.min_thickness = round(new.min_width * NM)
+    zone.clearance = to_nm(new.clearance)
+    zone.min_thickness = to_nm(new.min_width)
     zone.connection.zone_connection = styles[new.connection]
     # The API has 0 for these sizes when they are not there: a pad with no gap and no spokes.
-    zone.connection.thermal_spokes.gap = round(new.thermal_gap * NM)
-    zone.connection.thermal_spokes.width = round(new.spoke_width * NM)
+    zone.connection.thermal_spokes.gap = to_nm(new.thermal_gap)
+    zone.connection.thermal_spokes.width = to_nm(new.spoke_width)
     zone.outline = zone_outline(new.outline or _board_corners(board))
     return zone
 
@@ -296,9 +300,18 @@ def zone_outline(points: tuple[tuple[float, float], ...]) -> Any:
         len(point) == 2 and all(math.isfinite(value) for value in point) for point in points
     ):
         raise InputError("An outline has three or more points [x, y] in mm. Nothing changed.")
+    corners = list(points[:-1] if points[0] == points[-1] else points)
+    if area_of(corners) < SMALLEST_AREA:
+        x, y = corners[0]
+        raise InputError(f"The outline at ({x:g}, {y:g}) has no area. Nothing changed.")
+    if place := crosses_itself(corners):
+        raise InputError(
+            f"The outline crosses or touches itself near ({place[0]:g}, {place[1]:g}). Give the "
+            "corners in their sequence around. Nothing changed."
+        )
     line = PolyLine()
-    for x, y in points:
-        line.append(PolyLineNode.from_xy(round(x * NM), round(y * NM)))
+    for x, y in corners:
+        line.append(PolyLineNode.from_xy(to_nm(x), to_nm(y)))
     polygon = PolygonWithHoles()
     polygon.outline = line
     return polygon

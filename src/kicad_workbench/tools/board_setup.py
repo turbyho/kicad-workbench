@@ -238,8 +238,6 @@ async def change_board_outline(
 def _form(shape: ShapeInput) -> Form:
     corners, circle = shape.get("corners"), [shape.get(name) for name in ("x", "y", "diameter")]
     if corners and circle == [None] * 3:
-        if any(len(corner) not in (2, 3) for corner in corners):
-            raise InputError("A corner is [x, y] or [x, y, radius] in mm. Nothing changed.")
         return Form(
             tuple((*corner[:2], corner[2] if len(corner) == 3 else 0) for corner in corners)
         )

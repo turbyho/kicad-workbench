@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
-from .board_edit import NM
+from .board_edit import to_nm
 from .board_shape import read_shape
 from .new_board import Outline
 from .schematic_reader import natural_key
@@ -129,7 +129,7 @@ def _export_step(
     job.format = B3D_STEP
     job.variant = variant
     job.has_user_origin = True
-    job.origin.x_nm, job.origin.y_nm = (round(value * NM) for value in origin)
+    job.origin.x_nm, job.origin.y_nm = (to_nm(value) for value in origin)
     job.include_unspecified = True
     job.include_dnp = include_dnp
     job.substitute_models = True  # A STEP file with the name of a VRML model.

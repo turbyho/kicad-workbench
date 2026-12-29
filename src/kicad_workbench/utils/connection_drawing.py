@@ -31,6 +31,7 @@ from .sheet_items import (
     point_of,
     touch,
 )
+from .sheet_page import page_of
 from .symbol_placement import GRID, NM, shown, side_of
 
 Place = str | list[float]  # "U1.14", or [x, y] in mm.
@@ -131,6 +132,7 @@ class _Drawing:
     def __init__(self, schematic: Any, sheet: Any, placed: list[Placed]) -> None:
         self.items = SheetItems(schematic, sheet, placed)
         self.symbols = on_sheet(placed, sheet)
+        self.page = page_of(schematic, sheet)
         self.pins = sheet_pins(self.symbols)
         self.dots = {point_of(i.position) for i in schematic.get_junctions(sheet_path=sheet)}
         self.names = [(place, item.text.value) for item, place in self.items.labels]
@@ -303,6 +305,10 @@ class _Drawing:
             raise InputError(
                 f"{shown(point)} is not on the grid of 1.27 mm, thus a pin cannot connect there. "
                 "Nothing changed."
+            )
+        if not (0 <= place[0] <= self.page.width and 0 <= place[1] <= self.page.height):
+            raise InputError(
+                f"{shown(point)} is outside of the page. {self.page.text()}. Nothing changed."
             )
         return point
 

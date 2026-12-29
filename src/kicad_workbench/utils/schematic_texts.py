@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import InputError
-from .board_edit import NM, commit
+from .board_edit import NM, commit, to_nm
 from .board_reader import number
 from .session import KicadError
 from .sheet_change import check_one_use
@@ -293,7 +293,7 @@ def _set(item: Any, style: NoteStyle, key: str) -> None:
         if style.text is not None:
             words.text = style.text
         if style.size is not None:
-            attributes.size.x_nm = attributes.size.y_nm = round(style.size * NM)
+            attributes.size.x_nm = attributes.size.y_nm = to_nm(style.size)
             attributes.stroke_width.value_nm = 0  # KiCad selects the width from the size.
         if style.bold is not None:
             attributes.bold = style.bold

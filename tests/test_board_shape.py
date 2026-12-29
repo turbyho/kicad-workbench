@@ -212,9 +212,7 @@ def test_the_footprints_that_are_not_on_the_board():
     assert off_board(board, read_shape(board)) == {"J1", "R1"}
 
 
-@pytest.mark.parametrize(
-    "shape", [{}, {"x": 1, "y": 1}, {"corners": [[1, 1]], "x": 1}, {"corners": [[1], [2], [3]]}]
-)
+@pytest.mark.parametrize("shape", [{}, {"x": 1, "y": 1}, {"corners": [[1, 1]], "x": 1}])
 async def test_a_shape_has_corners_or_a_circle(shape):
     text = await tools.change_board_shape("x", add_cutouts=[shape])
     assert "❌" in text and "Nothing changed" in text

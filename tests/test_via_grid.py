@@ -96,7 +96,8 @@ def track(net, *places, width=0.2, name="Track"):
     xs, ys = zip(*places, strict=True)
     half = width / 2
     box = min(xs) - half, min(ys) - half, max(xs) + half, max(ys) + half
-    return Copper(name, net, ["F.Cu"], list(places), "", box)
+    layers = ["F.Cu", "B.Cu"] if name == "Via" else ["F.Cu"]
+    return Copper(name, net, layers, list(places), "", box)
 
 
 def distances(plan, x, y):
@@ -151,6 +152,16 @@ def test_the_connections_of_the_board_count(copper):
     second = plan_grid(two_planes(), ViaGrid("GND", 4), [])
     assert len(second.places) == 1 and distances(second, *first.places[-1]) < 0.2
     assert second.before.distance > second.after.distance
+
+
+def test_a_blind_via_is_no_connection_but_keeps_its_place(copper):
+    first = plan_grid(two_planes(), ViaGrid("GND", 4), [])
+    copper += [track("GND", place, width=0.6, name="Via") for place in first.places]
+    for via in copper:
+        via.layers[:] = ["F.Cu", "In1.Cu"] if via.name == "Via" else via.layers
+    second = plan_grid(two_planes(), ViaGrid("GND", 4), [])
+    assert second.old == 0 and second.places
+    assert min(distances(second, *place) for place in first.places) >= 0.6
 
 
 def test_the_region_and_the_parts_to_avoid(copper):

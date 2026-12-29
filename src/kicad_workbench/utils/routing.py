@@ -11,7 +11,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_comparison import new_violations
-from .board_edit import NM, commit
+from .board_edit import NM, commit, to_nm
 from .board_picture import (
     Marks,
     Region,
@@ -266,7 +266,9 @@ def _path(
     def size(value: float | None, default: int | None, name: str) -> int:
         if value is None and not default:
             raise InputError(f"The net class of {route.net} has no {name}: give the {name}.")
-        return default if value is None else round(value * NM)
+        if value is not None and value <= 0:
+            raise InputError(f"The {name} of {route.net} must be more than 0. Nothing changed.")
+        return default if value is None else to_nm(value)
 
     def layer_of(name: str) -> Any:
         if name not in layers:
@@ -303,6 +305,8 @@ def _path(
             via.net, via.position = net, place
             via.diameter = size(route.via_diameter, net_class.via_diameter, "via_diameter")
             via.drill_diameter = size(route.via_drill, net_class.via_drill, "via_drill")
+            if via.drill_diameter >= via.diameter:
+                raise InputError(f"A via of {route.net} has no copper. Nothing changed.")
             items.append(via)
     if not items:
         raise InputError(f"The path of {route.net} has no length. Nothing changed.")
@@ -325,7 +329,7 @@ def _place(point: tuple) -> Any:
             f'{list(point)} is not a point: give a pad ("U1.3"), [x, y], or [x, y, layer] for a '
             "via. Nothing changed."
         )
-    return Vector2.from_xy(*(round(value * NM) for value in numbers))
+    return Vector2.from_xy(*(to_nm(value) for value in numbers))
 
 
 def _pad_place(name: str, net: str, layer_name: str, layer: Any, pads: dict[str, list[Any]]) -> Any:

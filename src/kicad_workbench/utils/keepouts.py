@@ -6,7 +6,6 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import commit
-from .board_reader import number
 from .routing import fill_zones
 from .session import KicadError
 from .zones import ZonesDone, box_of, short_keys, zone_outline, zones_to_remove
@@ -113,12 +112,6 @@ def _new_area(board: Any, new: NewKeepout) -> Any:
     area.name = new.name
     area.layers = [layers[name] for name in new.layers or layers]
     area.outline = zone_outline(new.outline)
-    left, top, right, bottom = box_of(area)
-    if left == right or top == bottom:
-        raise InputError(
-            f"The outline of the keepout area at {number(left)}, {number(top)} has no area. "
-            "Nothing changed."
-        )
     for name in new.forbid:
         setattr(_settings(area), ITEMS[name], True)
     return area

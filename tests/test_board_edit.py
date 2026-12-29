@@ -101,6 +101,15 @@ def test_a_flip_is_a_commit_of_its_own():
     assert changes["R1"][0] == changes["R1"][1]
 
 
+def test_a_place_that_kicad_cannot_hold_is_refused_before_the_flip():
+    """KiCad has 32 bits for a place: it put a footprint for x = 5000 at x = 705."""
+    board = FakeBoard(footprint("U1", 10, 20))
+    for place in ({"x": 5000}, {"y": -2001}, {"x": float("nan")}):
+        with pytest.raises(InputError, match="too far or too large for KiCad"):
+            place_footprints(board, {"U1": Placement(side="back", **place)}, "Place")
+    assert not board.commits
+
+
 def test_only_a_flip_makes_one_commit():
     board = FakeBoard(footprint("U1", 10, 20))
     place_footprints(board, {"U1": Placement(side="back")}, "Place")
@@ -135,7 +144,7 @@ def test_a_reference_must_be_there_one_time():
     double = footprint("U1", 5, 5)
     double.proto.id.value = "other"
     board.footprints["other"] = double
-    with pytest.raises(InputError, match="More than one footprint has the reference U1"):
+    with pytest.raises(InputError, match="More than one footprint has the reference 'U1'"):
         place_footprints(board, {"U1": Placement(x=1)}, "Place")
 
 

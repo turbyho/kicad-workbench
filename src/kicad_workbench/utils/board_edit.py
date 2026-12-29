@@ -19,6 +19,21 @@ from .schematic_edit import check_format, check_lock
 from .session import KicadError, OpenDocument, open_board
 
 NM = 1_000_000
+LIMIT = 2000  # The largest place and size in mm.
+
+
+def to_nm(value: float) -> int:
+    """A place or a size in the unit of KiCad.
+
+    KiCad has 32 bits for it (2147 mm) and tells nothing about a larger one: a footprint for
+    x = 5000 went to x = 705.
+
+    Raises:
+        InputError: The value is too large.
+    """
+    if not abs(value) <= LIMIT:
+        raise InputError(f"{value:g} mm is too far or too large for KiCad. Nothing changed.")
+    return round(value * NM)
 
 
 @dataclass(frozen=True)
@@ -69,7 +84,7 @@ def find_footprints(board: Any, references: list[str]) -> dict[str, Footprint]:
         raise InputError(f"The board has no footprint {', '.join(missing)}. Nothing changed.")
     if several := [name for name in references if counts[name] > 1]:
         raise InputError(
-            f"More than one footprint has the reference {', '.join(several)}. Nothing changed."
+            f"More than one footprint has the reference {', '.join(map(repr, several))}. Nothing changed."
         )
     return {item.reference: item for item in footprints if item.reference in references}
 
@@ -137,6 +152,9 @@ def place_footprints(
             f"Locked: {', '.join(locked)}. Nothing changed. The user locked these footprints, or "
             "they have a fixed place. Ask the user before you unlock them (locked: false)."
         )
+    for place in placements.values():  # Before the flip: it is a step of its own.
+        for value in (place.x, place.y):
+            to_nm(value or 0)
     new = {before[reference].id: placement for reference, placement in placements.items()}
     items = {item.id.value: item for item in board.get_footprints() if item.id.value in new}
     sides = {footprint.id: footprint.side for footprint in before.values()}
@@ -172,7 +190,7 @@ def _place(item: Any, new: Placement) -> bool:
 
     x, y = item.position.x, item.position.y
     item.position = Vector2.from_xy(
-        x if new.x is None else round(new.x * NM), y if new.y is None else round(new.y * NM)
+        x if new.x is None else to_nm(new.x), y if new.y is None else to_nm(new.y)
     )
     if new.rotation is not None:
         item.orientation = Angle.from_degrees(new.rotation)

@@ -364,19 +364,25 @@ def read_layers(board: Any, grid: ViaGrid) -> Layers:
     for region in grid.avoid:
         raster.add_box(outside, _box(region))
     allowed = [a & ~b for a, b in zip(allowed, outside, strict=True)]
-    connections = [
-        item.places[0]
-        for item in copper
-        if item.net == grid.net and (item.name == "Via" or (", drill" in item.size and item.layers))
-    ]
+    names = tuple(board.get_layer_name(layer) for layer in fills)
+    gap = max(clearance, STEP)
+    connections, short = [], []
+    for item in copper:
+        if item.net == grid.net and (
+            item.name == "Via" or (", drill" in item.size and item.layers)
+        ):
+            # A blind or buried via does not connect all planes, but its hole needs its room.
+            (connections if set(names) <= set(item.layers) else short).append(item.places[0])
+    near = raster.discs(short, 2 * radius + gap)
+    blocked = [a | b for a, b in zip(blocked, near, strict=True)]
     return Layers(
         raster,
         [a & b & ~c for a, b, c in zip(valid, allowed, blocked, strict=True)],
         [a & b for a, b in zip(area, allowed, strict=True)],
         connections,
-        tuple(board.get_layer_name(layer) for layer in fills),
+        names,
         radius,
-        max(clearance, STEP),
+        gap,
     )
 
 

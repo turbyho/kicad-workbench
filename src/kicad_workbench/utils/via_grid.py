@@ -120,7 +120,9 @@ class Raster:
     def add_polygon(self, bits: list[int], points: list[Point]) -> None:
         crossings: dict[int, list[float]] = {}
         for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1], strict=True):
-            for row, y in self._rows(min(y1, y2), max(y1, y2)):
+            # One row more on each side: the rounding of _rows can lose the row of a corner for one
+            # of its two edges only. The comparison below selects the rows.
+            for row, y in self._rows(min(y1, y2) - STEP, max(y1, y2) + STEP):
                 if (y1 > y) != (y2 > y):
                     crossings.setdefault(row, []).append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
         for row, found in crossings.items():

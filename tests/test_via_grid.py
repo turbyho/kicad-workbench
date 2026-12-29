@@ -197,6 +197,14 @@ def test_a_wrong_input(copper, grid, message):
         plan_grid(two_planes(), grid, [])
 
 
+@pytest.mark.parametrize(("top", "corner"), [(65.16, 68.31), (89.33, 94.78), (69.58, 73.53)])
+def test_a_corner_in_the_middle_of_a_row_is_no_error(top, corner):
+    raster, bits = Raster((0, top, 10, top + 10)), [0] * 100
+    raster.add_polygon(bits, [(1, corner), (5, top + 9.7), (9, top + 5.0123), (5, top + 0.3)])
+    assert raster.has(bits, (5, corner))
+    assert not raster.has(bits, (0.5, corner))
+
+
 def test_the_raster_finds_the_nearest_square():
     raster = Raster((0, 0, 10, 10))
     bits = raster.discs([(2, 2), (8, 8)], 0.2)

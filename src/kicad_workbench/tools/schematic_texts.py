@@ -1,4 +1,4 @@
-"""The tools for the texts and the frames of a schematic."""
+"""The tools for the texts and the frames of a schematic, and for the move of its blocks."""
 
 import asyncio
 from typing import Any, Literal, Required, TypedDict
@@ -7,6 +7,7 @@ from pydantic import ConfigDict, with_config
 
 from ..errors import InputError
 from ..server import mcp
+from ..utils.block_move import BlockMove, move_blocks
 from ..utils.board_reader import number
 from ..utils.counts import count_of
 from ..utils.documents import find_project
@@ -20,6 +21,7 @@ from ..utils.schematic_texts import (
 )
 from ..utils.session import OpenDocument, open_schematic
 from ..utils.sheet_change import find_sheet
+from ..utils.symbol_placement import NM
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
 from .schematic_drawing import answer_change
@@ -73,6 +75,17 @@ class NoteInput(TypedDict, total=False):
     line: Line
 
 
+@with_config(ConfigDict(extra="forbid"))
+class BlockInput(TypedDict, total=False):
+    """A block to move: a frame or a region, and the distance."""
+
+    frame: str
+    region: list[float]
+    dx: float
+    dy: float
+
+
+_PLURALS = {"bus entry": "bus entries", "text box": "text boxes"}
 TITLES = ["ID", "Kind", "Text", "Place", "Height", "Style", "Box"]
 
 
@@ -153,7 +166,7 @@ async def change_schematic_texts(
 
     - The box of each text is in the answer. The tool warns when a text is over an other text or over
       the line of a frame. It does not examine symbols, wires and labels: look at the picture.
-    - A change of a frame does not move its title and the items in it.
+    - A change of a frame does not move its title and the items in it: use move_schematic_blocks.
     - Keep the texts of the user. Ask before you change or remove an item that you did not draw.
     - The path of the change (an open window, the save, an older format) is as in place_symbols, with
       one step of Ctrl+Z.
@@ -217,3 +230,73 @@ async def change_schematic_texts(
 def _frame(frame: NewFrameInput) -> NoteStyle:
     names = {"title": "text", "title_size": "size"}
     return NoteStyle(**{names.get(name, name): value for name, value in frame.items()})
+
+
+@mcp.tool()
+async def move_schematic_blocks(project: str, blocks: list[BlockInput], sheet: str = "/") -> str:
+    """Move blocks of the schematic to other places on the sheet, with all that is in them: symbols
+    with their texts, wires, labels, texts, frames.
+
+    Use it to put the blocks into orderly rows after the drawing: the frames of a row with the same
+    top edge, equal gaps, the title block free. Get the frames with list_schematic_texts. To exchange
+    two blocks, or to move a full row, give all of them in one call: only the last places must be free.
+
+    A block has the items whose points (the pins of a symbol, the ends of a wire, the anchor of a
+    text) are all in it. The connections stay: the tool compares the nets of KiCad before and after,
+    and brings back the old state when one is different.
+
+    The tool refuses the move, and changes nothing, when:
+
+    - a wire, a symbol or an other item goes over the edge of a block. Blocks are connected with
+      labels, not with wires (remove_schematic_items, connect_pins).
+    - the new place is not free, or it is over the left or the top edge of the page. The tool does
+      not know the right and the bottom edge: look at the picture (view_schematic).
+    - the distance is not on the grid of 1.27 mm, or the user locked an item.
+    - the design uses the sheet file more than one time.
+
+    KiCad gives the hierarchical labels of a sheet with an equal name the same shape when one of them
+    moves.
+
+    The path of the change (an open window, the save, an older format) is as in place_symbols, with
+    one step of Ctrl+Z.
+
+    Args:
+        project: The path of the project file (.kicad_pro), the schematic, the board or the
+            project folder.
+        blocks: The blocks, for example [{"frame": "1c01a00e", "dx": 25.4}, {"region": [100, 50,
+            40, 30], "dx": -12.7, "dy": 2.54}]. frame: the ID of a frame. region: [left, top, width,
+            height] in mm, for a block with no frame. dx, dy: the distance in mm, to the right and
+            down.
+        sheet: The path of the sheet, for example "/Power/".
+
+    Returns:
+        The state of the change, and for each block its old and its new place [left, top, right,
+        bottom] with its items.
+    """
+
+    def change(opened: OpenDocument, target: Any) -> str:
+        if not blocks:
+            raise InputError("Give one or more blocks. Nothing changed.")
+        if any(len(block.get("region", [0] * 4)) != 4 for block in blocks):
+            raise InputError("A region has 4 numbers: left, top, width, height. Nothing changed.")
+        moves = [
+            BlockMove(
+                block.get("dx", 0),
+                block.get("dy", 0),
+                block.get("frame", ""),
+                tuple(block["region"]) if "region" in block else None,
+            )
+            for block in blocks
+        ]
+        rows = [
+            [
+                *(", ".join(number(value / NM) for value in box) for box in (block.old, block.new)),
+                ", ".join(
+                    count_of(n, kind, _PLURALS.get(kind, "")) for kind, n in block.counts.items()
+                ),
+            ]
+            for block in move_blocks(opened.kicad, opened.api, target, moves)
+        ]
+        return f"The nets did not change.\n\n{table(['Old place', 'New place', 'Items'], rows)}"
+
+    return await answer_change(project, sheet, change)

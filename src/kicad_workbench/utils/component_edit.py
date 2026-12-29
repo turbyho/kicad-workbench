@@ -146,24 +146,32 @@ def _check_shared(placed: list[Placed], changes: dict[str, dict[str, Any]]) -> N
 
 
 def update_symbol(sheet: Any, symbol: Any) -> None:
-    """Send a symbol without the values that KiCad must keep: the definition of the symbol and
+    """Send one changed symbol. See update_symbols."""
+    update_symbols(sheet, [symbol])
+
+
+def update_symbols(sheet: Any, symbols: list[Any]) -> None:
+    """Send symbols without the values that KiCad must keep: the definition of the symbol and
     the descriptions of the variants."""
     from kipy.proto.common.commands import editor_commands_pb2 as commands
     from kipy.proto.common.types.base_types_pb2 import ItemRequestStatus
 
-    message = type(symbol.proto)()
-    message.CopyFrom(symbol.proto)
-    message.ClearField("definition")
-    for variant in message.variants.variants:
-        # KiCad removes a variant with an empty description from the list of the project file.
-        variant.ClearField("description")
     command = commands.UpdateItems()
     command.header.document.CopyFrom(sheet.document)
-    command.items.add().Pack(message)
+    for symbol in symbols:
+        message = type(symbol.proto)()
+        message.CopyFrom(symbol.proto)
+        message.ClearField("definition")
+        for variant in message.variants.variants:
+            # KiCad removes a variant with an empty description from the list of the project file.
+            variant.ClearField("description")
+        command.items.add().Pack(message)
     response = sheet.client.send(command, commands.UpdateItemsResponse)
     states = [item.status for item in response.updated_items]
-    if response.status != ItemRequestStatus.IRS_OK or len(states) != 1:
-        raise KicadError(f"KiCad refused the change of {symbol.reference}.")
-    if states[0].code != commands.ItemStatusCode.ISC_OK:
-        reason = states[0].error_message or commands.ItemStatusCode.Name(states[0].code)
-        raise KicadError(f"KiCad refused the change of {symbol.reference}: {reason}")
+    if response.status != ItemRequestStatus.IRS_OK or len(states) != len(symbols):
+        names = ", ".join(symbol.reference for symbol in symbols)
+        raise KicadError(f"KiCad refused the change of {names}.")
+    for symbol, state in zip(symbols, states, strict=True):
+        if state.code != commands.ItemStatusCode.ISC_OK:
+            reason = state.error_message or commands.ItemStatusCode.Name(state.code)
+            raise KicadError(f"KiCad refused the change of {symbol.reference}: {reason}")

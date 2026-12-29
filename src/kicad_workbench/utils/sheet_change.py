@@ -9,7 +9,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import commit
-from .component_edit import Placed
+from .component_edit import Placed, update_symbols
 from .schematic_reader import Netlist, natural_key, read_netlist
 from .sheet_items import path_of
 
@@ -66,14 +66,7 @@ class SheetState:
     """The items of a sheet that a change can add, remove or change."""
 
     def __init__(self, schematic: Any, sheet: Any) -> None:
-        items = [
-            *schematic.get_lines(sheet_path=sheet),
-            *schematic.get_junctions(sheet_path=sheet),
-            *schematic.get_labels(sheet_path=sheet),
-            *schematic.get_no_connects(sheet_path=sheet),
-            *schematic.get_symbols(sheet_path=sheet),
-        ]
-        self.items = {item.id.value: item for item in items}
+        self.items = {item.id.value: item for item in items_of(schematic, sheet)}
         self.content = {
             key: item.proto.SerializeToString(deterministic=True)
             for key, item in self.items.items()
@@ -92,7 +85,37 @@ class SheetState:
                 for key, item in self.items.items()
                 if key in now.items and self.content[key] != now.content[key]
             ]:
-                editor.update_items(changed)
+                update_items(editor, changed)
+
+
+def items_of(schematic: Any, sheet: Any) -> list[Any]:
+    """All items of a sheet that have a place."""
+    readers = (
+        schematic.get_symbols,
+        schematic.get_lines,
+        schematic.get_junctions,
+        schematic.get_labels,
+        schematic.get_no_connects,
+        schematic.get_bus_entries,
+        schematic.get_sheet_symbols,
+        schematic.get_text,
+        schematic.get_shapes,
+        schematic.get_images,
+        schematic.get_rule_areas,
+        schematic.get_tables,
+    )
+    return [item for read in readers for item in read(sheet_path=sheet)]
+
+
+def update_items(editor: Any, items: list[Any]) -> None:
+    """Send changed items of all kinds. A symbol goes with no definition (update_symbols)."""
+    from kipy.schematic_types import SchematicSymbolInstance
+
+    symbols = [item for item in items if isinstance(item, SchematicSymbolInstance)]
+    if symbols:
+        update_symbols(editor, symbols)
+    if others := [item for item in items if not isinstance(item, SchematicSymbolInstance)]:
+        editor.update_items(others)
 
 
 def change_sheet(

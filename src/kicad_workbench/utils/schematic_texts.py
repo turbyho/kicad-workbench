@@ -65,6 +65,7 @@ class Note:
     style: NoteStyle
     box: Box | None
     locked: bool
+    id: str = ""
 
 
 def _items(schematic: Any, sheet: Any) -> list[Any]:
@@ -167,7 +168,7 @@ def _read(key: str, item: Any, box: Box | None) -> Note:
         box = left, top, right, bottom
         line = _name_of(lines, _graphic(item).stroke.style)
         style |= {"x": left, "y": top, "width": right - left, "height": bottom - top, "line": line}
-    return Note(key, kind, NoteStyle(**style), box, item.locked)
+    return Note(key, kind, NoteStyle(**style), box, item.locked, item.id.value)
 
 
 def apply_notes(schematic: Any, sheet: Any, change: NoteChange) -> list[str]:

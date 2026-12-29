@@ -105,7 +105,8 @@ class FakeSchematic:
     def get_sheet_symbols(self, sheet_path=None):
         return []
 
-    get_bus_entries = get_sheet_symbols
+    get_bus_entries = get_text = get_shapes = get_images = get_sheet_symbols
+    get_rule_areas = get_tables = get_sheet_symbols
 
     def begin_commit(self):
         self.open_step = list(self.items)

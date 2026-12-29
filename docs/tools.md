@@ -22,6 +22,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `remove_schematic_items(project, references?, places?, sheet?)` | Remove components, wires, labels and no-connect flags |
 | `list_schematic_texts(project, sheet?, start?)` | The free texts, the text boxes and the frames of a sheet with their places and their boxes |
 | `change_schematic_texts(project, frames?, texts?, change?, remove?, sheet?)` | Add frames with titles and texts, change them and remove them |
+| `move_schematic_blocks(project, blocks, sheet?)` | Move blocks (a frame or a region with all its items) to other places, with the same nets |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items and the minimum rules of the board |
@@ -158,8 +159,11 @@ The agent selects the positions: the tools have no automatic layout. The steps a
 - `change_schematic_texts` puts a frame with a title around each function block, and adds notes. It
   tells when a text is over an other text or over the line of a frame. A change of a frame does not move
   the items in it.
+- `move_schematic_blocks` moves a frame or a region with all its items, for orderly rows after the
+  drawing. More blocks in one call can change their places. It refuses a wire that goes over the edge of
+  a block, and a new place that is not free.
 - Not possible: sheets, buses, hierarchical labels, a new project, and a move that
-  takes the wires with it. Use the schematic editor.
+  makes the wires longer. Use the schematic editor.
 
 ## Libraries
 

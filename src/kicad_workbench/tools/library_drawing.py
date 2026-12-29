@@ -21,6 +21,7 @@ from ..utils.footprint_drawing import (
     repeated,
     smallest_gap,
 )
+from ..utils.footprint_editing import PadChange, edit_footprint, pad_warnings
 from ..utils.library_arrangement import users_of
 from ..utils.library_edit import add_item, check_name
 from ..utils.library_reader import open_libraries, project_file, split_id
@@ -77,6 +78,17 @@ class PinChangeInput(TypedDict, total=False):
     type: PinType
     shape: PinShape
     hidden: bool
+
+
+@with_config(ConfigDict(extra="forbid"))
+class PadChangeInput(TypedDict, total=False):
+    """The new values of a pad. All sizes are in mm."""
+
+    number: str
+    x: float
+    y: float
+    width: float
+    height: float
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -355,3 +367,51 @@ async def create_footprint(
         return await asyncio.to_thread(create)
     except Exception as error:
         return error_answer(error, "Error drawing the footprint")
+
+
+@mcp.tool(output_schema=None)
+async def change_library_footprint(
+    project: str,
+    lib_id: str,
+    pads: dict[str, PadChangeInput] | None = None,
+    remove_pads: list[str] | None = None,
+) -> list[Image | str] | str:
+    """Change or remove pads of a footprint in a library of the project.
+
+    Read the values from the page image of the datasheet. The board keeps the old footprint until
+    update_board_from_schematic loads it again. For new pads or an other body, use create_footprint
+    with replace.
+
+    Args:
+        project: The project folder, or a file of the project.
+        lib_id: For example "own:QFN-16". For a footprint of KiCad, call copy_to_project_library
+            first.
+        pads: The new values by the old number, in mm from the anchor, Y downwards, for example
+            {"1": {"width": 1.5}}. Possible: number, x, y, width, height.
+        remove_pads: The numbers of pads.
+    """
+
+    def edit() -> list[Image | str] | str:
+        found = find_any_project(project)
+        library, name = split_id(lib_id)
+        # Before the change: an error here must not hide a change that is done.
+        users = users_of(found, "footprint", library).get(name, [])
+        changes = {number: PadChange(**values) for number, values in (pads or {}).items()}
+        _, written = edit_footprint(found, lib_id, changes, tuple(remove_pads or ()))
+        parts = [
+            written_text(written, "Changed"),
+            footprint_answer(written.item),
+            *pad_warnings(written.item),
+        ]
+        if users:
+            parts.append(
+                f"⚠️ {some_of(users, 20)}: these components have the old footprint on the board. "
+                f'update_board_from_schematic with reload_footprints ["{lib_id}"] gives them the '
+                "new one."
+            )
+        return with_pictures(pictures("footprint", written.target.path, name), "\n\n".join(parts))
+
+    try:
+        return await asyncio.to_thread(edit)
+    except Exception as error:
+        return error_answer(error, "Error changing the footprint")

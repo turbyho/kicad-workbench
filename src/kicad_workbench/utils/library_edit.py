@@ -197,12 +197,22 @@ def same(one: Item, two: Item) -> bool:
     return replace(one, lib_id="") == replace(two, lib_id="")
 
 
-def target_of(project: Project, kicad: Any, kind: Kind, library: str) -> tuple[Target, list[Any]]:
-    """The library that gets the item, and the rows of the project table."""
+def target_of(
+    project: Project, kicad: Any, kind: Kind, library: str, is_there: bool = False
+) -> tuple[Target, list[Any]]:
+    """The library that gets the item, and the rows of the project table.
+
+    is_there: the change is for an item that the library has already.
+    """
     from kipy.proto.common.types import DocumentType
 
     rows = table_rows(kicad, kind, project_only=True)
     row = next((row for row in rows if row.nickname == library), None)
+    if row is None and is_there:
+        raise InputError(
+            f"The project has no library {library!r} of its own. For a {kind} of KiCad, call "
+            "copy_to_project_library first, and change the copy. Nothing changed."
+        )
     if row is None:
         check_name(library, "name of a library")
         if any(other.nickname == library for other in table_rows(kicad, kind)):

@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import defaultdict
+from functools import partial
 
 from ..errors import InputError
 from ..server import mcp
@@ -10,9 +11,11 @@ from ..utils.board_edit import edit_board, save_board
 from ..utils.board_update import (
     Changes,
     Differences,
+    Reloaded,
     changes_between,
     differences,
     import_netlist,
+    load_again,
     netlist_file,
     pins_to_compare,
     read_state,
@@ -60,6 +63,25 @@ def _changes_text(changes: Changes) -> str:
     if changes.copper:
         text.append(
             f"{count_of(changes.copper, 'item')} of copper (tracks, vias, zones) got a new net."
+        )
+    return "\n\n".join(text)
+
+
+def _reloaded_text(done: Reloaded) -> str:
+    text = []
+    if done.done:
+        text.append(f"Loaded again from the library: {some_of(done.done, 30)}.")
+    if done.models:
+        text.append(
+            f"{some_of(done.models, 30)}: the 3D model of the board stays. The library has an other "
+            "one: set_component_model can change it."
+        )
+    if done.locked:
+        text.append(f"⚠️ Locked, thus not loaded again: {some_of(done.locked, 30)}.")
+    if done.failed:
+        text.append(
+            f"⚠️ KiCad did not load the footprint again: {some_of(done.failed, 30)}. These footprints "
+            "are as before."
         )
     return "\n\n".join(text)
 
@@ -138,7 +160,15 @@ def _pins_text(parts: dict[str, list]) -> str:
     )
 
 
-def _update(project: str, test_only: bool, update_footprints: bool, delete_extra: bool) -> str:
+def _update(
+    project: str,
+    test_only: bool,
+    update_footprints: bool,
+    delete_extra: bool,
+    reload_footprints: list[str],
+) -> str:
+    if reload_footprints and not update_footprints:
+        raise InputError("reload_footprints needs update_footprints. Nothing changed.")
     found = find_board(project)
     find_project(str(found.board))
     if test_only:
@@ -154,15 +184,21 @@ def _update(project: str, test_only: bool, update_footprints: bool, delete_extra
             load_footprint_libraries(opened.kicad)
         old_check, old_state = check_board(board), read_state(board)
         old_ratsnest = read_ratsnest(board, old_check)
-        result = import_netlist(board, file, update_footprints, delete_extra)
+        run = partial(import_netlist, board, file, update_footprints, delete_extra)
+        reloaded = Reloaded()
+        if reload_footprints:
+            result, reloaded = load_again(board, file.content, reload_footprints, run)
+        else:
+            result = run()
         saved = not test_only and save_board(found, opened)
         check, state = check_board(board), read_state(board)
         ratsnest = ratsnest_text(old_ratsnest, read_ratsnest(board, check))
     made = new_violations(old_check, check, zones=False)  # The update does not fill the zones.
     parts = [
         f"# {found.board.name}",
-        _state(found, test_only, saved),
+        _state(found, test_only, saved, 3 if reload_footprints else 1),
         schematic.source.text(),
+        _reloaded_text(reloaded),
         _changes_text(changes_between(old_state, state)),
         "## The board and the schematic",
         _differences_text(differences(file.content, state)),
@@ -189,14 +225,14 @@ def _check_saved(project: Project) -> None:
             )
 
 
-def _state(project: Project, test_only: bool, saved: bool) -> str:
+def _state(project: Project, test_only: bool, saved: bool, steps: int) -> str:
     if test_only:
         return "The test is complete. The board did not change: this is what the update does."
     if saved:
         return f"The board is updated and saved: `{project.board}`"
     return (
-        "The board is updated in the open window of KiCad, as one step of Ctrl+Z. The change is not "
-        "saved: tell the user to save the board."
+        f"The board is updated in the open window of KiCad, as {count_of(steps, 'step')} of Ctrl+Z. "
+        "The change is not saved: tell the user to save the board."
     )
 
 
@@ -206,6 +242,7 @@ async def update_board_from_schematic(
     test_only: bool = False,
     update_footprints: bool = True,
     delete_extra_footprints: bool = False,
+    reload_footprints: list[str] | None = None,
 ) -> str:
     """Bring the changes of the schematic to the board, as "Update PCB from Schematic" of KiCad,
     and compare the net of each pin with its pad.
@@ -221,10 +258,17 @@ async def update_board_from_schematic(
         update_footprints: Change the footprints that have an other name in the schematic.
         delete_extra_footprints: Remove the footprints that are not in the schematic. Ask
             the user first.
+        reload_footprints: Library IDs of footprints that changed in their library, for example
+            ["own:QFN-16"]. KiCad loads them again; their places, nets and texts stay.
     """
     try:
         return await asyncio.to_thread(
-            _update, project, test_only, update_footprints, delete_extra_footprints
+            _update,
+            project,
+            test_only,
+            update_footprints,
+            delete_extra_footprints,
+            list(reload_footprints or ()),
         )
     except Exception as error:
         return error_answer(error, "Error updating the board from the schematic")

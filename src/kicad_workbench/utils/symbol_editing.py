@@ -75,12 +75,7 @@ def edit_symbol(project: Project, lib_id: str, change: SymbolChange) -> Edited:
     """
     library, name = split_id(lib_id)
     with open_libraries(project_file(project), "symbol") as kicad:
-        target, rows = target_of(project, kicad, "symbol", library)
-        if target.is_new:
-            raise InputError(
-                f"The project has no library {library!r}. For a symbol of KiCad, call "
-                "copy_to_project_library first. Nothing changed."
-            )
+        target, rows = target_of(project, kicad, "symbol", library, is_there=True)
         known = items_by_name("symbol", dict(read_items(kicad, "symbol", [library])))
     if name not in known:
         raise InputError(f"The library {library} has no symbol {name!r}. Nothing changed.")

@@ -230,7 +230,7 @@ name of the old part can be wrong after the change.
 - When a window has the board open, ask the user to save it before an order.
 - The size of a body in a STEP file comes from the 3D model, not from the datasheet.
 - `set_component_model` changes the components on the board, not the footprint in the library. An update
-  of the footprint from its library brings the old model back. A model with a flat underside stays at
+  of the footprint in the window of KiCad can bring the old model back. A model with a flat underside stays at
   its own zero point: the tool cannot find its place.
 
 ## Libraries
@@ -243,6 +243,9 @@ name of the old part can be wrong after the change.
   parent: change the parent. All symbols that are derived from it then have the new pins.
 - A change in the library does not change the placed components: call `update_symbols_from_library`. It
   keeps their fields and tells which ones are different in the library.
+- A change of a footprint in the library does not change the board: call `update_board_from_schematic`
+  with reload_footprints. The places, the nets, the texts, the teardrops and the 3D models of the board
+  stay. Other changes that the user made to a pad on the board go away. Unlock a locked footprint first.
 - `create_footprint`: a bottom view of a datasheet has the pads mirrored. An exposed pad usually has
   solder paste on a part of 0.5 to 0.8 of its area, as the datasheet tells.
 

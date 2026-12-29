@@ -7,13 +7,14 @@ example, one of them in a window and the other one only as a file.
 
 import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
+from .board_edit import commit
 from .board_reader import Footprint, number, read_footprints, read_net_classes
 from .component_edit import placed_symbols
 from .net_names import shown_name
@@ -21,6 +22,7 @@ from .schematic_reader import Netlist, natural_key, read_netlist
 from .session import KicadError
 
 Pad = tuple[str, str]  # The reference and the number.
+OLD_NAME = "kicad_workbench_old"  # The temporary name of a footprint that KiCad loads again.
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,19 @@ class Imported:
 
     errors: int
     warnings: int
+
+
+@dataclass(frozen=True)
+class Reloaded:
+    """The references of the footprints that KiCad loaded from the library again, or did not load.
+
+    models: those that keep the 3D model of the board, but the library has an other one.
+    """
+
+    done: list[str] = field(default_factory=list)
+    locked: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+    models: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -165,6 +180,105 @@ def import_netlist(
         override_locks=False,
     )
     return Imported(result.error_count, result.warning_count)
+
+
+def load_again(
+    board: Any, netlist: Netlist, names: list[str], run: Callable[[], Imported]
+) -> tuple[Imported, Reloaded]:
+    """Import the netlist (run), and let KiCad load footprints from their library again.
+
+    KiCad keeps a footprint of the board when its name is the one of the schematic. With an other
+    name, the import brings the footprint of the library: the place, the UUID and the nets stay.
+    Thus the footprints get a temporary name first. The import takes the texts, the teardrops and
+    the 3D models from the library: at the end, the footprints get those of the board back.
+
+    Raises:
+        InputError: No component has a footprint of the list.
+    """
+    wanted = {item.reference: item.footprint for item in netlist.components}
+    there = [
+        item
+        for item in board.get_footprints()
+        if _name(item) in names and wanted.get(item.reference_field.text.value) == _name(item)
+    ]
+    if missing := set(names) - {_name(item) for item in there}:
+        raise InputError(
+            f"No component of the schematic and the board has the footprint "
+            f"{', '.join(sorted(missing))}. Nothing changed."
+        )
+    locked = [item for item in there if item.locked]
+    changed = [item for item in there if not item.locked]
+    old = {item.reference_field.text.value: type(item)(proto=item.proto) for item in changed}
+    result, done, failed, models = Imported(0, 0), [], [], []
+    with commit(board, "Load footprints again"):
+        for item in changed:
+            item.definition.proto.id.entry_name = OLD_NAME
+        if changed:
+            board.update_items(changed)
+    result = run()
+    new = [item for item in board.get_footprints() if item.reference_field.text.value in old]
+    for item in new:
+        name = item.reference_field.text.value
+        if item.definition.proto.id.entry_name == OLD_NAME:
+            item.definition.proto.id.entry_name = old[name].definition.proto.id.entry_name
+            failed.append(name)
+            continue
+        done.append(name)
+        if _bring_back_look(old[name], item):
+            models.append(name)
+    if new:
+        with commit(board, "Bring back the texts of footprints"):
+            board.update_items(new)
+    return result, Reloaded(
+        done=sorted(done, key=natural_key),
+        locked=sorted((i.reference_field.text.value for i in locked), key=natural_key),
+        failed=sorted(failed, key=natural_key),
+        models=sorted(models, key=natural_key),
+    )
+
+
+def _bring_back_look(old: Any, new: Any) -> bool:
+    """Give a footprint the texts, the teardrops and the 3D models that it had on the board.
+
+    Return True when the library has an other 3D model.
+    """
+    from kipy.board_types import Field, Footprint3DModel, Pad
+
+    for name in ("reference_field", "value_field", "datasheet_field", "description_field"):
+        _copy_look(getattr(old, name).proto, getattr(new, name).proto)
+    items = old.definition.items
+    fields = {item.name: item for item in items if isinstance(item, Field)}
+    teardrops = {item.number: item.proto.teardrop for item in items if isinstance(item, Pad)}
+    for item in new.definition.items:
+        if isinstance(item, Field) and item.name in fields:
+            _copy_look(fields[item.name].proto, item.proto)
+        if isinstance(item, Pad) and item.number in teardrops:
+            item.proto.teardrop.CopyFrom(teardrops[item.number])
+    models = old.definition.models
+    if not models or _files(models) == _files(new.definition.models):
+        return False
+    new.definition.items = [
+        item for item in new.definition.items if not isinstance(item, Footprint3DModel)
+    ] + list(models)
+    new.proto.embedded_files.CopyFrom(old.proto.embedded_files)
+    return True
+
+
+def _copy_look(old: Any, new: Any) -> None:
+    """The place, the style, the layer and the visibility of a field, but not its content."""
+    new.visible = old.visible
+    new.text.layer, new.text.knockout = old.text.layer, old.text.knockout
+    new.text.text.position.CopyFrom(old.text.text.position)
+    new.text.text.attributes.CopyFrom(old.text.text.attributes)
+
+
+def _files(models: Any) -> list[str]:
+    return [model.filename for model in models]
+
+
+def _name(footprint: Any) -> str:
+    lib_id = footprint.definition.proto.id
+    return f"{lib_id.library_nickname}:{lib_id.entry_name}"
 
 
 def changes_between(before: BoardState, after: BoardState) -> Changes:

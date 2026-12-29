@@ -277,7 +277,7 @@ async def test_a_test_needs_a_saved_board(project):
 async def test_the_update_goes_into_the_window(project):
     project.in_window = True
     text = await tools.update_board_from_schematic(project.folder)
-    assert "in the open window of KiCad, as one step of Ctrl+Z" in text
+    assert "in the open window of KiCad, as 1 step of Ctrl+Z" in text
 
 
 async def test_a_test_needs_the_api_of_the_window(project, monkeypatch):

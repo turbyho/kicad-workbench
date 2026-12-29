@@ -273,6 +273,10 @@ def _box(shapes: list[Any]) -> tuple[float, float, float, float] | None:
     return box_of([place for shape in shapes for place in places_of(shape)])
 
 
+def pad_order(pad: Pad) -> tuple[Any, ...]:
+    return natural_key(pad.number), pad.x, pad.y
+
+
 def footprint_of(lib_id: str, item: Any) -> LibraryFootprint:
     """A footprint from its message."""
     from kipy.board_types import BoardShape, to_concrete_board_shape
@@ -312,7 +316,7 @@ def footprint_of(lib_id: str, item: Any) -> LibraryFootprint:
         description=item.attributes.description,
         keywords=item.attributes.keywords,
         # KiCad changes the order of the pads when it saves a footprint.
-        pads=sorted(pads, key=lambda pad: (natural_key(pad.number), pad.x, pad.y)),
+        pads=sorted(pads, key=pad_order),
         models=models,
         layers=layers,
         courtyard=_box(courtyard),

@@ -76,9 +76,7 @@ def arrange_items(
         KicadError: KiCad did not write the library. It is as before.
     """
     with open_libraries(project_file(project), kind) as kicad:
-        target, _ = target_of(project, kicad, kind, library)
-        if target.is_new:
-            raise InputError(f"The project has no library {library!r}. Nothing changed.")
+        target, _ = target_of(project, kicad, kind, library, is_there=True)
         old = items_by_name(kind, dict(read_items(kicad, kind, [library])))
     check_names(kind, old, removed, renamed)
     new = {renamed.get(name, name): name for name in old if name not in removed}

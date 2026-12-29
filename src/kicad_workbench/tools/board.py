@@ -26,6 +26,7 @@ from ..utils.board_reader import (
     read_nets,
     read_pads,
 )
+from ..utils.board_shape import shape_text
 from ..utils.counts import count_of
 from ..utils.documents import find_board
 from ..utils.drc import check_board, limited_rules, load_footprint_libraries
@@ -110,7 +111,8 @@ async def get_board_info(project: str) -> str:
             project folder.
 
     Returns:
-        The statistics of KiCad, the minimum rules, the title block, the stackup, and the variants of the board
+        The statistics of KiCad, the minimum rules, the title block, the outline and the
+        cutouts with their IDs (as change_board_shape gets them), the stackup, and the variants of the board
         (the schematic has its own list of variants).
     """
 
@@ -139,6 +141,7 @@ async def get_board_info(project: str) -> str:
             for layer in info.stackup
         ]
         titles = ["Layer", "Type", "Thickness mm", "Material", "Epsilon r"]
+        lines += ["", "## Shape", "", shape_text(board)]
         return "\n".join(lines) + f"\n\n## Stackup\n\n{table(titles, rows)}"
 
     return await _answer(project, read)

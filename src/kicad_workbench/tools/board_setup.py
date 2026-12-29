@@ -14,6 +14,7 @@ from ..utils.board_comparison import cut_nets, ratsnest_text, violations_text
 from ..utils.board_edit import edit_board, save_board
 from ..utils.board_outline import OutlineChange, apply_outline, outside
 from ..utils.board_reader import number
+from ..utils.board_shape import Form, ShapeChange, apply_shape, off_board
 from ..utils.counts import count_of
 from ..utils.documents import find_board, find_project
 from ..utils.keepouts import (
@@ -59,6 +60,16 @@ class KeepoutInput(TypedDict, total=False):
     name: str
 
 
+@with_config(ConfigDict(extra="forbid"))
+class ShapeInput(TypedDict, total=False):
+    """A closed form in mm: corners [x, y] or [x, y, radius], or a circle with its center."""
+
+    corners: list[list[float]]
+    x: float
+    y: float
+    diameter: float
+
+
 @mcp.tool()
 async def create_board(
     project: str,
@@ -80,7 +91,7 @@ async def create_board(
     later.
 
     The tool refuses a project that has a board, and a schematic in the format of KiCad 10 or older.
-    It does not make an outline of a different form: the user draws or imports it in KiCad.
+    change_board_shape gives the board an other form, for example with notches.
 
     Args:
         project: The path of the project file (.kicad_pro), the schematic or the project folder.
@@ -118,20 +129,33 @@ async def create_board(
 def _outline_text(outline: Outline) -> str:
     right, bottom = outline.left + outline.width, outline.top + outline.height
     return (
-        f"{number(outline.width)} x {number(outline.height)} mm, from ({number(outline.left)}, "
+        f"- Outline: {number(outline.width)} x {number(outline.height)} mm, from ({number(outline.left)}, "
         f"{number(outline.top)}) to ({number(right)}, {number(bottom)}), corner radius "
         f"{number(outline.radius)}"
     )
 
 
 def _change_outline(
-    project: str, change: OutlineChange, test_only: bool
+    project: str,
+    apply: Callable[[Any], Any],
+    outside_of: Callable[[Any, Any], set[str]],
+    text_of: Callable[[Any], str],
+    test_only: bool,
 ) -> list[Image | str] | str:
+    """Examine a change of the outline on a copy, then make it.
+
+    Args:
+        project: The path of the board or its project.
+        apply: The change of a board of kicad-python. It gives the old and the new outline.
+        outside_of: The footprints of a board that are outside of an outline.
+        text_of: The text of an outline.
+        test_only: Do not change the board.
+    """
     found = find_board(project)
     with edit_board(found) as opened:
-        trial = try_change(found, opened, lambda board: apply_outline(board, change))
+        trial = try_change(found, opened, apply)
         old, new = trial.applied.old, trial.applied.new
-        lost = sorted(outside(opened.api, new) - outside(opened.api, old))
+        lost = sorted(outside_of(opened.api, new) - outside_of(opened.api, old))
         # For KiCad, copper that is fully outside of the board is only a warning.
         copper = sum(violation.rule == "copper_outside_board" for violation in trial.made)
         if trial.errors or lost or copper:
@@ -146,7 +170,7 @@ def _change_outline(
         elif test_only:
             state = "✅ The test is complete, with no new error. Nothing changed."
         else:
-            apply_outline(opened.api, change)
+            apply(opened.api)
             if save_board(found, opened):
                 state = f"✅ The new outline is saved: `{found.board}`"
             else:
@@ -158,8 +182,9 @@ def _change_outline(
     parts = [
         f"# {found.board.name}",
         state,
-        f"- Old outline: {_outline_text(old)}\n- New outline: {_outline_text(new)}\n- Zones that "
-        f"have the new outline: {trial.applied.zones}. Zones that stay: {trial.applied.others}",
+        f"Before:\n\n{text_of(old)}\n\nNew:\n\n{text_of(new)}",
+        f"Zones that have the new outline: {trial.applied.zones}. Zones that stay: "
+        f"{trial.applied.others}",
         ratsnest_text(trial.old_ratsnest, trial.new_ratsnest),
     ]
     if cut := cut_nets(trial.old_ratsnest, trial.new_ratsnest):
@@ -197,8 +222,8 @@ async def change_board_outline(
     - A window that has the board open gets the change, and the user saves it. With no window, the
       tool saves the board. The tool fills all zones: in a window, one more step of Ctrl+Z.
 
-    The tool refuses an outline that is not a rectangle: the user changes it in the board editor. It
-    also refuses a locked outline, and a board in the format of KiCad 10 or older.
+    The tool refuses an outline that is not a rectangle: change_board_shape changes it. It also
+    refuses a locked outline, and a board in the format of KiCad 10 or older.
 
     Args:
         project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
@@ -218,9 +243,100 @@ async def change_board_outline(
         change = OutlineChange(left, top, width, height, corner_radius)
         if change == OutlineChange():
             raise InputError("Give a new value of the outline. Nothing changed.")
-        return await asyncio.to_thread(_change_outline, project, change, test_only)
+        return await asyncio.to_thread(
+            _change_outline,
+            project,
+            lambda board: apply_outline(board, change),
+            outside,
+            _outline_text,
+            test_only,
+        )
     except Exception as error:
         return error_answer(error, "Error changing the outline")
+
+
+def _form(shape: ShapeInput) -> Form:
+    corners, circle = shape.get("corners"), [shape.get(name) for name in ("x", "y", "diameter")]
+    if corners and circle == [None] * 3:
+        if any(len(corner) not in (2, 3) for corner in corners):
+            raise InputError("A corner is [x, y] or [x, y, radius] in mm. Nothing changed.")
+        return Form(
+            tuple((*corner[:2], corner[2] if len(corner) == 3 else 0) for corner in corners)
+        )
+    if corners or None in circle:
+        raise InputError("A shape has corners, or x, y and diameter of a circle. Nothing changed.")
+    return Form(circle=tuple(circle))
+
+
+@mcp.tool(output_schema=None)
+async def change_board_shape(
+    project: str,
+    outline: ShapeInput | None = None,
+    add_cutouts: list[ShapeInput] | None = None,
+    remove_cutouts: list[str] | None = None,
+    test_only: bool = False,
+) -> list[Image | str] | str:
+    """Give the board an outline of any form (notches, rounded or cut corners, a circle), and add or
+    remove cutouts in the board.
+
+    get_board_info gives the present shape in the same form: change its corners, and give the full new
+    outline. For a rectangle, change_board_outline is easier. Get the dimensions from the user or from
+    the drawing of the enclosure: do not guess them.
+
+    A shape is a list of corners [x, y] or [x, y, radius] in mm, in their sequence around, or a circle.
+    A corner with a radius becomes an arc that touches its two sides:
+
+    - A notch at the edge is a part of the outline: four more corners.
+    - A cut corner is two corners.
+    - A slot is a rectangle whose radius is one half of its short side.
+
+    A mounting hole is not a cutout. It is a component: place the symbol Mechanical:MountingHole (or
+    MountingHole_Pad for a connection to GND) with a footprint of the library MountingHole, then call
+    update_board_from_schematic and place_footprints. Thus the schematic and the board stay equal.
+
+    KiCad examines the change first, as in route_tracks: a copy of the board gets the shape, a fill
+    and the DRC. A change with a new error does not go to the board. The tool also refuses a shape that
+    leaves a footprint or copper outside or in a cutout, a cutout that is not fully in the outline (make
+    it a notch), an outline that crosses itself, and a locked outline.
+
+    - A zone with the four corners of the box of the old outline gets the box of the new one. KiCad
+      fills only the copper that is on the board. The other zones stay.
+    - The footprints, the tracks and the texts do not move. The old cutouts stay.
+    - The path of the change (an open window, the save, an older format) is as in
+      change_board_outline.
+
+    Args:
+        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
+            or the project folder.
+        outline: The full new outline, for example {"corners": [[100, 50, 2], [140, 50, 2], [140, 70],
+            [130, 70], [130, 80], [100, 80, 2]]} or {"x": 120, "y": 70, "diameter": 40}. Empty: the
+            outline stays.
+        add_cutouts: The new cutouts, as the outline.
+        remove_cutouts: The IDs of cutouts to remove, from get_board_info.
+        test_only: Examine the change, and do not change the board.
+
+    Returns:
+        The state of the change, the old and the new shape, the ratsnest before and after, and the new
+        violations of the DRC. For a refused change also a PNG image of the errors.
+    """
+    try:
+        if not (outline or add_cutouts or remove_cutouts):
+            raise InputError("Give an outline or a cutout. Nothing changed.")
+        change = ShapeChange(
+            _form(outline) if outline else None,
+            tuple(map(_form, add_cutouts or [])),
+            tuple(remove_cutouts or []),
+        )
+        return await asyncio.to_thread(
+            _change_outline,
+            project,
+            lambda board: apply_shape(board, change),
+            off_board,
+            lambda shape: shape.text(),
+            test_only,
+        )
+    except Exception as error:
+        return error_answer(error, "Error changing the shape of the board")
 
 
 def _zone_table(zones: list[CopperZone]) -> str:

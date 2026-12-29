@@ -1,9 +1,9 @@
 """The change of the outline of a board that has footprints, tracks and zones.
 
 The tool changes only a rectangle, with rounded corners or not. KiCad keeps it as one rectangle, or
-as lines on its sides and arcs in its corners. An outline of a different form is the work of the
-user, and a rectangle would remove it. All other closed lines on Edge.Cuts are holes in the board:
-they stay.
+as lines on its sides and arcs in its corners. A rectangle would remove an outline
+of a different form (board_shape.py changes it). All other closed lines on Edge.Cuts are holes in the
+board: they stay.
 """
 
 import math
@@ -12,13 +12,10 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import NM, commit
+from .contour import CLOSE, Point
 from .new_board import Outline, check_outline, outline_item
 from .routing import fill_zones
 from .zones import copper_zones, zone_outline
-
-CLOSE = 0.01  # Two points of one outline, in mm. KiCad joins the ends of lines with this distance.
-
-Point = tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -45,14 +42,14 @@ def _point(place: Any) -> Point:
     return place.x / NM, place.y / NM
 
 
-def _edges(board: Any) -> list[Any]:
+def edges(board: Any) -> list[Any]:
     from kipy.proto.board.board_types_pb2 import BoardLayer
 
     return [shape for shape in board.get_shapes() if shape.layer == BoardLayer.BL_Edge_Cuts]
 
 
-def _places(shape: Any) -> list[Point]:
-    """Points of a shape that give its box."""
+def places_of(shape: Any) -> list[Point]:
+    """Points of a shape that give its box: the ends of a line, and also the middle of an arc."""
     from kipy.board_types import BoardArc, BoardCircle, BoardPolygon, BoardRectangle, BoardSegment
 
     if isinstance(shape, BoardRectangle):
@@ -86,10 +83,10 @@ def read_outline(board: Any) -> tuple[Outline, list[Any], list[Any]]:
     """
     from kipy.board_types import BoardArc, BoardRectangle, BoardSegment
 
-    shapes = _edges(board)
+    shapes = edges(board)
     if not shapes:
         raise InputError("The board has no outline on Edge.Cuts. Nothing changed.")
-    left, top, right, bottom = _box([place for shape in shapes for place in _places(shape)])
+    left, top, right, bottom = _box([place for shape in shapes for place in places_of(shape)])
     box = Outline(left, top, right - left, bottom - top)
 
     def sides(place: Point) -> set[str]:
@@ -98,13 +95,18 @@ def read_outline(board: Any) -> tuple[Outline, list[Any], list[Any]]:
         return {side for side, (a, b) in near.items() if _near(a, b)}
 
     for shape in shapes:
-        if isinstance(shape, BoardRectangle) and _box(_places(shape)) == (left, top, right, bottom):
+        if isinstance(shape, BoardRectangle) and _box(places_of(shape)) == (
+            left,
+            top,
+            right,
+            bottom,
+        ):
             radius = shape.proto.shape.rectangle.corner_radius.value_nm / NM
             others = [other for other in shapes if other is not shape]
             return replace(box, radius=radius), [shape], others
     lines, corners, others = [], [], []
     for shape in shapes:
-        ends = [sides(place) for place in (_places(shape)[0], _places(shape)[-1])]
+        ends = [sides(place) for place in (places_of(shape)[0], places_of(shape)[-1])]
         if isinstance(shape, BoardSegment) and ends[0] & ends[1]:
             lines.append(shape)
         elif isinstance(shape, BoardArc) and all(ends):
@@ -121,7 +123,7 @@ def read_outline(board: Any) -> tuple[Outline, list[Any], list[Any]]:
     ):
         raise InputError(
             "The outline of the board is not a rectangle, and the tool would remove its form. "
-            "Nothing changed. The user changes this outline in the board editor."
+            "Nothing changed. change_board_shape changes an outline of any form."
         )
     return replace(box, radius=radius), [*lines, *corners], others
 
@@ -149,18 +151,18 @@ def apply_outline(board: Any, change: OutlineChange) -> OutlineDone:
     if any(shape.locked for shape in shapes):
         raise InputError("The outline is locked. Nothing changed. Ask the user first.")
     right, bottom = new.left + new.width, new.top + new.height
-    for x, y in (place for shape in others for place in _places(shape)):
+    for x, y in (place for shape in others for place in places_of(shape)):
         if not (new.left < x < right and new.top < y < bottom):
             raise InputError(
                 f"A hole of the board (on Edge.Cuts, at {x:g}, {y:g}) does not stay in the new "
                 "outline. Nothing changed."
             )
     zones = copper_zones(board)
-    follow = [zone for zone in zones if _has_outline(zone, old)]
+    follow = [zone for zone in zones if has_outline(zone, old)]
     if any(zone.locked for zone in follow):
         raise InputError("A zone with the old outline is locked. Nothing changed. Ask the user.")
     for zone in follow:
-        zone.outline = zone_outline(_corners(new))
+        zone.outline = zone_outline(rectangle_of(new))
     with commit(board, "Change the board outline"):
         if isinstance(shapes[0], BoardRectangle):
             item = outline_item(new, shapes[0])
@@ -176,15 +178,15 @@ def apply_outline(board: Any, change: OutlineChange) -> OutlineDone:
     return OutlineDone(old, new, len(follow), len(zones) - len(follow))
 
 
-def _corners(outline: Outline) -> tuple[Point, ...]:
+def rectangle_of(outline: Outline) -> tuple[Point, ...]:
     left, top = outline.left, outline.top
     right, bottom = left + outline.width, top + outline.height
     return (left, top), (right, top), (right, bottom), (left, bottom)
 
 
-def _has_outline(zone: Any, outline: Outline) -> bool:
+def has_outline(zone: Any, outline: Outline) -> bool:
     points = [_point(node.point) for node in zone.outline.outline.nodes]
-    corners = _corners(outline)
+    corners = rectangle_of(outline)
     return len(points) == 4 and all(
         any(math.dist(point, corner) <= 0.1 for point in points) for corner in corners
     )

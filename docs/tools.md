@@ -40,6 +40,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `change_design_rules(project, minimums?, net_classes?, nets?, test_only?)` | Set the minimum rules, add or change net classes, and give the nets their class. The answer gives the violations that the new rules find |
 | `change_stackup(project, copper, dielectrics, finish?, impedance_control?, test_only?)` | Set the thickness of the copper and the layers between the copper. The board must be closed: the API of KiCad 11 cannot change a stackup |
 | `change_board_outline(project, left?, top?, width?, height?, corner_radius?, test_only?)` | Change the size, the place or the corners of a rectangular outline. A zone over the full board follows it |
+| `change_board_shape(project, outline?, add_cutouts?, remove_cutouts?, test_only?)` | An outline of any form (corners with a radius, notches, a circle), and cutouts in the board. A mounting hole is a component of the schematic, not a cutout |
 | `create_board(project, width, height, corner_radius?, copper_layers?, left?, top?)` | A new board for a project that has only a schematic: the layers and a rectangular outline |
 | `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |
@@ -116,8 +117,7 @@ The line "Source" of the answer of a tool that reads tells which one it is.
    connector.
 7. `run_drc` and `export_fabrication`.
 
-Not possible: an outline of a different form, rule areas (keepout), and texts on copper. Use the board
-editor.
+Not possible: texts on copper. Use the board editor.
 
 ## Changes
 

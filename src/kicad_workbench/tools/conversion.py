@@ -58,39 +58,17 @@ def _answer(project: Project, result: Conversion) -> str:
     return text + left
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def convert_project(project: str) -> str:
-    """Convert a project of KiCad 10 or older to the format of KiCad 11.
+    """Convert a full project of KiCad 10 or older to KiCad 11. KiCad 10 cannot open it after that.
 
-    KiCad 10 cannot open the project after that. Call this tool only when the user said that the
-    project moves to KiCad 11. A user who needs the project in KiCad 10 and 11 makes a copy of the
-    project folder first, and converts the copy.
-
-    KiCad converts all sheet files of the schematic, the board, and the symbol and footprint
-    libraries of the project tables that are in the project folder. It converts all of them or
-    nothing: after an error, the project has its files from before. The tool puts the old files
-    into a ZIP file in the project folder. To go back, the user unpacks it into the project folder.
-
-    Before the call, ask the user to save the project and to close it in KiCad (the schematic, the
-    board and the project manager). The tool checks this itself, and it refuses an open project
-    each time, also when the user said that it is closed. Then ask the user again. Do not go
-    around the check. The user can open the project again after the conversion.
-
-    The tool refuses a project with sheet files outside its folder. It does not convert libraries outside the project folder,
-    libraries with an old type (.lib, .mod), design blocks, and files that the project does not
-    use. KiCad 11 reads the older libraries.
-
-    The tool compares the components and the nets before and after. The board needs a new fill of
-    its zones: KiCad 11 puts the pads of holes with no plating on all copper layers, and the DRC
-    shows violations with the old fill.
+    Call it only when the user said that the project moves to KiCad 11. Who needs the two versions
+    converts a copy of the folder. The user must save and close the project first. The tool checks
+    this: when it refuses, ask the user again. A ZIP file in the project folder keeps the old
+    files.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-
-    Returns:
-        The number of the converted files, the path of the ZIP file with the old files, and the
-        next steps for the user.
+        project: The project folder, or a file of the project.
     """
     try:
         found, result = await asyncio.to_thread(_convert, project)

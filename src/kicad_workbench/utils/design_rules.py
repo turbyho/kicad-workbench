@@ -107,7 +107,9 @@ def read_rules(board: Any) -> DesignRules:
     members: dict[str, list[str]] = {}
     for net in nets:
         net_class = effective[net.name]
-        for name in net_class.constituents or [net_class.name]:
+        names = list(net_class.constituents or [net_class.name])
+        # KiCad adds the class Default to each net, for the sizes that its class does not have.
+        for name in [name for name in names if name != DEFAULT] or names:
             members.setdefault(name, []).append(shown_name(net.name))
     assignments = project.get_net_class_assignments()
     return DesignRules(

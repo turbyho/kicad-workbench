@@ -104,7 +104,7 @@ def test_the_rules_have_the_classes_with_their_nets():
     assert rules.minimums["track_width"] == 0.2
     assert rules.minimums["clearance"] == 0
     default, high = rules.classes
-    assert default.nets == ("GND", "/HV1", "/VPP/MCLR")
+    assert default.nets == ("GND", "/VPP/MCLR")
     assert high.sizes == {"clearance": 1, "via_diameter": 0.6, "via_drill": 0.3}
     assert high.nets == ("/HV1",)
     assert rules.patterns == (("/HV*", "HV"),)

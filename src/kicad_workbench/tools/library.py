@@ -53,7 +53,7 @@ def _score(name: str, words: list[str]) -> int:
     return 2 if all(word in entry for word in words) else 3
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def search_library(
     project: str,
     query: str,
@@ -63,23 +63,16 @@ async def search_library(
 ) -> str:
     """Find symbols or footprints in the libraries of KiCad and of the project.
 
-    KiCad reads all libraries of the global tables and of the project tables. Search here before
-    you draw a new item: a part of the libraries of KiCad needs only the check against the
-    datasheet.
+    Search here before you draw a new item.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the project
-            folder.
-        query: Words that must all be in the library ID, the description or the keywords, for example
-            "ams1117 3.3" or "QFN 32 5x5mm 0.5mm". Upper case and lower case are equal. "" with a
+        project: The project folder, or a file of the project.
+        query: Words that must all be in the name, the description or the keywords ("QFN 32
+            5x5mm 0.5mm"). Use the terms of KiCad: TerminalBlock, PinHeader, 0603. "" with a
             library: all its items.
         kind: "symbol" or "footprint".
-        library: Only this library. Empty: all.
-        start: The first row of the answer. One answer has up to 50 rows.
-
-    Returns:
-        The library IDs with their description. A symbol has its default footprint, a footprint
-        the number of its pads. The matches in the name come first.
+        library: Only this library.
+        start: The first row; one answer has up to 50.
     """
 
     def search() -> str:
@@ -87,7 +80,7 @@ async def search_library(
         if not words and not library:
             raise InputError("Give words to search, or a library.")
         found = find_any_project(project)
-        rows, total = [], 0
+        rows, total, alone = [], 0, Counter()
         with open_libraries(project_file(found), kind) as kicad:
             if library and library not in {row.nickname for row in table_rows(kicad, kind)}:
                 raise InputError(f"The library tables have no {kind} library {library!r}.")
@@ -100,12 +93,17 @@ async def search_library(
                     description, tags = item.attributes.description, item.attributes.keywords
                     last = str(sum(part.type_url.endswith(".Pad") for part in item.items))
                 text = f"{lib_id} {description} {tags}".casefold()
-                if all(word in text for word in words):
+                there = {word for word in words if word in text}
+                alone.update(there)
+                if there == set(words):
                     score = _score(lib_id, words) if words else 0
                     rows.append((score, natural_key(lib_id), [lib_id, description, last]))
         rows.sort(key=lambda row: row[:2])
         titles = ["Library ID", "Description", "Footprint" if kind == "symbol" else "Pads"]
         answer = page(titles, [row[2] for row in rows], total, kind, start, SEARCH_LIMIT)
+        if not rows and words:
+            numbers = ", ".join(f"{word}: {alone[word]}" for word in dict.fromkeys(words))
+            answer += f"\n\nThe matches of each word alone: {numbers}. Leave out a word."
         return f"# {kind.capitalize()}s: {query or library}\n\n{_source(found)}\n\n{answer}"
 
     try:
@@ -153,6 +151,9 @@ def footprint_answer(footprint: LibraryFootprint) -> str:
         f"- Keywords: {footprint.keywords or '(none)'}",
         f"- 3D models: {', '.join(footprint.models) or '(none)'}",
     ]
+    if footprint.courtyard:
+        box = ", ".join(number(value) for value in footprint.courtyard)
+        lines.append(f"- Courtyard from the anchor (left, top, right, bottom): {box} mm")
     if not footprint.layers & {"F.CrtYd", "B.CrtYd"}:
         lines.append("- ⚠️ No courtyard: the DRC cannot find parts that are too near")
     openings = Counter(
@@ -212,34 +213,33 @@ def pictures(kind: Kind, library: Path, name: str, units: int = 1) -> list[Image
     return [Image(data=png, format="png") for png in drawn if png]
 
 
+def with_pictures(images: list[Image], text: str) -> list[Image | str] | str:
+    """The answer of a tool. FastMCP sends a list with no picture as JSON, not as a text."""
+    return [*images, text] if images else text
+
+
 def _path(kicad: Any, kind: Kind, library: str) -> Path:
     # The row of the project comes before a global row with the same name.
     rows = [row for row in table_rows(kicad, kind) if row.nickname == library]
     return Path(rows[0].uri)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def get_library_symbol(
     project: str, lib_id: str, picture: bool = True
 ) -> list[Image | str] | str:
-    """Read one symbol of a library: its fields, its pins and a picture.
+    """Give one symbol of a library: its fields, its pins and a picture.
 
-    Compare each pin with the pin table of the datasheet before you use a symbol for a part: also
-    a symbol of the KiCad libraries can have an error, or be for an other package.
+    Compare the pins with the datasheet before you use it: a library can have an error, or an other
+    package.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the project
-            folder.
-        lib_id: The library ID, for example "Regulator_Linear:AMS1117-3.3".
+        project: The project folder, or a file of the project.
+        lib_id: For example "Regulator_Linear:AMS1117-3.3".
         picture: False: only the text.
-
-    Returns:
-        The picture of each unit (up to four), the fields, the footprint filters, the pins with
-        their types, and the comparison of the pins with the pads of the default footprint. The
-        symbol "~" as a name of a pin is no name.
     """
 
-    def read() -> list[Image | str]:
+    def read() -> list[Image | str] | str:
         found = find_any_project(project)
         library, name = split_id(lib_id)
         with open_libraries(project_file(found), "symbol", "footprint") as kicad:
@@ -256,7 +256,7 @@ async def get_library_symbol(
                 f"\n\n⚠️ The library {library} has derived symbols with no parent: {names}. They "
                 "have no pins, and kicad-cli cannot load the library. Tell the user."
             )
-        return [*(pictures("symbol", path, name, symbol.units) if picture else []), text]
+        return with_pictures(pictures("symbol", path, name, symbol.units) if picture else [], text)
 
     try:
         return await asyncio.to_thread(read)
@@ -264,37 +264,29 @@ async def get_library_symbol(
         return error_answer(error, "Error reading the symbol")
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def get_library_footprint(
     project: str, lib_id: str, picture: bool = True
 ) -> list[Image | str] | str:
-    """Read one footprint of a library: its pads, its 3D models and a picture.
+    """Give one footprint of a library: its pads, its 3D models and a picture.
 
-    Compare the pads with the recommended land pattern of the datasheet before you use a footprint
-    for a part: the number of the pads, the pitch, the sizes, the exposed pad and the place of
-    pad 1.
+    Compare the pads with the land pattern of the datasheet before you use it: a library can have
+    an error.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the project
-            folder.
-        lib_id: The library ID, for example "Package_TO_SOT_SMD:SOT-223-3_TabPin2".
+        project: The project folder, or a file of the project.
+        lib_id: For example "Package_TO_SOT_SMD:SOT-223-3_TabPin2".
         picture: False: only the text.
-
-    Returns:
-        The picture, the properties and the pads: type, shape, center, size, drill and layers.
-        The coordinates are in mm from the anchor, Y downwards. The size is the size before the
-        rotation of the pad. A pad with no number is a hole or has only paste or mask. The
-        openings with only solder paste are in one line, not in the table.
     """
 
-    def read() -> list[Image | str]:
+    def read() -> list[Image | str] | str:
         found = find_any_project(project)
         library, name = split_id(lib_id)
         with open_libraries(project_file(found), "footprint") as kicad:
             footprint = footprint_of(lib_id, read_item(kicad, "footprint", lib_id))
             path = _path(kicad, "footprint", library)
         text = f"# {lib_id}\n\n{_source(found)}\n\n{footprint_answer(footprint)}"
-        return [*(pictures("footprint", path, name) if picture else []), text]
+        return with_pictures(pictures("footprint", path, name) if picture else [], text)
 
     try:
         return await asyncio.to_thread(read)
@@ -316,31 +308,20 @@ def written_text(written: Written, action: str) -> str:
     return "\n".join([*lines, *(f"- {note}" for note in written.notes)])
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def copy_to_project_library(
     project: str, lib_id: str, library: str, kind: Literal["symbol", "footprint"] = "symbol"
 ) -> str:
-    """Copy a symbol or a footprint of a library into a library of the project.
+    """Copy a symbol or a footprint of a library into a library of the project, for a change or to
+    keep it.
 
-    The project then has its own copy: an update of the KiCad libraries does not change it, and the
-    user can change it. KiCad writes the library. A derived symbol gets its parents too: with no
-    parent, KiCad cannot load the library.
-
-    The user can keep the windows of the schematic and of the board open. The tool refuses a library
-    that has an item open in the symbol editor or the footprint editor, a library or a project in
-    the format of KiCad 10 or older, and an item with the same name. The placed components of the
-    schematic keep their library ID.
+    Placed components keep their old library ID.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the project
-            folder.
-        lib_id: The library ID of the source, for example "Regulator_Linear:AMS1117-3.3".
-        library: The name of the library of the project. When the project does not have it, the
-            tool makes it in the project folder.
+        project: The project folder, or a file of the project.
+        lib_id: The source, for example "Regulator_Linear:AMS1117-3.3".
+        library: The library of the project. The tool makes a new one.
         kind: "symbol" or "footprint".
-
-    Returns:
-        The library that has the item now, and the parents that came with it.
     """
 
     def copy() -> str:

@@ -80,7 +80,7 @@ def _step(
     )
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def export_step(
     project: str,
     output_folder: str = "export",
@@ -88,33 +88,18 @@ async def export_step(
     origin: list[float] | None = None,
     include_dnp: bool = False,
 ) -> str:
-    """Make a STEP file of a board with its components, for the design of an enclosure in a CAD
-    program.
+    """Make a STEP file of a board with its components, for the design of an enclosure.
 
-    KiCad makes the file, and the board does not change. When a window has the board open, the file
-    also has its changes that are not saved: the line "Source" tells it. The file has the body of the
-    board with its holes and cutouts, and the 3D models of the components. It has no copper and no
-    silkscreen.
-
-    KiCad gives no message when it does not find a 3D model: the component is then not in the file.
-    The tool compares the file with the board and lists these components. Read this list: a
-    connector or a module that is not there makes a wrong enclosure. The size of a body comes from
-    the 3D model, not from the datasheet.
+    Read the list of the components that are not in the file: a missing connector makes a wrong
+    enclosure (set_component_model gives a model).
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        output_folder: The folder for the file. The tool makes the last folder of the path, and it
-            replaces its file of an earlier export. A relative path starts at the project folder.
-        variant: The name of a variant of the board. Empty: the default variant.
-        origin: The zero point of the file as a place [x, y] on the board, in mm from the top left
-            corner of the page, Y downwards. Empty: the lower left corner of the board, thus all
-            places on the board are positive in the CAD program.
-        include_dnp: True: the file also has the components with DNP.
-
-    Returns:
-        The path of the file, the place of the board in it, the number of the components, and the
-        components that are not in the file with the reason.
+        project: The project folder, or a file of the project.
+        output_folder: A relative path starts at the project folder.
+        variant: Default: the default variant.
+        origin: The zero point [x, y] on the board of KiCad. Default: the lower left corner
+            of the board.
+        include_dnp: Also the components with DNP.
     """
     try:
         return await asyncio.to_thread(_step, project, output_folder, variant, origin, include_dnp)
@@ -139,32 +124,20 @@ def _pdf(project: str, folder: str, variant: str, black_and_white: bool) -> str:
     )
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def export_schematic_pdf(
     project: str,
     output_folder: str = "export",
     variant: str = "",
     black_and_white: bool = False,
 ) -> str:
-    """Make a PDF file of the full schematic, to give it to an other person.
-
-    KiCad makes the file, and the schematic does not change. When a window has the schematic open,
-    the file also has its changes that are not saved: the line "Source" tells it. The file has one
-    page for each sheet, in the size of the sheet, with the frame and the title block. A click on a
-    sheet or a component opens its page or its fields, when the PDF program can do it.
-
-    Before you give the file away, look at the title block (view_schematic) and run the ERC
-    (run_erc): this tool does not examine them.
+    """Make a PDF file of the full schematic, one page for each sheet.
 
     Args:
-        project: The path of the schematic, the project file (.kicad_pro) or the project folder.
-        output_folder: The folder for the file. The tool makes the last folder of the path, and it
-            replaces its file of an earlier export. A relative path starts at the project folder.
-        variant: The name of a variant of the schematic. Empty: the default variant.
-        black_and_white: True: no colors, for a printer.
-
-    Returns:
-        The path of the file and the number of its pages.
+        project: The project folder, or a file of the project.
+        output_folder: A relative path starts at the project folder.
+        variant: Default: the default variant.
+        black_and_white: For a printer.
     """
     try:
         return await asyncio.to_thread(_pdf, project, output_folder, variant, black_and_white)

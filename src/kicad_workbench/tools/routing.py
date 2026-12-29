@@ -41,29 +41,17 @@ class RemovalInput(TypedDict, total=False):
     region: list[float]
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def list_copper(
     project: str, region: list[float] | None = None, match: str = "", start: int = 1
 ) -> str:
-    """List the pads, the tracks and the vias of a board with their places, to plan a path.
-
-    The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
-    get_board_info). It does not give the zones: route_tracks fills them again after a change, and a
-    zone of a different net then makes room for the track.
+    """List the pads, the tracks and the vias of a board with their exact places, to plan a path.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        region: The part of the board in mm: [left, top, width, height]. An item counts when its box
-            touches the region. Empty: the full board.
-        match: Only the items of this net, or this pad ("U3.4"). It must match the full text; * is
-            any text and ? is one character. Upper case and lower case are equal. Empty: all.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        A table with the item, its net, its copper layers, its place (the center, the two ends of a
-        track, or the start, the middle and the end of an arc), its width or its size, and its box [left, top, right, bottom] in mm. The box
-        includes the rotation of a pad.
+        project: The project folder, or a file of the project.
+        region: Only the items that touch [left, top, width, height] in mm.
+        match: Only this net or pad ("U3.4"); * and ? are wildcards.
+        start: The first row; one answer has up to 200.
     """
 
     def read() -> str:
@@ -160,60 +148,28 @@ async def route_tracks(
     remove: list[RemovalInput] | None = None,
     test_only: bool = False,
 ) -> list[Image | str] | str:
-    """Add the tracks and the vias of your paths to a board, and remove tracks.
+    """Add the tracks and the vias of your paths, and remove tracks.
 
-    You plan the path, and KiCad examines it. The tool makes the change on a copy of the board
-    first, fills the zones and runs the DRC with all rules of the project. A path with a new error
-    does not go to the board: the answer gives each error with its place, and a picture
-    of the wrong path. Thus an attempt is cheap, and a wrong path is no damage.
+    You plan the path (view_board, list_copper), and KiCad examines it on a copy of the board: a
+    new error of the DRC refuses it, and the answer shows the place in a picture. Thus an attempt
+    is cheap.
 
-    How to route:
-
-    1. Look at the board (view_board, get_ratsnest) and get the exact places (list_copper).
-    2. Start with the supplies and the critical signals (RF, clocks, fast buses, sensitive analog
-       nodes). They show if the placement is good. When they need long ways or many vias, move
-       the parts (move_footprints) before you route the rest.
-    3. Route some nets in one call. Then look at the picture. When a net is in the way, remove it
-       and route it again: "remove" and "routes" of one call are one change.
-
-    Use segments of 0, 45 or 90 degrees, and no acute angles. Select the width of a supply from its
-    current, not from the net class.
-
-    - A window that has the board open gets the change, and the user saves it. With no window, the
-      tool saves the board.
-    - The tool fills all zones, as the key B of KiCad. In a window, this is one more step of
-      Ctrl+Z.
-    - A warning does not stop the change, for example "track_dangling" for a path that ends at no
-      pad.
-    - A net can lose connections, for example when a track cuts a ground zone: the answer tells it.
-      Route the track on a different way, or connect the parts of the zone with vias.
-    - KiCad does not give each conflict of a track at the same time. Thus the next attempt can show
-      an error at an other place of the same track.
-    - A point with a layer as the only point of a path is a single via, for example to connect a
-      ground zone of the two sides: {"net": "GND", "layer": "B.Cu", "points": [[186, 104, "F.Cu"]]}.
-    - Locked tracks stay. A violation that the user excluded comes back when you remove its track or
-      via and route it again: the exclusion is for the old item.
-
-    The tool refuses a board in the format of KiCad 10 or older (ask the user if the project moves
-    to KiCad 11: convert_project).
+    Route the supplies and the critical signals (RF, clocks, fast buses) first. When they need long
+    ways, move the parts. To route a net again, use remove and routes in one call. Use angles of 45
+    or 90 degrees, and take the width of a supply from its current. The answer names nets that lost
+    connections, for example a ground zone that a track cuts. A via to a plane that is not there yet
+    gives the warning via_dangling until change_zones.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        routes: The paths, for example {"net": "+12V", "layer": "B.Cu", "width": 1, "points":
-            ["J5.1", [183.5, 89], [183.5, 101], "C3.2"]}. A point is a pad, or [x, y] in mm from
-            the top left corner of the page, Y downwards. A point [x, y, "F.Cu"] makes a through
-            via, and the path continues on that layer. The width, via_diameter and via_drill are in
-            mm; their default is the net class.
-        remove: The copper to remove, for example {"net": "+12V", "region": [180, 85, 10, 20]}. With
-            no region: all tracks and vias of the net. A track counts when its two ends are in the
-            region.
-        test_only: Examine the change, and do not change the board. Use it to compare two paths.
-
-    Returns:
-        The state of the change, the ratsnest before and after (for a path that did not go to the
-        board: with that path), and the new violations of the DRC. For a refused path also a PNG
-        image of the path and the errors.
+        project: The project folder, or a file of the project.
+        routes: For example {"net": "+12V", "layer": "B.Cu", "width": 1, "points": ["J5.1",
+            [183.5, 89], [183.5, 101], "C3.2"]}. A point is a pad or [x, y] (give [x, y] when a
+            footprint has more than one pad with the number, as a SOT-223). [x, y, "F.Cu"]
+            makes a via, and the path continues on that layer; as the only point, it is a
+            single via. Default sizes: the net class.
+        remove: For example {"net": "+12V", "region": [180, 85, 10, 20]}. No region: the
+            full net. A track counts when its two ends are in the region.
+        test_only: Examine the change, and do not make it.
     """
     try:
         change = Change(

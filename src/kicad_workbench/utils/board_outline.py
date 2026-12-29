@@ -66,7 +66,7 @@ def places_of(shape: Any) -> list[Point]:
     raise InputError("The outline has a curve that the tool cannot change. Nothing changed.")
 
 
-def _box(points: list[Point]) -> tuple[float, float, float, float]:
+def box_of(points: list[Point]) -> tuple[float, float, float, float]:
     xs, ys = [x for x, _ in points], [y for _, y in points]
     return min(xs), min(ys), max(xs), max(ys)
 
@@ -86,7 +86,7 @@ def read_outline(board: Any) -> tuple[Outline, list[Any], list[Any]]:
     shapes = edges(board)
     if not shapes:
         raise InputError("The board has no outline on Edge.Cuts. Nothing changed.")
-    left, top, right, bottom = _box([place for shape in shapes for place in places_of(shape)])
+    left, top, right, bottom = box_of([place for shape in shapes for place in places_of(shape)])
     box = Outline(left, top, right - left, bottom - top)
 
     def sides(place: Point) -> set[str]:
@@ -95,7 +95,7 @@ def read_outline(board: Any) -> tuple[Outline, list[Any], list[Any]]:
         return {side for side, (a, b) in near.items() if _near(a, b)}
 
     for shape in shapes:
-        if isinstance(shape, BoardRectangle) and _box(places_of(shape)) == (
+        if isinstance(shape, BoardRectangle) and box_of(places_of(shape)) == (
             left,
             top,
             right,

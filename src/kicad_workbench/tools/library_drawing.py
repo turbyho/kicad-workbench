@@ -24,7 +24,14 @@ from ..utils.library_edit import add_item, check_name
 from ..utils.library_reader import open_libraries, project_file
 from ..utils.symbol_drawing import NewPin, NewSymbol, check_symbol, symbol_text
 from ..utils.tool_errors import error_answer
-from .library import compared, footprint_answer, pictures, symbol_answer, written_text
+from .library import (
+    compared,
+    footprint_answer,
+    pictures,
+    symbol_answer,
+    with_pictures,
+    written_text,
+)
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -88,7 +95,7 @@ class PadInput(TypedDict, total=False):
     dy: float
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def create_symbol(
     project: str,
     library: str,
@@ -102,51 +109,32 @@ async def create_symbol(
     footprint_filters: list[str] | None = None,
     replace: bool = False,
 ) -> list[Image | str] | str:
-    """Draw a new symbol from the datasheet of a part, into a library of the project.
+    """Draw a new symbol from a datasheet into a library of the project.
 
-    First look if a library has the part (search_library): then copy it (copy_to_project_library).
-    For a new symbol, read each pin from the page image of the datasheet, not from its text: the
-    number, the name and the type, for the correct package. Do not guess a pin. After the call,
-    compare the table of the answer with the datasheet again, pin by pin, and show the user the
-    picture.
-
-    The tool draws a rectangle with the pins on its sides, on the grid of 2.54 mm. Good order: the
-    supplies at the top, the grounds at the bottom, the inputs at the left, the outputs at the
-    right, and the pins of one interface together with a gap before them. A part with many pins
-    can have more than one unit, for example one unit for the supplies.
-
-    KiCad writes the library. The open windows and the refused cases are as with
-    copy_to_project_library.
+    Use search_library first. Read each pin from the page image of the datasheet for the correct
+    package, and compare the answer with it again. Order: supplies at the top, grounds at the
+    bottom, inputs at the left, outputs at the right.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the project
-            folder.
-        library: The library of the project. The tool makes a new one in the project folder.
-        name: The name of the symbol, usually the part number. It is also the Value.
-        reference: The letters of the reference, for example "U", "J" or "Q".
-        pins: The pins, for each side from the top to the bottom or from the left to the right:
-            {"number": "1", "name": "VDD", "type": "power_in", "side": "top"}. Optional: unit
-            (from 1), shape ("inverted", "clock", "inverted_clock"), hidden, gap (one free place
-            before the pin). Write an inverted signal as "~{RESET}". A supply pin is "power_in", also
-            a ground. A pin that must stay open is "no_connect", a pin with no inner connection
-            "free". One pin for more than one pad has the number "[5,9,12-14]": use it for the
-            grounds and the supplies that have the same name.
-        description: What the part is, for the search, with its package, for example "500mA
-            low-dropout regulator, 3.3V, SOT-23-5".
-        datasheet: The URL of the datasheet.
-        footprint: The library ID of the default footprint. The answer compares its pads with the
-            pins.
+        project: The project folder, or a file of the project.
+        library: The library of the project. The tool makes a new one.
+        name: Usually the part number. It is also the Value.
+        reference: The letters, for example "U".
+        pins: For each side in sequence: {"number": "1", "name": "VDD", "type": "power_in",
+            "side": "top"}. Optional: unit, shape ("inverted", "clock", "inverted_clock"),
+            hidden, gap (a free place before the pin). An inverted signal is "~{RESET}".
+            Supplies and grounds are "power_in"; a pin that must stay open is "no_connect",
+            one with no inner connection "free". One pin for more pads: "[5,9,12-14]".
+        description: The part and its package.
+        datasheet: The URL.
+        footprint: The library ID. The answer compares its pads with the pins.
         keywords: Words for the search.
-        footprint_filters: Patterns for the choice of a footprint, for example ["SOIC*3.9x4.9mm*"].
-        replace: True replaces a symbol with the same name. Ask the user before you replace a symbol
-            that is not from this work.
-
-    Returns:
-        The picture of each unit (up to four), the fields and the pins as KiCad reads them from the
-        library, and the comparison with the pads of the footprint.
+        footprint_filters: For example ["SOIC*3.9x4.9mm*"].
+        replace: Replace the symbol with this name. Ask the user when it is not from your
+            work.
     """
 
-    def create() -> list[Image | str]:
+    def create() -> list[Image | str] | str:
         found = find_any_project(project)
         symbol = NewSymbol(
             name=name,
@@ -167,7 +155,9 @@ async def create_symbol(
                 check = f"\n\n{compared(kicad, written.item)}"
         text = f"{written_text(written, 'New symbol')}\n\n{symbol_answer(written.item)}{check}"
         text += "\n\nCompare each pin with the pin table of the datasheet."
-        return [*pictures("symbol", written.target.path, name, written.item.units), text]
+        return with_pictures(
+            pictures("symbol", written.target.path, name, written.item.units), text
+        )
 
     try:
         return await asyncio.to_thread(create)
@@ -215,7 +205,7 @@ def _dimensions(footprint: NewFootprint) -> str:
     return text
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def create_footprint(
     project: str,
     library: str,
@@ -229,56 +219,37 @@ async def create_footprint(
     model: str = "",
     replace: bool = False,
 ) -> list[Image | str] | str:
-    """Draw a new footprint from the datasheet of a part, into a library of the project.
+    """Draw a new footprint from a datasheet into a library of the project.
 
-    First look if a library has the package (search_library): most standard packages are there. For a
-    new footprint, use the recommended land pattern of the datasheet. Read each dimension from the
-    page image, not from its text. The drawing must be the top view: the bottom view has the pads
-    mirrored. When the datasheet has no land pattern, or a dimension is not clear, ask the user. Do
-    not guess: a wrong footprint makes the board useless. After the call, compare the dimensions of
-    the answer with the drawing again, and show the user the picture.
-
-    The tool draws the pads as you give them, and it adds the outline of the body on the fabrication
-    layer (with a cut corner at pad 1), the silkscreen with a distance to the pads and a dot at pad
-    1, and the courtyard.
-
-    KiCad writes the library. The open windows and the refused cases are as with
-    copy_to_project_library.
+    Use search_library first. Read the recommended land pattern from the page image of the
+    datasheet, in the top view. When a dimension is not clear, ask the user. Compare the answer
+    with the drawing again. The tool adds the body outline, the silkscreen, the mark of pad 1 and
+    the courtyard.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the project
-            folder.
-        library: The library of the project. The tool makes a new one in the project folder.
-        name: The name of the footprint, for example "QFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm".
-        pads: The pads. x and y are the center in mm from the center of the body, Y downwards:
-            {"number": "1", "x": -2.7, "y": -1.905, "width": 1.5, "height": 0.6}. A row of equal
-            pads: add count and the step dx or dy, and the number increases by one, for example
-            {"number": "1", ..., "count": 4, "dy": 1.27}. A negative step is possible. Optional:
-            shape ("roundrect" is the default of an SMD pad, "circle" of a pad with a drill),
-            rotation in degrees, drill (a diameter, or [width, height] for a slot), plated: false
-            for a hole with no copper (number ""), paste (the part of the area that gets solder
-            paste, from 0 to 1; for an exposed pad 0.5 to 0.8, as the datasheet tells).
-            paste_openings, when the datasheet shows more than one opening in a pad: {"columns": 2,
-            "rows": 2, "width": 0.58, "height": 0.72, "dx": 0.86, "dy": 1.0}. dx and dy are the
-            distances of the centers. The directions are as the width and the height of the pad:
-            a pad that is turned by exchanged sizes needs exchanged openings too.
-        body: The width and the height of the body in mm.
-        description: The package and its dimensions, and the source (document and page).
+        project: The project folder, or a file of the project.
+        library: The library of the project. The tool makes a new one.
+        name: For example "QFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm".
+        pads: Centers in mm from the center of the body, Y downwards: {"number": "1", "x":
+            -2.7, "y": -1.905, "width": 1.5, "height": 0.6}. A row: add count and dx or dy;
+            the number increases. Optional: shape, rotation, drill (diameter, or [width,
+            height] of a slot), plated (false: a hole with no copper, number ""), paste (the
+            part of the area with paste, 0 to 1), paste_openings {"columns": 2, "rows": 2,
+            "width": 0.58, "height": 0.72, "dx": 0.86, "dy": 1.0} (dx, dy: distances of the
+            centers).
+        body: [width, height] in mm.
+        description: The package, its dimensions, and the source (document and page).
         keywords: Words for the search.
-        courtyard: The distance of the courtyard to the pads and the body in mm. The rules of the
-            KiCad libraries: 0.25 (0.15 for a body smaller than 1.5 mm), this is the default. Give
-            0.5 for a connector, a crystal or a canned capacitor, and 1 for a BGA.
-        mask_margin: How much the opening of the solder mask is larger than the pad, on each side,
-            when the datasheet gives it. Empty: the rule of the board.
+        courtyard: The distance to the pads and the body in mm. Default 0.25; 0.5 for a
+            connector or a crystal, 1 for a BGA.
+        mask_margin: The mask opening beyond the pad on each side in mm, when the datasheet
+            gives it.
         model: The path of a 3D model, for example "${KIPRJMOD}/lib/part.step".
-        replace: True replaces a footprint with the same name. Ask the user before you replace a
-            footprint that is not from this work.
-
-    Returns:
-        The picture, the dimensions to compare, and the pads as KiCad reads them from the library.
+        replace: Replace the footprint with this name. Ask the user when it is not from your
+            work.
     """
 
-    def create() -> list[Image | str]:
+    def create() -> list[Image | str] | str:
         found = find_any_project(project)
         if len(body) != 2:
             raise InputError("The body has 2 numbers: width, height.")
@@ -300,7 +271,7 @@ async def create_footprint(
             f"{footprint_answer(written.item)}\n\nCompare the pads with the land pattern of the "
             "datasheet, also the place of pad 1 in the top view."
         )
-        return [*pictures("footprint", written.target.path, name), text]
+        return with_pictures(pictures("footprint", written.target.path, name), text)
 
     try:
         return await asyncio.to_thread(create)

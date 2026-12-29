@@ -48,7 +48,7 @@ def _settings(stackup: Stackup) -> str:
     return f"finish: {stackup.finish or 'none'}, controlled impedance: {control}"
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def change_stackup(
     project: str,
     copper: list[float],
@@ -57,39 +57,21 @@ async def change_stackup(
     impedance_control: bool | None = None,
     test_only: bool = False,
 ) -> str:
-    """Set the stackup of a board: the thickness of the copper, and the layers between the copper.
+    """Set the stackup of a board: the thickness of the copper, and the dielectric layers.
 
-    The stackup and the width of a track give its impedance. Take all values from the stackup of
-    the manufacturer that makes the board: do not guess them. Then calculate the width and the gap
-    of the RF tracks and of the differential pairs again, and set them with change_design_rules.
-    The tool calculates no impedance.
-
-    - The tool sets all copper and dielectric layers in one call. The number of the copper layers
-      does not change. The silkscreen, the solder mask and its color stay.
-    - The thickness of the board becomes the sum of the stackup, with the solder mask.
-    - The API of KiCad 11 cannot change a stackup. Thus the tool writes the board file, in the
-      documented format. KiCad reads and saves a copy first, and all other data must stay the same.
-    - The board must be closed: the tool refuses a board that a window has open.
-
-    The tool refuses a board in the format of KiCad 10 or older.
+    Take all values from the stackup of the manufacturer. Then calculate the width of RF tracks and
+    the gap of differential pairs again (the tool does not), and set them with change_design_rules.
+    The board must be closed in KiCad.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        copper: The thickness of each copper layer in mm, from the top to the bottom, for example
-            [0.035, 0.0152, 0.0152, 0.035].
-        dielectrics: The layers between the copper layers, from the top to the bottom, for example
-            {"type": "prepreg", "thickness": 0.2104, "epsilon_r": 4.4, "material": "7628"}. The
-            default of loss_tangent is 0.02, and of material "FR4". For two sheets of prepreg
-            between two copper layers, give the sum of their thickness.
-        finish: The copper finish, for example "ENIG" or "HAL lead-free". Empty: no change.
-        impedance_control: True for a board that needs a controlled impedance: only then the job
-            file of the Gerber export tells the manufacturer the epsilon r and the loss tangent.
-            Empty: no change.
-        test_only: Examine the change, and do not change the board.
-
-    Returns:
-        The state of the change, and the old and the new stackup.
+        project: The project folder, or a file of the project.
+        copper: The thickness of each copper layer in mm, from the top.
+        dielectrics: From the top, for example {"type": "prepreg", "thickness": 0.2104,
+            "epsilon_r": 4.4, "material": "7628"}. Give two sheets of prepreg as their sum.
+        finish: For example "ENIG" or "HAL lead-free".
+        impedance_control: True writes epsilon r and the loss tangent into the job file for
+            the manufacturer.
+        test_only: Examine the change, and do not make it.
     """
 
     def change() -> str:

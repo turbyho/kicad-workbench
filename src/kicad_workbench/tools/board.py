@@ -96,27 +96,13 @@ def _statistics(info: BoardInfo) -> list[str]:
     ]
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def get_board_info(project: str) -> str:
-    """Give the size, the layers, the numbers of the items and the minimum rules of a board.
-
-    The tool reads the board through KiCad 11 and changes nothing. When a window of KiCad has the
-    board open and its API is on, the result has the changes that are not saved. Else the result
-    is the state of the file. The line "Source" tells which one it is.
-
-    The tool does no DRC: it does not tell if the board is fully routed or correct. The smallest
-    clearance and widths of the statistics are those that KiCad finds on the board. The minimum
-    rules are the limits of the board setup, and a rule with 0 is not set. A net class or a custom
-    rule can have a larger limit.
+    """Give the size, the outline, the layers, the stackup, the statistics, the minimum rules and
+    the title block of a board.
 
     Args:
-        project: The path of the board, the project file (.kicad_pro), the schematic or the
-            project folder.
-
-    Returns:
-        The statistics of KiCad, the minimum rules, the title block, the outline and the
-        cutouts with their IDs (as change_board_shape gets them), the stackup, and the variants of the board
-        (the schematic has its own list of variants).
+        project: The project folder, or a file of the project.
     """
 
     def read(board: Any) -> str:
@@ -150,29 +136,15 @@ async def get_board_info(project: str) -> str:
     return await _answer(project, read)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def list_footprints(project: str, match: str = "", start: int = 1) -> str:
-    """List the footprints of a board with their positions.
-
-    The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
-    get_board_info). The positions are in millimeters from the top left corner of the page, and Y
-    increases downwards, as in the board editor. A position file can have an other origin and an
-    other sign of Y. The rotation is in degrees, counterclockwise.
-
-    A footprint with no symbol (a mounting hole, a logo) can have an empty reference, or the same
-    reference as an other one. The marks are those of the default variant.
+    """List the footprints of a board with their side, position, rotation and marks (locked, DNP).
 
     Args:
-        project: The path of the board, the project file (.kicad_pro), the schematic or the
-            project folder.
-        match: Only the footprints with this reference, value or footprint name, or on this side
-            ("front", "back"). It must match the full text; * is any text and ? is one character
-            ("R*", "*0603*"). Upper case and lower case are equal. Empty: all footprints.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        A table with the reference, the value, the footprint, the side, the position, the
-        rotation and the marks (locked, DNP, not in BOM, not in position files, not in schematic).
+        project: The project folder, or a file of the project.
+        match: Only this reference, value, footprint name or side ("front", "back"); * and ?
+            are wildcards ("R*", "*0603*").
+        start: The first row; one answer has up to 200.
     """
 
     def read(board: Any) -> str:
@@ -189,25 +161,15 @@ async def list_footprints(project: str, match: str = "", start: int = 1) -> str:
     return await _answer(project, read)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def get_footprint(project: str, reference: str) -> str:
     """Give one footprint of a board: its position, its fields, and its pads with their nets.
 
-    The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
-    get_board_info; the positions: see list_footprints). The fields and the nets are those of the
-    board. They are different from the schematic when the user did not update the board from the
-    schematic (get_component gives the schematic).
+    The data is that of the board. get_component gives the schematic.
 
     Args:
-        project: The path of the board, the project file (.kicad_pro), the schematic or the
-            project folder.
-        reference: The reference, for example "U3". When more than one footprint has it, the
-            answer has all of them.
-
-    Returns:
-        The data and the fields of the footprint, its differences in the variants of the board,
-        and a table with the number, the net, the position, the size, the drill and the layers of
-        each pad. The size is that of the first copper layer, before the rotation of the pad.
+        project: The project folder, or a file of the project.
+        reference: For example "U3".
     """
 
     def read(board: Any) -> str:
@@ -250,29 +212,19 @@ def _footprint_text(board: Any, footprint: Footprint) -> str:
     )
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def list_board_nets(project: str, match: str = "", start: int = 1) -> str:
-    """List the nets of a board with their copper: tracks, length, widths, layers, vias, zones.
+    """List the nets of a board with their class, pads, track length, widths, layers, vias and
+    zones.
 
-    The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
-    get_board_info). The length is the sum of all tracks of the net in millimeters. It is not the
-    length of the path between two pads, and it has no height of the vias. A net with tracks is
-    not always complete: only a DRC finds the connections that are missing.
-
-    list_nets gives the nets of the schematic with their pins.
+    The length is the sum of all tracks of the net, not the path between two pads. A net with
+    tracks can still have missing connections: run_drc and get_ratsnest find them.
 
     Args:
-        project: The path of the board, the project file (.kicad_pro), the schematic or the
-            project folder.
-        match: Only the nets with this name, or with this pad ("U3.4") or footprint ("U3"). It
-            must match the full text; * is any text and ? is one character ("*USB*"). Upper case
-            and lower case are equal. Empty: all nets.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        A table with the net, its net class (more names when the net has more classes), the
-        numbers of its pads, tracks and vias, the length, the widths of the tracks, the layers of
-        the tracks and the layers of its copper zones.
+        project: The project folder, or a file of the project.
+        match: Only this net, pad ("U3.4") or footprint ("U3"); * and ? are wildcards
+            ("*USB*").
+        start: The first row; one answer has up to 200.
     """
 
     def read(board: Any) -> str:
@@ -319,40 +271,19 @@ def _drc_text(project: Project, opened: OpenDocument, match: str, start: int) ->
     return text
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def run_drc(project: str, match: str = "", start: int = 1) -> str:
-    """Run the design rules check (DRC) of KiCad 11 on a board.
+    """Run the design rules check (DRC) of KiCad on a board, and warn when the fill of a zone is
+    old.
 
-    The tool changes no file (the source of the data: see get_board_info). When a window of
-    KiCad has the board open and its API is on, that window runs the DRC, also on the changes
-    that are not saved, and it shows the new markers. The rules, the severities and the
-    exclusions come from the project.
-
-    - "unconnected_items" are the connections that have no copper: one violation for each line
-      of the ratsnest.
-    - "courtyards_overlap" are two footprints that are too near to each other.
-    - "lib_footprint_issues" and "lib_footprint_mismatch" compare the board with the libraries of
-      this computer. They tell also about a library that is not in the library tables here.
-    - The check uses the zones with the fill that they have now. The tool fills a copy of the board
-      and compares the copper: when a zone has an old fill, the answer starts with a warning. A
-      board that an older KiCad filled can get it with no change of the board: KiCad 11 fills in a
-      different way.
-    - The tool does not compare the board with the schematic.
+    "unconnected_items" are missing connections. The DRC does not compare the board with the
+    schematic: use update_board_from_schematic with test_only.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        match: Only the violations with this severity (error, warning, excluded), rule or item.
-            It must match the full text; * is any text and ? is one character ("error",
-            "silk_*", "*U3*", "*[GND]*"). Upper case and lower case are equal. Empty: all
-            violations.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        The numbers of the errors, the warnings and the excluded violations (the user accepted
-        these in KiCad) and of the checks that the project ignores, the number of the violations of
-        each rule, and a table of the violations, the errors first. The position is the marker,
-        in mm from the top left corner of the page, Y downwards.
+        project: The project folder, or a file of the project.
+        match: Only this severity (error, warning, excluded), rule or item; * and ? are
+            wildcards ("silk_*", "*U3*", "*[GND]*").
+        start: The first row; one answer has up to 200.
     """
 
     def run() -> str:
@@ -392,32 +323,18 @@ def _ratsnest_text(board: Any, match: str, start: int) -> str:
     return f"{text}\n\n{page(titles, rows, len(found), 'connection', start)}"
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def get_ratsnest(project: str, match: str = "", start: int = 1) -> str:
-    """Give the connections of a board that have no copper, and the nets that they cross.
+    """List the missing connections of a board with their length and the nets that they cross.
 
-    Use it for the placement and before the routing: long connections and crossings show the
-    parts that are at a bad place or have a bad rotation. When nets cross at pins that are equal in
-    the circuit (the channels of a level shifter, the free GPIOs of an MCU), a swap of the pins in
-    the schematic can remove the crossing. Read in the datasheet which pins are equal, and ask
-    the user: for an MCU, the firmware must change too.
-
-    The connections come from the DRC of KiCad (see run_drc: a window shows its markers). KiCad
-    gives not more than 499. A connection is a straight line between the nearest ends. Two lines
-    of one net are no crossing.
+    Use it to judge a placement before the routing: long lines and crossings show parts at a bad
+    place. A swap of equal pins (swap_pins) can also remove a crossing.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        match: Only the connections with this net, item or crossed net. It must match the full
-            text; * is any text and ? is one character ("*SDA", "Pad U1.*"). Upper case and lower
-            case are equal. Empty: all connections.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        The number of the connections, the sum of their lengths and the number of the crossings, and
-        a table with the two ends of each connection, its length and the nets that it crosses. A
-        connection to a zone has no length.
+        project: The project folder, or a file of the project.
+        match: Only this net, item or crossed net; * and ? are wildcards ("*SDA", "Pad
+            U1.*").
+        start: The first row; one answer has up to 200.
     """
     return await _answer(project, lambda board: _ratsnest_text(board, match, start))
 
@@ -431,37 +348,21 @@ async def view_board(
     ratsnest: bool = True,
     labels: bool = True,
 ) -> list[Image | str] | str:
-    """Give a picture of a board, to see the placement and the tracks.
+    """Give a picture of a board with a grid in mm, the numbers and the nets of the pads, and the
+    missing connections.
 
-    KiCad plots the layers, with the colors of the board editor (the source of the data: see
-    get_board_info). The picture is always seen from the front, also for the back side: the
-    positions agree with the positions of the other tools, and the texts of the back are mirrored.
-
-    The picture has a grid in mm: its coordinates are those of place_footprints, route_tracks and
-    change_zones. A pad on a layer of the picture has its number and its net ("3 SDA"), and the
-    longest track of a net has the name of the net. A name has no path of the sheet and at most 20
-    characters: list_copper gives the full names and the exact positions. A pad with only a number
-    has no connection, or there is no room for the name.
-
-    Look first at the full board, then at a region of 20 to 50 mm: there, the texts and the pads
-    are easy to read. To plan a track, look at the region with the two copper layers. The filled
-    zones can hide the other layers. Then use F.Mask in place of F.Cu: it shows only the pads.
+    The view is always from the front, also for the back side. Look at the full board first, then
+    at regions of 20 to 50 mm. When filled zones hide the pads, use F.Mask in place of F.Cu.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        side: The side whose copper, silkscreen and courtyards the picture shows.
-        layers: The names of the layers in place of the layers of the side, the last one on top,
-            for example ["B.Cu", "F.Cu", "F.Silkscreen", "Edge.Cuts"]. get_board_info gives the
-            names.
-        region: The part of the board in mm: [left, top, width, height]. Empty: the outline and
-            all footprints.
-        ratsnest: Draw the missing connections as white lines. KiCad runs its DRC for this.
-        labels: Draw the grid and the names. False: only the board, for a picture to show to a
-            person.
-
-    Returns:
-        The PNG image, and a text with its region and its layers.
+        project: The project folder, or a file of the project.
+        side: The side whose copper, silkscreen and courtyards are shown.
+        layers: Layers in place of those of the side, the last one on top, for example
+            ["B.Cu", "F.Cu", "Edge.Cuts"].
+        region: [left, top, width, height] in mm. Default: the full board.
+        ratsnest: Draw the missing connections as white lines.
+        labels: Draw the grid and the names. False: to examine the silkscreen, or to show the
+            picture to a person.
     """
 
     def draw() -> list[Image | str]:
@@ -503,43 +404,17 @@ async def view_board_3d(
     turn: float = 0,
     region: list[float] | None = None,
 ) -> list[Image | str] | str:
-    """Give a 3D picture of a board with its components, as in the 3D viewer of KiCad.
+    """Give a 3D picture of a board with its components, from any direction.
 
-    Use it to find what a flat picture does not show: a connector that points to the wrong side or
-    does not reach the edge, a high part next to a low one, a component on the wrong side, a
-    reference below a body, the place of a battery or an antenna. Look at the board from more than
-    one direction, for example:
-
-    - the front and the back at an angle (the default tilt)
-    - the front with tilt 0 (from above, for the silkscreen)
-    - each edge that has a connector: tilt 90, with the turn of the edge
-
-    KiCad makes the picture, and the board does not change. When a window has the board open, the
-    picture also has its changes that are not saved: the line "Source" tells it. The picture has no
-    perspective, thus equal lengths stay equal. Its layers are those of the plot settings of the
-    board (File, Plot): when the silkscreen or the solder mask is not there, look at them.
-
-    KiCad leaves out a component with DNP, and a component whose 3D model it does not find. It
-    gives no message for a missing model: export_step lists these components, and
-    set_component_model gives a component its model. The bodies come from the 3D models, not from
-    the datasheets.
+    Use it for the direction of connectors, the height of parts, texts below bodies, and the two
+    sides. Components with DNP or with no 3D model are not in the picture.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        side: The side of the board that is at the top.
-        tilt: The angle in degrees: 0 looks straight at the side, 90 looks at the edge of the board
-            with the side at the top.
-        turn: The edge that is near, in degrees: 0 the bottom edge of view_board, 90 the left one,
-            180 the top one, 270 the right one. 45 is the corner between the bottom and the left
-            edge. It is the same for the two sides.
-        region: The part of the board in mm: [left, top, width, height], as in view_board. Empty:
-            the outline and all footprints. A part that is higher than 15 mm can be cut in the full
-            picture: give a larger region.
-
-    Returns:
-        The PNG image, and a text with its region and direction, and the components that have no
-        body in it because of DNP or because their footprint has no 3D model.
+        project: The project folder, or a file of the project.
+        side: The side that is at the top.
+        tilt: 0 looks straight at the side, 90 at the edge of the board.
+        turn: The near edge: 0 bottom, 90 left, 180 top, 270 right, for the two sides.
+        region: [left, top, width, height] in mm. Default: the full board.
     """
 
     def draw() -> list[Image | str]:

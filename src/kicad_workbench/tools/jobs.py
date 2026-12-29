@@ -33,31 +33,17 @@ def _line(job: Job) -> str:
     )
 
 
-@mcp.tool(name=JOB_STATUS_TOOL)
+@mcp.tool(output_schema=None, name=JOB_STATUS_TOOL)
 async def job_status(job_id: str = "", cancel: bool = False) -> ToolResult:
-    """Give the background jobs of the tool calls, the state or the result of one job, or
-    cancel a job.
+    """Give the result or the state of a background job, or the list of the jobs, or cancel a job.
 
-    A tool call that takes longer than 20 s becomes a background job: its answer starts
-    with "⏳" and gives the job ID, and the work continues (also when the client stops to
-    wait for the call). This tool gives the result of the job: the same text that the
-    tool gives, or the same error. A call of the same tool with the same arguments while
-    its job runs starts no second run: it waits for that job again (up to 20 s) and
-    gives its result or its ID. The list also has the calls that run in their first
-    20 s. The jobs are in the memory of the server process: a restart of the server (of
-    the MCP client) loses them. A finished job stays 1 h (the 50 newest finished jobs).
-
-    A cancel stops the task of the job at its next step. Work in a thread does not stop:
-    kicad-cli, a request to KiCad or a file write can still end and change files. Check the
-    files after a cancel. Cancel a job only when the user asks.
+    A call that takes longer than 20 s becomes a job: its answer starts with "⏳" and gives the ID.
+    A finished job stays 1 h (the 50 newest finished jobs). Cancel a job only when the user asks,
+    and check the files after that.
 
     Args:
-        job_id: The ID of a job. Empty: the list of the jobs of the server process.
-        cancel: True: cancel the running job job_id.
-
-    Returns:
-        The list of the jobs; the state of a running job; the result of a finished job;
-        or the answer of the cancel.
+        job_id: Default: the list of the jobs.
+        cancel: Cancel the job job_id.
     """
     if not job_id:
         if cancel:

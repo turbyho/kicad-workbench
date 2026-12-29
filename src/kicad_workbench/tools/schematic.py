@@ -48,23 +48,13 @@ def _pins(net: Net) -> str:
     return ", ".join(f"{pin.reference}.{pin.number}" for pin in net.pins)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def get_schematic_info(project: str) -> str:
-    """Give the sheets of a schematic and the number of its components and nets.
-
-    The tool reads the schematic through KiCad 11 and changes nothing. When a window of KiCad
-    has the schematic open and its API is on, the result has the changes that are not saved.
-    Else the result is the state of the files. The line "Source" tells which one it is. When the
-    window shows a variant of the design, the values and the marks are those of this variant.
+    """Give the sheets of a schematic with their paths, the numbers of its components and nets, the
+    variants and the title block.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-
-    Returns:
-        The sheets with their path, file and title block, the numbers of the components and of the
-        nets, and the variants of the design with their descriptions. A sheet file that the design
-        uses two times has two sheets.
+        project: The project folder, or a file of the project.
     """
 
     def write(netlist: Netlist) -> str:
@@ -96,25 +86,15 @@ async def get_schematic_info(project: str) -> str:
     return await _answer(project, write)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def list_components(project: str, match: str = "", start: int = 1) -> str:
-    """List the components of a schematic, each reference one time.
-
-    The tool reads the schematic through KiCad 11 and changes nothing (the source of the data:
-    see get_schematic_info). The units of one component are one row. Power symbols are not
-    components. An empty cell is an empty field.
+    """List the components of a schematic with their value, footprint and marks.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        match: Only the components with this reference, value, footprint or symbol. It must
-            match the full text; * is any text and ? is one character ("R*", "*0603*").
-            Upper case and lower case are equal. Empty: all components.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        A table with the reference, the value, the footprint, the symbol of the library, the
-        first sheet and the marks (DNP, not in BOM, not on board).
+        project: The project folder, or a file of the project.
+        match: Only this reference, value, footprint or symbol; * and ? are wildcards ("R*",
+            "*0603*").
+        start: The first row; one answer has up to 200.
     """
 
     def write(netlist: Netlist) -> str:
@@ -129,23 +109,13 @@ async def list_components(project: str, match: str = "", start: int = 1) -> str:
     return await _answer(project, write)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def get_component(project: str, reference: str) -> str:
     """Give one component of a schematic: all its fields, and its pins with their nets.
 
-    The tool reads the schematic through KiCad 11 and changes nothing (the source of the data:
-    see get_schematic_info). The pins come from the netlist of KiCad, and their numbers are the
-    numbers of the pads. KiCad 11 leaves a pin out of the netlist when the footprint has no pad
-    for it, also when a wire goes to that pin. The answer then has a warning with these pins.
-
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        reference: The reference, for example "U3".
-
-    Returns:
-        The fields of the component, and a table with the number, the name, the electrical type
-        and the net of each pin, and the other pins on that net.
+        project: The project folder, or a file of the project.
+        reference: For example "U3".
     """
 
     def write(netlist: Netlist) -> str:
@@ -195,25 +165,15 @@ async def get_component(project: str, reference: str) -> str:
     return await _answer(project, write)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def list_nets(project: str, match: str = "", start: int = 1) -> str:
     """List the nets of a schematic with their pins.
 
-    The tool reads the schematic through KiCad 11 and changes nothing (the source of the data:
-    see get_schematic_info). KiCad gives a net with no label a name from one of its pins
-    ("Net-(R1-Pad2)"), and a pin with no connection a net "unconnected-(...)". A net on a
-    sheet has the path of the sheet in its name ("/power/EN").
-
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        match: Only the nets with this name, or with this pin ("U3.4") or component ("U3").
-            It must match the full text; * is any text and ? is one character ("*SDA*").
-            Upper case and lower case are equal. Empty: all nets.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        A table with the name, the net class, the number of the pins and the pins of each net.
+        project: The project folder, or a file of the project.
+        match: Only this net, pin ("U3.4") or component ("U3"); * and ? are wildcards
+            ("*SDA*").
+        start: The first row; one answer has up to 200.
     """
 
     def write(netlist: Netlist) -> str:
@@ -237,32 +197,15 @@ def _check(project: str) -> tuple[str, Source, CheckResult]:
         return found.name, opened.source, check_schematic(opened.api)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def run_erc(project: str, match: str = "", start: int = 1) -> str:
-    """Run the electrical rules check (ERC) of KiCad 11 on a full schematic.
-
-    The tool changes no file (the source of the data: see get_schematic_info). When a window of
-    KiCad has the schematic open and its API is on, that window runs the ERC, also on the
-    changes that are not saved, and it shows the new markers. The severities, the pin conflicts
-    and the exclusions come from the project.
-
-    KiCad checks the schematic against the libraries of this computer: "lib_symbol_issues" and
-    "footprint_link_issues" tell also about a library that is not in the library tables here.
+    """Run the electrical rules check (ERC) of KiCad on a schematic.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        match: Only the violations with this severity (error, warning, excluded), rule, sheet
-            or item. It must match the full text; * is any text and ? is one character
-            ("error", "pin_*", "*Symbol U3 *"). Upper case and lower case are equal. Empty:
-            all violations.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        The numbers of the errors, the warnings and the excluded violations (the user accepted
-        these in KiCad) and of the checks that the project ignores, the number of the violations of
-        each rule, and a table of the violations, the errors first. The position is the marker
-        on the sheet, in mm.
+        project: The project folder, or a file of the project.
+        match: Only this severity (error, warning, excluded), rule, sheet or item; * and ?
+            are wildcards ("pin_*", "*Symbol U3 *").
+        start: The first row; one answer has up to 200.
     """
     try:
         name, source, result = await asyncio.to_thread(_check, project)

@@ -168,59 +168,26 @@ def _state(project: Project, test_only: bool, saved: bool) -> str:
     )
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def update_board_from_schematic(
     project: str,
     test_only: bool = False,
     update_footprints: bool = True,
     delete_extra_footprints: bool = False,
 ) -> str:
-    """Bring the changes of the schematic to the board: "Update PCB from Schematic" of KiCad.
+    """Bring the changes of the schematic to the board, as "Update PCB from Schematic" of KiCad,
+    and compare the net of each pin with its pad.
 
-    KiCad adds the footprints of new components, and writes the references, the values, the fields,
-    the attributes and the nets. Then this tool compares the board with the schematic. Use it after
-    each change of the schematic that the board needs, for example a new value or a swap of pins.
-
-    On a board with work of the user, call it with test_only first, and tell the user what changes.
-
-    The user can keep the windows open. The schematic comes from its window, also with the changes
-    that are not saved. When a window has the board open and its API is on, the update goes into
-    that window as one step of Ctrl+Z, and the user saves it. With no window, the tool saves the
-    board.
-
-    - New footprints are near the top left corner of the page, one next to the other, not on the
-      board. Place them with place_footprints.
-    - The tracks do not move. After a change of the nets, an old track can touch a pad with an other
-      net: the new violations of the DRC show it ("shorting_items"). Repair it with route_tracks.
-    - A net with a new name can lose its net class: the class has the name of the net. The answer
-      gives these nets.
-    - The zones keep their old fill until fill_zones, route_tracks or the user (key B) fills them.
-      The answer does not count violations with a zone.
-    - A footprint with a different name than in the schematic changes to the footprint of the
-      schematic, at the same place. A different library with the same footprint is also a different
-      name.
-    - A variant brings its values and its DNP mark. KiCad does not bring "not on the board" of a
-      variant: the footprint stays on the board for all variants.
-    - The groups of the schematic do not come to the board.
-
-    The tool refuses a schematic with references that are not complete ("R?") or double, and a board
-    in the format of KiCad 10 or older (ask the user if the project moves to KiCad 11:
-    convert_project).
+    On a board with work of the user, call it with test_only first, and tell the user the changes.
+    New footprints are near the top left corner of the page: place them. Old tracks stay, and can
+    then touch a pad of an other net: the answer gives these violations.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the project
-            folder.
-        test_only: Make the update only in the memory, and tell what it changes. It needs a board
-            with no changes that are not saved.
-        update_footprints: Change the footprints that have a different name in the schematic. False:
-            they stay, and the answer names them.
-        delete_extra_footprints: Remove the footprints that have no component in the schematic. Ask
-            the user first: they can be there on purpose.
-
-    Returns:
-        The state of the change (saved, in the window, or a test), the changed footprints and nets,
-        the differences that stay between the board and the schematic, the ratsnest before and
-        after, and the new violations of the DRC.
+        project: The project folder, or a file of the project.
+        test_only: Tell the changes, and do not make them. The board must be saved.
+        update_footprints: Change the footprints that have an other name in the schematic.
+        delete_extra_footprints: Remove the footprints that are not in the schematic. Ask
+            the user first.
     """
     try:
         return await asyncio.to_thread(

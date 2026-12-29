@@ -7,25 +7,16 @@ from ..utils.new_project import create_project as make_project
 from ..utils.tool_errors import error_answer
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def create_project(folder: str, name: str) -> str:
-    """Make a new KiCad project: the project file and an empty schematic.
+    """Make a new KiCad project with an empty schematic.
 
-    KiCad makes the files with its default settings, as "New Project" of its project manager. The
-    project has no board: create_board makes it, when the schematic is ready.
-
-    The next steps: set_page_format (a new schematic has A4) and set_title_block, then
-    place_symbols and connect_pins.
-
-    The tool refuses a folder that has files of KiCad. Other files in the folder stay as they are.
+    Next: set_page_format (the default is A4), set_title_block, place_symbols, connect_pins.
+    create_board makes the board later.
 
     Args:
-        folder: The full path of the project folder. The tool makes the folder when it is not
-            there. The folder above it must exist.
-        name: The name of the project. All its files get this name.
-
-    Returns:
-        The path of the new project.
+        folder: The full path of the project folder. The folder above it must exist.
+        name: The name of the project and of its files.
     """
     try:
         project = await asyncio.to_thread(make_project, folder, name)

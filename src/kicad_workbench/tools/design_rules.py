@@ -84,26 +84,13 @@ def _rules_text(rules: DesignRules) -> str:
     return "\n\n".join(parts)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def get_design_rules(project: str) -> str:
     """Give the minimum rules of a board, the net classes with their sizes and nets, and the custom
     rules.
 
-    The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
-    get_board_info).
-
-    The minimum rules are the limits of the manufacturer: the DRC gives an error for each smaller
-    value. A net class gives the sizes for the nets of one kind: route_tracks uses them when a call
-    has no width and no via. An empty size comes from the class Default.
-
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-
-    Returns:
-        The minimum rules, the net classes with their nets, the patterns that give a net its class,
-        and the text of the custom rules (change_custom_rules). A net can also have its class from a
-        label in the schematic: the list of the patterns does not have it.
+        project: The project folder, or a file of the project.
     """
 
     def read() -> str:
@@ -169,7 +156,7 @@ def _change(project: str, change: RulesChange, test_only: bool) -> str:
     return "\n\n".join(parts)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def change_design_rules(
     project: str,
     minimums: MinimumsInput | None = None,
@@ -177,42 +164,20 @@ async def change_design_rules(
     nets: dict[str, str] | None = None,
     test_only: bool = False,
 ) -> str:
-    """Set the minimum rules of a board, add or change net classes, and give the nets their class.
+    """Set the minimum rules of a board, add or change net classes, and give nets their class.
 
-    Do this before the routing. Then the DRC examines each track with the correct limits, and
-    route_tracks takes the width and the via from the class.
-
-    - The minimum rules come from the manufacturer of the board. Read them there, or ask the user:
-      do not guess them.
-    - A net class is for the nets with one requirement, for example an RF track of 50 ohm (its width
-      and its clearance come from the stackup), a supply (from its current) or a differential pair.
-    - The DRC does not compare a pair with diff_pair_gap: add a rule with change_custom_rules.
-    - The names of the nets are the names of list_board_nets. In the settings, a net with a slash in
-      its name has a pattern with "?slash?".
-    - The tracks that are there do not change. The answer gives the violations of the DRC that the
-      new rules find: repair the board, or tell the user.
-    - The tool fills all zones: a new clearance changes them.
-    - A window that has the board open gets the rules, and the user saves the board. KiCad has no
-      Ctrl+Z for rules. With no window, the tool saves them.
-
-    The tool removes no net class: this function of KiCad loses sizes of the other classes. The user
-    removes a class in the board setup. The tool refuses a board in the format of KiCad 10 or older.
+    Do this before the routing: route_tracks takes the width and the via from the class. Take the
+    minimum rules from the manufacturer of the board. Old tracks do not change: the answer gives
+    the new violations. The change has no Ctrl+Z.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        minimums: The minimum rules in mm, for example {"track_width": 0.127, "clearance": 0.127,
-            "drill": 0.3, "copper_to_edge": 0.3}. 0: no limit.
-        net_classes: The classes with their sizes in mm, for example {"RF": {"track_width": 0.37,
-            "clearance": 0.25}}. A new class takes a size with no value from the class Default.
-        nets: The class of each net or of each pattern of nets, for example {"/ANT-RF": "RF",
-            "/USB_*": "USB"}. * is any text and ? is one character. An empty class removes the row
-            of the net or the pattern.
-        test_only: Examine the board with the new rules, and do not change them.
-
-    Returns:
-        The state of the change, the ratsnest before and after, the new violations of the DRC, and
-        the rules of the project after the change.
+        project: The project folder, or a file of the project.
+        minimums: In mm, for example {"track_width": 0.127, "clearance": 0.127, "drill":
+            0.3, "copper_to_edge": 0.3}.
+        net_classes: For example {"RF": {"track_width": 0.37, "clearance": 0.25}}.
+        nets: The class of each net or pattern, for example {"/ANT-RF": "RF", "/USB_*":
+            "USB"}. An empty class removes the row.
+        test_only: Examine the board with the rules, and do not save them.
     """
     try:
         change = RulesChange(minimums or {}, net_classes or {}, nets or {})

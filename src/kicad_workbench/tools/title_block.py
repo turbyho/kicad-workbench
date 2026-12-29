@@ -17,7 +17,7 @@ from .schematic_drawing import answer_change
 NOTHING = "The title block has these values already. Nothing changed."
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def set_title_block(
     project: str,
     title: str | None = None,
@@ -28,41 +28,22 @@ async def set_title_block(
     sheets: list[str] | None = None,
     document: Literal["schematic", "board"] = "schematic",
 ) -> str:
-    """Fill in the title block of the schematic or of the board: title, revision, date, company and
-    comments.
+    """Fill in the title block of the schematic or of the board.
 
-    The title block is in the bottom right corner of each printed page. Take the revision and the
-    company from the user or from the documents of the project: do not guess them. The schematic and
-    the board have their own title blocks. Thus call the tool two times when the two need the same
-    values. get_schematic_info and get_board_info show the values.
-
-    - A value that you do not give stays. An empty text removes a value.
-    - Each sheet file of the schematic has its own title block. Without sheets, all sheets get the
-      values: this is usual for the revision, the date and the company. The tool refuses one title or
-      one comment for all sheets when they have different ones now: then name the sheets.
-    - A sheet file that the design uses two times has one title block for the two sheets.
-    - KiCad has no Ctrl+Z for the title block. The answer has the old values.
-    - The default drawing sheet of KiCad shows the comments 1 to 4. An own drawing sheet can show
-      more, or fewer values.
-
-    The user can keep the window open. When its API is on, the values go into that window, and the
-    user saves them. With no window, the tool saves the file. A file in the format of KiCad 10 or older
-    is refused: ask the user if the project moves to KiCad 11 (convert_project).
+    The two have their own title blocks. Take the revision and the company from the user or the
+    project. A value that you do not give stays, and an empty text removes it. The change has no
+    Ctrl+Z.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
+        project: The project folder, or a file of the project.
         title: The title of the design or of the sheet.
-        revision: The revision, for example "1.2".
-        date: The date as a text, for example "2027-01-31".
+        revision: For example "1.2".
+        date: For example "2027-01-31".
         company: The company.
-        comments: The comments by their number, for example {"1": "Drawn by M. Nov"}. The numbers
-            are 1 to 9.
-        sheets: The paths of the sheets, for example ["/", "/Power/"]. Only for the schematic.
+        comments: By number from 1 to 9, for example {"1": "Drawn by M. Nov"}. The default
+            sheet shows 1 to 4.
+        sheets: The paths of the sheets, for example ["/", "/Power/"]. Default: all.
         document: "schematic" or "board".
-
-    Returns:
-        The state of the change, and the old and the new text of each changed value.
     """
     values = TitleValues(title, revision, date, company, comments or {})
     if document == "board":
@@ -100,7 +81,7 @@ def _board(project: str, values: TitleValues, sheets: list[str] | None) -> str:
     return f"# {found.board.name}\n\n✅ {state}\n\n{rows}"
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def set_page_format(
     project: str,
     page_format: str,
@@ -111,32 +92,16 @@ async def set_page_format(
 ) -> str:
     """Give a sheet of the schematic an other page format, for example A3 in place of A4.
 
-    Use it when the drawing needs more room, or when the user wants a format for the printer: ask the
-    user which formats the printer can print. All items keep their places from the top left corner of
-    the page. The frame and the title block go to the edges of the new page. The own drawing sheet of the
-    project stays.
-
-    The tool refuses a page that is too small for the drawing, and names the items that would be
-    outside: move them first with move_schematic_blocks. It warns when an item is over the title block
-    of the new page.
-
-    KiCad has no Ctrl+Z for the page format: call the tool with the old format to go back. The path of
-    the change (an open window, the save, an older format) is as in set_title_block. The page of a
-    board has no tool.
+    All items keep their places from the top left corner. The change has no Ctrl+Z.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        page_format: "A5", "A4", "A3", "A2", "A1", "A0", "ANSI A" to "ANSI E", "US LETTER", "US LEGAL",
-            "US LEDGER", or "USER" with a width and a height.
-        orientation: "landscape" (the default) or "portrait". Not for USER.
-        width: The width in mm, only for USER.
-        height: The height in mm, only for USER.
-        sheet: The path of the sheet, for example "/Power/". Each sheet file has its own format.
-
-    Returns:
-        The state of the change, the old and the new page, the places of the frame and the title block
-        as [left, top, right, bottom], and the items over the title block.
+        project: The project folder, or a file of the project.
+        page_format: "A5" to "A0", "ANSI A" to "ANSI E", "US LETTER", "US LEGAL", "US
+            LEDGER", or "USER".
+        orientation: "landscape" or "portrait".
+        width: In mm, only for USER.
+        height: In mm, only for USER.
+        sheet: The path of the sheet, for example "/Power/".
     """
 
     def change(opened: OpenDocument, target: Any) -> str:

@@ -111,27 +111,15 @@ def _row(note: Note) -> list[str]:
     ]
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def list_schematic_texts(project: str, sheet: str = "/", start: int = 1) -> str:
-    """List the free texts, the text boxes and the frames of a sheet of the schematic.
-
-    The list also has the other shapes (circles, arcs, lines of a polygon), with no place. It has no
-    fields of symbols, no labels and no tables. The tool changes nothing (the source of the data: see
-    get_schematic_info).
+    """List the free texts, the text boxes and the frames of a sheet, and the free area of its
+    page.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        sheet: The path of the sheet, for example "/Power/". get_schematic_info gives the paths.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        The size of the page with the places of its frame and its title block, and a table with the ID (for
-        change_schematic_texts), the kind, the text ("/" is a new line), the place (the anchor of a
-        text, the top left corner of a frame), the height of the letters, the style, and the box
-        [left, top, right, bottom] in mm. KiCad draws a text with a height up to 2.54 mm at most 0.6
-        mm from its box. The box of a text with a variable of KiCad ("${TITLE}") is the one of the
-        name.
+        project: The project folder, or a file of the project.
+        sheet: The path of the sheet, for example "/Power/".
+        start: The first row; one answer has up to 200.
     """
 
     def read() -> str:
@@ -151,7 +139,7 @@ async def list_schematic_texts(project: str, sheet: str = "/", start: int = 1) -
         return error_answer(error, "Error reading the texts")
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def change_schematic_texts(
     project: str,
     frames: list[NewFrameInput] | None = None,
@@ -160,48 +148,22 @@ async def change_schematic_texts(
     remove: list[str] | None = None,
     sheet: str = "/",
 ) -> str:
-    """Add frames with titles and texts to a sheet of the schematic, change them and remove them.
+    """Add, change and remove the frames and the texts of a sheet of the schematic.
 
-    Use a frame for each function block of the circuit (supply, controller, sensor, connector), with
-    its title, and texts for notes: why a part has this value, a limit, a setting. They connect to
-    nothing: the name of a net is a label (connect_pins).
-
-    Do this after the drawing of a block: then the size of the block is known (view_schematic). An
-    orderly sheet has the frames in rows, with the same top and bottom edges in a row, equal gaps
-    (for example 2.54 mm) and all edges on the grid of 2.54 mm. Stay inside of the frame of the
-    page, and leave its title block free (list_schematic_texts and view_schematic give the two
-    places).
-
-    - The box of each text is in the answer. The tool warns when a text is over an other text or over
-      the line of a frame. It does not examine symbols, wires and labels: look at the picture.
-    - A change of a frame does not move its title and the items in it: use move_schematic_blocks.
-    - Keep the texts of the user. Ask before you change or remove an item that you did not draw.
-    - The path of the change (an open window, the save, an older format) is as in place_symbols, with
-      one step of Ctrl+Z.
-
-    The tool refuses a locked item, and a place outside of the page. It does not change circles, arcs
-    and polygons, but it can remove them.
+    After the drawing of a block, put a frame with a title around it, and texts for notes. Good:
+    frames in rows with equal edges and gaps on the grid of 2.54 mm, and a free title block
+    (list_schematic_texts). A frame does not move its content: use move_schematic_blocks.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        frames: The new frames, for example {"x": 25.4, "y": 25.4, "width": 76.2, "height": 50.8,
-            "title": "Power supply"}. All sizes are in mm, from the top left corner of the page, with
-            y downwards. The title is in the top left corner of the frame. title_size: the height
-            of its letters, default 1.27.
-            line: "default", "solid", "dash", "dot" or "dash-dot".
-        texts: The new texts, for example {"text": "C3: low ESR\\nsee the datasheet", "x": 30, "y":
-            60}. Without align and valign, x and y are the top left corner of the text. size: the
-            height of the letters, default 1.27. vertical: the text reads from the bottom to the top.
-        change: The new state for each ID of list_schematic_texts, for example {"1c01a00e": {"x":
-            50.8}}. A text has x, y, text, size, bold, align, valign and vertical, a frame x, y,
-            width, height and line, and a text box all of them.
-        remove: The IDs of the items to remove.
+        project: The project folder, or a file of the project.
+        frames: For example {"x": 25.4, "y": 25.4, "width": 76.2, "height": 50.8, "title":
+            "Power supply"}. title_size: default 1.27. line: "default", "solid", "dash",
+            "dot", "dash-dot".
+        texts: For example {"text": "C3: low ESR", "x": 30, "y": 60}. The default anchor is
+            the top left corner. size: default 1.27. vertical: from the bottom to the top.
+        change: For each ID of list_schematic_texts, for example {"1c01a00e": {"x": 50.8}}.
+        remove: The IDs of items.
         sheet: The path of the sheet, for example "/Power/".
-
-    Returns:
-        The state of the change, the new and the changed items with their boxes, and the texts that
-        are over an other text or a line.
     """
 
     def apply(opened: OpenDocument, target: Any) -> str:
@@ -240,46 +202,20 @@ def _frame(frame: NewFrameInput) -> NoteStyle:
     return NoteStyle(**{names.get(name, name): value for name, value in frame.items()})
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def move_schematic_blocks(project: str, blocks: list[BlockInput], sheet: str = "/") -> str:
-    """Move blocks of the schematic to other places on the sheet, with all that is in them: symbols
-    with their texts, wires, labels, texts, frames.
+    """Move blocks of the schematic on the sheet with all that is in them, and keep the
+    connections.
 
-    Use it to put the blocks into orderly rows after the drawing: the frames of a row with the same top
-    edge, equal gaps, the title block free. Get the frames and the places of the page with
-    list_schematic_texts. The tool does not refuse a place over the title block. To exchange two
-    blocks, or to move a full row, give all of them in one call: only the last places must be free.
-
-    A block has the items whose points (the pins of a symbol, the ends of a wire, the anchor of a
-    text) are all in it. The connections stay: the tool compares the nets of KiCad before and after,
-    and brings back the old state when one is different.
-
-    The tool refuses the move, and changes nothing, when:
-
-    - a wire, a symbol or an other item goes over the edge of a block. Blocks are connected with
-      labels, not with wires (remove_schematic_items, connect_pins).
-    - the new place is not free, or it is over an edge of the page.
-    - the distance is not on the grid of 1.27 mm, or the user locked an item.
-    - the design uses the sheet file more than one time.
-
-    KiCad gives the hierarchical labels of a sheet with an equal name the same shape when one of them
-    moves.
-
-    The path of the change (an open window, the save, an older format) is as in place_symbols, with
-    one step of Ctrl+Z.
+    The tool refuses a wire or a symbol over the edge of a block: connect blocks with labels. To
+    exchange two blocks, give them in one call.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        blocks: The blocks, for example [{"frame": "1c01a00e", "dx": 25.4}, {"region": [100, 50,
-            40, 30], "dx": -12.7, "dy": 2.54}]. frame: the ID of a frame. region: [left, top, width,
-            height] in mm, for a block with no frame. dx, dy: the distance in mm, to the right and
-            down.
+        project: The project folder, or a file of the project.
+        blocks: For example [{"frame": "1c01a00e", "dx": 25.4}, {"region": [100, 50, 40,
+            30], "dx": -12.7, "dy": 2.54}]. frame: an ID of list_schematic_texts. dx, dy: to
+            the right and down, on the grid of 1.27 mm.
         sheet: The path of the sheet, for example "/Power/".
-
-    Returns:
-        The state of the change, and for each block its old and its new place [left, top, right,
-        bottom] with its items.
     """
 
     def change(opened: OpenDocument, target: Any) -> str:

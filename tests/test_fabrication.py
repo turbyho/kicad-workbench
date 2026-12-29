@@ -117,7 +117,7 @@ async def test_the_files_have_the_layers_of_a_manufacturer_and_one_zero_point(bo
     assert board.calls["positions"].use_drill_place_file_origin
     assert "✅ The files are ready." in text and "ignores 2 checks" in text
     assert "with changes that are not saved" in text
-    assert "Placed components: 2 top, 1 bottom. Zero point: (10, 20.5) mm." in text
+    assert "Placed components: 2 top, 1 bottom. Zero point of all files: (10, 20.5) mm on" in text
 
 
 async def test_a_board_with_errors_is_not_ready(board):

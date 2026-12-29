@@ -46,7 +46,7 @@ def _export(
     return found.name, source, bom, f"The CSV file is {state}: `{file}`"
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def export_bom(
     project: str,
     output_path: str = "",
@@ -56,38 +56,22 @@ async def export_bom(
     variant: str = "",
     start: int = 1,
 ) -> str:
-    """Give the bill of materials (BOM) of a full schematic, and write it as a CSV file.
+    """Give the bill of materials (BOM) of a schematic. output_path also writes it as a CSV file.
 
-    KiCad 11 makes the BOM (the source of the data: see get_schematic_info). It changes no file
-    of KiCad. Without group_by, each reference is one row, and the units of one component are
-    one row. Power symbols and the components that are excluded from the BOM are not in it.
-
-    For project_check of datasheet-lens, give output_path and no group_by, and keep the default
-    fields. Then give the path of the CSV file to project_check (argument bom). When the design
-    has variants, make one file for each variant, and give project_check all files, the default
-    variant first.
+    For project_check of datasheet-lens: give output_path, no group_by and the default fields, one
+    file for each variant.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        output_path: The CSV file to write. The tool replaces an existing file. A relative path
-            starts at the project folder. Empty: the tool writes no file.
-        fields: The fields in their order. "*" adds all other fields. KiCad makes the fields
-            QUANTITY, ITEM_NUMBER, DNP, EXCLUDE_FROM_BOM, EXCLUDE_FROM_BOARD and
-            EXCLUDE_FROM_SIM. Default: Reference, Value, Footprint, Datasheet, QUANTITY, DNP
-            and "*".
-        group_by: The fields whose equal values put components into one row, for example
-            ["Value", "Footprint"]. Each one must be in fields by its name. Then a cell of an
-            other field has all different values, with commas between them.
-        exclude_dnp: True to leave out the components with DNP.
-        variant: The name of a variant. Empty: the default variant, also when the window shows
-            an other variant.
-        start: The first row of the answer. One answer has up to 200 rows. The CSV file always
-            has all rows.
-
-    Returns:
-        The path of the CSV file, the warnings (the units of one component have different
-        fields; a field has no value) and the table of the BOM.
+        project: The project folder, or a file of the project.
+        output_path: The CSV file; a relative path starts at the project folder. Default: no
+            file.
+        fields: The fields in their order; "*" adds all others. Default: Reference, Value,
+            Footprint, Datasheet, QUANTITY, DNP, "*".
+        group_by: Fields whose equal values make one row, for example ["Value",
+            "Footprint"].
+        exclude_dnp: Leave out the components with DNP.
+        variant: Default: the default variant.
+        start: The first row; one answer has up to 200, the file has all.
     """
     try:
         columns = list(fields or DEFAULT_FIELDS)

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..errors import InputError
+from .board_outline import box_of, places_of
 from .board_picture import svg_to_png
 from .board_reader import number
 from .documents import Project
@@ -90,6 +91,7 @@ class LibraryFootprint:
     pads: list[Pad]
     models: list[str]
     layers: set[str] = field(default_factory=set)
+    courtyard: tuple[float, float, float, float] | None = None
 
 
 def split_id(lib_id: str) -> tuple[str, str]:
@@ -262,12 +264,22 @@ def symbol_of(lib_id: str, item: Any) -> Symbol:
     )
 
 
+def _box(shapes: list[Any]) -> tuple[float, float, float, float] | None:
+    """The box around shapes, or None when there is no shape or a Bezier curve."""
+    from kipy.board_types import BoardBezier
+
+    if not shapes or any(isinstance(shape, BoardBezier) for shape in shapes):
+        return None
+    return box_of([place for shape in shapes for place in places_of(shape)])
+
+
 def footprint_of(lib_id: str, item: Any) -> LibraryFootprint:
     """A footprint from its message."""
+    from kipy.board_types import BoardShape, to_concrete_board_shape
     from kipy.proto.board import board_types_pb2 as board
     from kipy.util.board_layer import canonical_name
 
-    pads, models, layers = [], [], set()
+    pads, models, layers, courtyard = [], [], set(), []
     for packed in item.items:
         pad, model, shape = board.Pad(), board.Footprint3DModel(), board.BoardGraphicShape()
         if packed.Unpack(pad):
@@ -291,7 +303,10 @@ def footprint_of(lib_id: str, item: Any) -> LibraryFootprint:
         elif packed.Unpack(model):
             models.append(model.filename)
         elif packed.Unpack(shape):
-            layers.add(canonical_name(shape.layer))
+            layer = canonical_name(shape.layer)
+            layers.add(layer)
+            if layer in ("F.CrtYd", "B.CrtYd"):
+                courtyard.append(to_concrete_board_shape(BoardShape(shape)))
     return LibraryFootprint(
         lib_id=lib_id,
         description=item.attributes.description,
@@ -300,6 +315,7 @@ def footprint_of(lib_id: str, item: Any) -> LibraryFootprint:
         pads=sorted(pads, key=lambda pad: (natural_key(pad.number), pad.x, pad.y)),
         models=models,
         layers=layers,
+        courtyard=_box(courtyard),
     )
 
 

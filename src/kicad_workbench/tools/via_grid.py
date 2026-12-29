@@ -124,47 +124,23 @@ async def add_stitching_vias(
     via_drill: float | None = None,
     test_only: bool = False,
 ) -> list[Image | str] | str:
-    """Connect the ground planes of a board with a grid of vias (via stitching).
+    """Connect the ground planes of a board with a grid of vias, for fast signals or a radio.
 
-    The pitch comes from the wavelength, not from the eye: a gap between the vias that is large
-    against the wavelength lets the planes act as a cavity or a slot antenna. Give the highest
-    frequency that can occur on the board: a harmonic of the clocks and of the fast edges, or the
-    band of a radio. The tool uses 1/20 of the wavelength in the board. Ask the user when you do not
-    know the frequency.
-
-    Do this after the routing. The tool uses the fill of the zones of KiCad: a via goes to a place
-    where the net has copper for the full via on two layers or more, with the clearance from all
-    other copper, and not into a pad. A node of the grid that has no room moves to the nearest free
-    place. Then more vias fill the parts that are too far from a connection. The vias and the
-    plated holes that the net has already count as connections: a second call adds only what is
-    missing.
-
-    - The rule areas that permit no vias (keepout) stay free. KiCad examines the grid on a copy of the
-      board, as in route_tracks. A via with an error of the DRC gets a different place.
-    - The tool does not know the function of the parts. Give the regions with no vias in "avoid", for
-      example under an antenna. add_via_fence makes the rows of vias along an RF track: call it
-      first.
-    - A via can go through a plane of a different net, for example a supply plane: the zone makes
-      room for it.
-    - A window that has the board open gets the vias, and the user saves it. With no window, the
-      tool saves the board.
+    Do this after the routing, the zones and add_via_fence. The pitch is 1/20 of the wavelength of
+    the highest frequency on the board (a harmonic of the clocks, or the band of a radio): ask the
+    user when you do not know it. A high frequency gives many vias: use test_only first. Vias that
+    are there count.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        net: The net of the planes. It needs a zone on two copper layers or more (change_zones).
-        frequency_mhz: The highest frequency in MHz, for example 1575 for GPS. Give it or the pitch.
-        pitch: The distance of the vias in mm, in place of the frequency.
-        region: Only this part of the board in mm: [left, top, width, height]. Empty: the full board.
-        avoid: The parts of the board with no new vias, as a list of regions.
-        via_diameter: The diameter of the vias in mm. Default: the net class.
-        via_drill: The drill of the vias in mm. Default: the net class.
-        test_only: Examine the grid, and do not change the board.
-
-    Returns:
-        The number of the vias, the pitch, the largest distance of a place in the planes to a
-        connection before and after with its position, the ratsnest and the new violations of the
-        DRC. For a refused grid also a PNG image of the errors.
+        project: The project folder, or a file of the project.
+        net: The net of the planes. It needs a zone on two copper layers.
+        frequency_mhz: The highest frequency. Give it or the pitch.
+        pitch: The distance of the vias in mm.
+        region: Only [left, top, width, height] in mm.
+        avoid: Regions with no new vias.
+        via_diameter: In mm. Default: the net class.
+        via_drill: In mm. Default: the net class.
+        test_only: Examine the vias, and do not add them.
     """
     try:
         _check_pitch(frequency_mhz, pitch)
@@ -195,44 +171,20 @@ async def add_via_fence(
     via_drill: float | None = None,
     test_only: bool = False,
 ) -> list[Image | str] | str:
-    """Add a row of ground vias on each side of the tracks of a net (a via fence), for example along
-    an RF track.
+    """Add a row of ground vias on each side of the tracks of a net, for example along an RF track.
 
-    The vias connect the ground next to the track with the ground plane below it. The return current
-    of a coplanar track needs this, and the field stays near the track. The pitch comes from the
-    wavelength, as in add_stitching_vias: give the highest frequency on the track, with its important
-    harmonics.
-
-    Do this after the routing and before add_stitching_vias: the grid counts these vias. The net of
-    the vias needs a zone on two copper layers or more next to the track (change_zones).
-
-    - The rows are as near to the track as the fill of the zones and the clearances permit. A via
-      that has no room at its place moves along the row. There are no vias around the pad at the end
-      of a track.
-    - The vias that the net has already near the track count. A second call adds only what is
-      missing.
-    - KiCad examines the vias on a copy of the board, as in route_tracks. A via with an error of the
-      DRC gets a different place.
-    - The tool does not calculate the impedance. A via too near to the track changes it: the
-      distance follows the clearance of the zone and of the net class of the track.
-    - A window that has the board open gets the vias, and the user saves it. With no window, the
-      tool saves the board.
+    Do this after the routing and the zones, and before add_stitching_vias. The pitch comes from
+    the frequency, as in add_stitching_vias. Vias that are there count.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        along: The net of the track, for example "/ANT-RF" (list_board_nets).
-        net: The net of the vias.
-        frequency_mhz: The highest frequency in MHz, for example 1575 for GPS. Give it or the pitch.
-        pitch: The largest distance of the vias in a row in mm, in place of the frequency.
-        via_diameter: The diameter of the vias in mm. Default: the net class.
-        via_drill: The drill of the vias in mm. Default: the net class.
-        test_only: Examine the vias, and do not change the board.
-
-    Returns:
-        The number of the vias, the pitch, the largest distance of a place next to the track to a
-        connection before and after with its position, the ratsnest and the new violations of the
-        DRC. For refused vias also a PNG image of the errors.
+        project: The project folder, or a file of the project.
+        along: The net of the track, for example "/ANT-RF".
+        net: The net of the vias. It needs a zone on two copper layers next to the track.
+        frequency_mhz: The highest frequency on the track. Give it or the pitch.
+        pitch: The largest distance of the vias in a row in mm.
+        via_diameter: In mm. Default: the net class.
+        via_drill: In mm. Default: the net class.
+        test_only: Examine the vias, and do not add them.
     """
     try:
         _check_pitch(frequency_mhz, pitch)

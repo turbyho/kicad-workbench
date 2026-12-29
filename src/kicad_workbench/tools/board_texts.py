@@ -54,7 +54,7 @@ def _marks(text: BoardText) -> str:
     return ", ".join(mark for mark, is_set in marks.items() if is_set)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def list_board_texts(
     project: str,
     region: list[float] | None = None,
@@ -62,28 +62,15 @@ async def list_board_texts(
     hidden: bool = False,
     start: int = 1,
 ) -> str:
-    """List the texts of a board with their places: the references, the values, the free texts.
-
-    The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
-    get_board_info). It does not give text boxes, tables and dimensions.
+    """List the references, the values and the free texts of a board with their places and boxes.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        region: The part of the board in mm: [left, top, width, height]. A text counts when its box
-            touches the region. Empty: the full board.
-        match: Only the texts with this key, text or layer ("C1.Reference", "*.Silkscreen"). It must
-            match the full text; * is any text and ? is one character. Upper case and lower case are
-            equal. Empty: all.
-        hidden: Also the hidden texts, for example the fields MPN and Datasheet.
-        start: The first row of the answer. One answer has up to 200 rows.
-
-    Returns:
-        A table with the key of the text (for change_board_texts), the text, its layer, its place
-        (the anchor, in mm), its rotation, its height, the width of its lines, the side of the
-        anchor, and its box [left, top, right, bottom] in mm. A line width of 0 is automatic: KiCad
-        selects it from the height. A key "library" is a text that the
-        footprint has from its library: no tool changes it.
+        project: The project folder, or a file of the project.
+        region: Only the texts that touch [left, top, width, height] in mm.
+        match: Only this key, text or layer; * and ? are wildcards ("C1.Reference",
+            "*.Silkscreen").
+        hidden: Also the hidden texts.
+        start: The first row; one answer has up to 200.
     """
 
     def read() -> str:
@@ -176,52 +163,26 @@ def _change(project: str, change: TextChange) -> str:
     )
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def change_board_texts(
     project: str,
     change: dict[str, TextInput] | None = None,
     add: list[NewTextInput] | None = None,
     remove: list[str] | None = None,
 ) -> str:
-    """Place the references of the footprints, and add, change or remove free texts of a board.
+    """Move, turn, size or hide the references of footprints, and add, change or remove free texts.
 
-    Do this after the routing: then the pads, the vias and the openings of the solder mask have
-    their last places. Look at the board (view_board), get the boxes (list_board_texts), and move
-    each reference to a free place near its part. The DRC tells when a text is over a solder mask
-    opening (silk_over_copper) or over an other text or line (silk_overlap): these are warnings,
-    and the text then has gaps on the manufactured board.
-
-    - Useful free texts: the signals at a connector, the polarity, the name and the version of the
-      board.
-    - Usual sizes for the silkscreen: a height of 0.8 to 1 mm with lines of 0.12 to 0.15 mm. Use the
-      limits of the manufacturer.
-    - When there is no place for a reference, hide it (visible: false). The assembly drawing has it
-      on the fabrication layer.
-    - A window that has the board open gets the change as one step of Ctrl+Z, and the user saves it.
-      With no window, the tool saves the board. An error in the input changes nothing.
-    - The text of a field comes from the schematic (set_symbol_fields). The tool
-      does not make or change a text on copper.
-    - A move of a footprint moves its texts too.
-
-    The tool refuses a locked text, and a board in the format of KiCad 10 or older.
+    Do this after the routing. Usual for the silkscreen: a height of 0.8 to 1 mm. Hide a reference
+    that has no free place. The text of a field comes from the schematic (set_symbol_fields).
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        change: The new state for each key of list_board_texts. "C1" is the short form of
-            "C1.Reference". Example: {"C1": {"x": 118, "y": 63.5, "rotation": 0}, "C2": {"visible":
-            false}}. x and y are the anchor of the text in mm from the top left corner of the page,
-            Y downwards. The rotation is the angle on the board in degrees, counterclockwise (not
-            relative to the footprint). A new size keeps the ratio of the line width. A layer of the
-            other side mirrors the text.
-        add: The new free texts, for example {"text": "3V3", "layer": "F.Silkscreen", "x": 105,
-            "y": 76.4, "align": "left", "size": 0.8}. The default anchor is the center of the text, the default height the one of the
-            board, and the default line 0.15 of the height.
-        remove: The keys of the free texts to remove.
-
-    Returns:
-        The state of the change, each text before and after with its box, and the new violations
-        of the DRC.
+        project: The project folder, or a file of the project.
+        change: For each key of list_board_texts ("C1" is "C1.Reference"), for example
+            {"C1": {"x": 118, "y": 63.5, "rotation": 0}, "C2": {"visible": false}}. x and y
+            are the anchor; the rotation is that on the board.
+        add: For example {"text": "3V3", "layer": "F.Silkscreen", "x": 105, "y": 76.4,
+            "align": "left", "size": 0.8}. The default anchor is the center.
+        remove: The keys of free texts.
     """
     try:
         wanted = TextChange(

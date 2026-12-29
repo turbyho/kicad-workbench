@@ -1,0 +1,67 @@
+"""Tests of the texts that the agent reads: the instructions, the tools and the guide."""
+
+import asyncio
+import re
+from pathlib import Path
+
+import pytest
+
+from kicad_workbench.server import GUIDE, GUIDE_URI, mcp
+
+CUT = 2048  # Some clients cut the instructions and the description of a tool here.
+ROOT = Path(__file__).parents[1]
+# Names in the texts that look like tools, and are not tools of this server.
+OTHER = {"project_check", "diff_pair_gap", "within_pairs"}
+
+
+@pytest.fixture(scope="module")
+def tools():
+    return {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+
+
+def named_tools(text):
+    """The names in a text that have the form of a tool: a verb and an underline."""
+    verbs = (
+        "add|change|check|connect|convert|copy|create|export|fill|get|job|list|move|place|project"
+    )
+    verbs += "|remove|route|run|search|set|swap|update|view"
+    return set(re.findall(rf"\b(?:{verbs})_[a-z0-9_]+", text)) - OTHER
+
+
+def test_the_client_does_not_cut_the_texts(tools):
+    # The path of the guide has a different length on each computer.
+    assert len(mcp.instructions.replace(str(GUIDE), "")) < CUT - 200
+    assert {n for n, tool in tools.items() if len(tool.description) > 1000} == set()
+
+
+def test_each_parameter_has_a_description(tools):
+    for name, tool in tools.items():
+        for parameter, schema in tool.parameters["properties"].items():
+            assert schema.get("description"), (name, parameter)
+
+
+def test_no_answer_goes_two_times(tools):
+    """With an output schema, FastMCP sends the text again as structured content."""
+    assert [name for name, tool in tools.items() if tool.output_schema is not None] == []
+
+
+def test_the_texts_name_only_tools_that_are_there(tools):
+    texts = {"instructions": mcp.instructions, "guide": GUIDE.read_text(encoding="utf-8")}
+    texts["docs"] = (ROOT / "docs/tools.md").read_text(encoding="utf-8")
+    texts |= {name: f"{tool.description} {tool.parameters}" for name, tool in tools.items()}
+    properties = {p for tool in tools.values() for p in tool.parameters["properties"]}
+    for name, text in texts.items():
+        assert named_tools(text) - set(tools) - properties == set(), name
+
+
+def test_the_documentation_has_each_tool(tools):
+    rows = re.findall(r"^\| `(\w+)\(", (ROOT / "docs/tools.md").read_text(encoding="utf-8"), re.M)
+    assert sorted(rows) == sorted(tools)
+
+
+def test_the_guide_is_a_resource():
+    [content] = asyncio.run(mcp.read_resource(GUIDE_URI)).contents
+    assert content.content == GUIDE.read_text(encoding="utf-8")
+    links = re.findall(r"\(#([\w-]+)\)", content.content)
+    titles = re.findall(r"^## (.*)$", content.content, re.M)
+    assert links == [re.sub(r"[^\w-]", "", title.lower().replace(" ", "-")) for title in titles]

@@ -163,7 +163,10 @@ def test_a_single_via_keeps_its_net():
         (route("U1.1", (1, 1), net="X"), "no net 'X'"),
         (route("U9.1", (1, 1)), "no pad U9.1"),
         (route("U1.2", (1, 1)), "The pad U1.2 has the net GND, not A/B"),
-        (route("U1.3", (1, 1), net="GND"), "2 pads have the name U1.3"),
+        (
+            route("U1.3", (1, 1), net="GND"),
+            "2 pads have the name U1.3: give the place of one of them",
+        ),
         (route("U1.1", (1, 1), layer="F.Cu"), "no copper on F.Cu"),
         (route((1, 1), (2, 2), layer="F.Silkscreen"), "no copper layer 'F.Silkscreen'"),
         (route((1, 1), (2, 2, "B.Cu")), "is on B.Cu already"),

@@ -76,49 +76,19 @@ def _place(
     )
 
 
-@mcp.tool(name="place_footprints")
+@mcp.tool(output_schema=None, name="place_footprints")
 async def place_footprints_tool(project: str, changes: dict[str, PlacementChange]) -> str:
-    """Place footprints on a board: the position, the rotation, the side and the lock.
+    """Set the position, the rotation, the side and the lock of footprints.
 
-    The placement and the routing are one loop: first the main parts and the connectors, then
-    the supplies and the critical signals as a test of the placement, then place again. To move
-    a group of parts as one part, use move_footprints. To go back to an earlier placement, call this
-    tool with the values of the column "Before".
-
-    The user can keep the window of the board open. When its API is on, the change goes into that
-    window as one step of Ctrl+Z (a change of the side is one more step), and the user saves it.
-    With no window, the tool saves the board. An error in the input changes nothing.
-
-    - The tracks and the vias do not move with a footprint. The answer gives the violations of
-      the DRC that the change made, for example a pad on an old track.
-    - "courtyards_overlap" tells that two footprints are too near. KiCad cannot tell this for a
-      footprint with no courtyard.
-    - The zones keep their old fill until fill_zones or the user (key B) fills them. The answer does
-      not count violations with a zone.
-    - The answer compares the ratsnest: the number of the missing connections, the sum of their
-      lengths and the crossings of two nets, as straight lines. A shorter ratsnest with fewer
-      crossings is easier to route, but look also at the current loops of the supplies and at the
-      critical signals. When nets cross at pins that are equal in the circuit (channels of a level
-      shifter, free GPIOs of an MCU), a swap of the pins in the schematic can remove the
-      crossing: read the datasheet, and ask the user.
-
-    The tool refuses a locked footprint: the user locked it, or it has a fixed place. Ask the user
-    before you unlock it. It also refuses a board in the format of KiCad 10 or older (ask the user
-    if the project moves to KiCad 11: convert_project).
+    Place the main parts and the connectors first, and examine the direction of the connectors with
+    view_board_3d before you route. The answer gives the change of the ratsnest and
+    the new violations of the DRC. Tracks do not move with a footprint, and zones keep their old
+    fill (fill_zones). Ask the user before you unlock a footprint.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        changes: The new placement for each reference, for example
-            {"U1": {"x": 100, "y": 80.5, "rotation": 90}, "C1": {"side": "back"}}. x and y are the
-            anchor of the footprint in mm from the top left corner of the page, Y downwards. The
-            rotation is in degrees, counterclockwise. A change of the side with no rotation
-            mirrors the footprint from left to right, as the key F of KiCad. locked: true protects
-            the place.
-
-    Returns:
-        The state of the change (saved, or in the window), each footprint before and after, the
-        ratsnest before and after, and the new violations of the DRC.
+        project: The project folder, or a file of the project.
+        changes: For each reference, for example {"U1": {"x": 100, "y": 80.5, "rotation":
+            90}, "C1": {"side": "back"}}. x and y are the anchor of the footprint.
     """
     try:
         if not changes or not all(changes.values()):
@@ -129,7 +99,7 @@ async def place_footprints_tool(project: str, changes: dict[str, PlacementChange
         return error_answer(error, "Error placing the footprints")
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def move_footprints(
     project: str,
     references: list[str],
@@ -140,22 +110,16 @@ async def move_footprints(
 ) -> str:
     """Move and turn a group of footprints as one part, for example an IC with its capacitors.
 
-    The places of the footprints in the group stay the same relative to each other. All other
-    properties are as with place_footprints: the open window, Ctrl+Z, the locked footprints, the
-    tracks that do not move, and the answer.
+    The answer and the limits are as with place_footprints.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        references: The references of the footprints of the group.
-        dx: The move to the right, in mm.
-        dy: The move downwards, in mm.
-        rotation: The angle in degrees, counterclockwise. The group turns first, then it moves.
-        around: The reference of the footprint of the group that is the center of the rotation.
-            Empty: the center of the group.
-
-    Returns:
-        The same answer as place_footprints.
+        project: The project folder, or a file of the project.
+        references: The footprints of the group.
+        dx: The move to the right in mm.
+        dy: The move downwards in mm.
+        rotation: The angle; the group turns before it moves.
+        around: The reference of the center of the rotation. Default: the center of the
+            group.
     """
     try:
         group = list(dict.fromkeys(references))

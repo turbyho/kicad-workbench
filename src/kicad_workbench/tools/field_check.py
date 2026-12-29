@@ -68,41 +68,15 @@ def _summary(check: Check) -> list[str]:
     return lines
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def check_symbol_fields(project: str, start: int = 1) -> str:
     """Tell which components changed after the user confirmed their Value and MPN.
 
-    Use this tool when the MCP server datasheet-lens is not available. Its project_check does the
-    same comparison, and it also checks the datasheets.
-
-    Value has the general value ("100nF 10V"). MPN has the orderable part numbers, the fitted part
-    first, then the alternatives. The hidden fields Value_Confirmed and MPN_Confirmed are the
-    copies of the last confirmation. The tool compares them in the BOM of KiCad, for the default
-    variant and each variant, also for the components with DNP. It changes nothing.
-
-    The states of a component:
-
-    - changed: Value or MPN is not as the user confirmed it. When only the Value changed, the
-      MPN can be the number of the old part. Tell the user about each change.
-    - not confirmed: the component has an MPN, and Value_Confirmed or MPN_Confirmed is empty.
-    - no MPN: no part is selected. The MPN "-" tells that the component needs no part.
-    - confirmed: the two fields are as the user confirmed them.
-
-    A component with different fields in its units, or with two MPN fields that are not equal, is a
-    conflict. The tool also reads other usual names of the field MPN, for example "Manufacturer
-    Part Number".
+    Use it when the MCP server datasheet-lens is not available: its project_check does this too.
 
     Args:
-        project: The path of the project file (.kicad_pro), the schematic, the board or the
-            project folder.
-        start: The first row of the table. One answer has up to 200 rows.
-
-    Returns:
-        The number of the components in each state, the conflicts, the components with no MPN, and
-        a table of the changed and the not confirmed components. Its column "Write" has the fields
-        that a confirmation writes. Write them with set_symbol_fields only after the user confirmed
-        them, with all changes of one variant in one call, the default variant first. When the user does not agree with a
-        change, the Value or the MPN must change back.
+        project: The project folder, or a file of the project.
+        start: The first row; one answer has up to 200.
     """
     try:
         name, source, check = await asyncio.to_thread(_check, project)

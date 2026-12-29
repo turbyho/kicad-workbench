@@ -102,63 +102,30 @@ def _change(project: str, change: CustomChange, test_only: bool) -> str:
     return "\n\n".join(parts)
 
 
-@mcp.tool()
+@mcp.tool(output_schema=None)
 async def change_custom_rules(
     project: str,
     rules: dict[str, CustomRuleInput] | None = None,
     remove: list[str] | None = None,
     test_only: bool = False,
 ) -> str:
-    """Add, replace or remove custom rules of a board: the gap, the uncoupled length and the skew of
-    differential pairs, and a length, a track width or a clearance for selected items.
+    """Add, replace or remove custom rules of the DRC: for differential pairs (gap, uncoupled
+    length, skew), or a length, a track width or a clearance of selected items.
 
-    Use it for a requirement that the net classes cannot give. For a differential pair this is
-    necessary: the DRC does not compare the gap of a pair with diff_pair_gap of its net class. With a
-    custom rule it does, also in each later call of route_tracks.
-
-    A differential pair of USB, with the class USB (change_design_rules) for the nets USB-D+ and
-    USB-D-:
-    {"USB pair": {"condition": "A.NetClass == 'USB'", "diff_pair_gap": {"min": 0.14, "max": 0.17},
-    "diff_pair_uncoupled": {"max": 5}, "skew": {"max": 1}}}
-
-    - Take the limits from the standard of the bus, the datasheet or the calculation of the
-      impedance: do not guess them. At a connector and an ESD part, the pads move the tracks apart:
-      this is the uncoupled length, and the largest gap must permit it.
-    - KiCad finds a pair through its names: the two nets have the same name with + and -, or with
-      P and N, at the end.
-    - When the rule is there, route the two nets of a pair in one call of route_tracks. A net with no
-      tracks has the length 0: with only one of the nets, the skew and the uncoupled length are
-      errors, and route_tracks refuses the path.
-    - Conditions: "A.NetClass == 'USB'", "A.inDiffPair('USB-D')", "A.NetName == 'CLK*'",
-      "A.insideArea('name of a rule area')", and for a clearance also B: "A.NetClass == 'HV' &&
-      B.NetClass != 'HV'". && is and, || is or.
-    - skew compares all nets of the condition with the longest one. within_pairs compares only the
-      two nets of each pair: use it for a class with more pairs.
-    - A rule has priority over the net classes, and the last rule over the rules before it. Thus a
-      clearance can also be smaller than the one of the class.
-    - The tool examines each new rule on a copy of the board. It warns when the rule finds nothing,
-      because KiCad accepts a name that is not there, and the DRC is then clean.
-    - The rules of the user stay. KiCad cannot write some parts of a rule again (for example a comment
-      outside of a rule, or "layer outer"): the tool then refuses the change, and gives the text of
-      the new rule for the user.
-    - KiCad writes the rules to the file at once, also with an open window. There is no Ctrl+Z.
-
-    get_design_rules shows the rules.
+    A differential pair needs a rule: the DRC does not compare it with its net class. Example for
+    the class USB: {"USB pair": {"condition": "A.NetClass == 'USB'", "diff_pair_gap": {"min": 0.14,
+    "max": 0.17}, "diff_pair_uncoupled": {"max": 5}, "skew": {"max": 1}}}. The names of the two
+    nets must end with + and -, or P and N. Then route the two nets in one call. The change has no
+    Ctrl+Z.
 
     Args:
-        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
-            or the project folder.
-        rules: The rules with their names. A rule with the name of an old rule replaces it. The
-            limits are in mm: min and max for diff_pair_gap, length and track_width, only max for
-            diff_pair_uncoupled and skew, only min for clearance. opt is the value that the router
-            of KiCad prefers. severity: "error" or "warning". Without it, the severity of the
-            project applies.
-        remove: The names of the rules to remove.
-        test_only: Examine the board with the rules, and do not change them.
-
-    Returns:
-        The state of the change, the rules that find nothing, the ratsnest before and after, the new
-        violations of the DRC, and the text of all custom rules.
+        project: The project folder, or a file of the project.
+        rules: The rules by name; an equal name replaces a rule. Limits in mm: min and max
+            for diff_pair_gap, length and track_width; max for diff_pair_uncoupled and skew;
+            min for clearance. Conditions: "A.NetName == 'CLK*'", "A.NetClass == 'HV' &&
+            B.NetClass != 'HV'".
+        remove: The names of rules.
+        test_only: Examine the board with the rules, and do not save them.
     """
     try:
         change = CustomChange(

@@ -4,6 +4,7 @@ import math
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ import pytest
 from kicad_workbench.errors import InputError
 from kicad_workbench.tools import library as tools
 from kicad_workbench.tools import library_drawing
-from kicad_workbench.utils import library_edit
+from kicad_workbench.utils import library_edit, library_reader
 from kicad_workbench.utils.documents import Project
 from kicad_workbench.utils.footprint_drawing import (
     NewFootprint,
@@ -328,7 +329,27 @@ def test_the_order_of_a_search():
 def test_the_text_of_a_footprint():
     text = tools.footprint_answer(footprint("1", ""))
     assert "2 pads" in text and "| (none) |" in text and "No courtyard" in text
+    assert "Courtyard from" not in text
+    with_box = replace(footprint("1"), courtyard=(-1, -2, 1.5, 2), layers={"F.CrtYd"})
+    text = tools.footprint_answer(with_box)
+    assert "(left, top, right, bottom): -1, -2, 1.5, 2 mm" in text and "No courtyard" not in text
+
+
+def test_the_box_of_a_courtyard():
+    from kipy.board_types import BoardBezier, BoardCircle, BoardSegment
+    from kipy.geometry import Vector2
+
+    line, circle = BoardSegment(), BoardCircle()
+    line.start, line.end = Vector2.from_xy(-3_000_000, 0), Vector2.from_xy(1_000_000, 500_000)
+    circle.center, circle.radius_point = Vector2.from_xy(0, 0), Vector2.from_xy(2_000_000, 0)
+    assert library_reader._box([line, circle]) == (-3, -2, 2, 2)
+    assert library_reader._box([]) is library_reader._box([line, BoardBezier()]) is None
 
 
 def test_a_target_file_with_no_row_is_not_a_library_of_the_project(tmp_path):
     assert library_edit._files(Target("symbol", "x", Path(tmp_path / "x.kicad_sym"), True)) == []
+
+
+def test_an_answer_with_no_picture_is_a_text():
+    assert tools.with_pictures([], "text") == "text"
+    assert tools.with_pictures(["picture"], "text") == ["picture", "text"]

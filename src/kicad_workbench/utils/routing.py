@@ -333,9 +333,10 @@ def _pad_place(name: str, net: str, layer_name: str, layer: Any, pads: dict[str,
     if not found:
         raise InputError(f"The board has no pad {name}. Nothing changed.")
     if len(found) > 1:
+        places = ", ".join(f"[{p.position.x / NM:g}, {p.position.y / NM:g}]" for p in found)
         raise InputError(
-            f"{len(found)} pads have the name {name}: give the place [x, y] of one of them "
-            "(list_copper). Nothing changed."
+            f"{len(found)} pads have the name {name}: give the place of one of them, {places}. "
+            "Nothing changed."
         )
     pad = found[0]
     if (own := shown_name(pad.net.name)) != net:

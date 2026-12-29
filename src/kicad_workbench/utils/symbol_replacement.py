@@ -28,6 +28,7 @@ from .symbol_placement import (
     dropped_step,
     from_libraries,
     part_of,
+    pin_line,
 )
 
 ATTEMPTS = 3000  # The best places to examine. A place that is worse than these is not useful.
@@ -357,7 +358,7 @@ def _connect(
             if not any(goal == places[n] for n in ends if n != number):
                 return None
     box = _moved(shape.box, position)
-    bodies = [_pin_line(pin, places[n], box) for n, pin in shape.pins.items()]
+    bodies = [pin_line(pin, places[n], box) for n, pin in shape.pins.items()]
     for number, start in ends.items():
         goal = places[number]
         if number in done or goal == start:
@@ -416,18 +417,6 @@ def _paths(start: Point, goal: Point) -> Iterator[list[Ends]]:
 
 def _lines(*places: Point) -> list[Ends]:
     return [(a, b) for a, b in zip(places, places[1:], strict=False) if a != b]
-
-
-def _pin_line(pin: PlacedPin, place: Point, box: Box) -> Ends:
-    """The line of a pin as the sheet shows it: from its end to the body."""
-    left, top, right, bottom = box
-    x, y = place
-    return place, {
-        "left": (max(x, left), y),
-        "right": (min(x, right), y),
-        "top": (x, max(y, top)),
-        "bottom": (x, min(y, bottom)),
-    }[pin.side]
 
 
 def _is_free(
@@ -498,6 +487,16 @@ def _new_symbol(
     for item in texts:
         item.text.position.x_nm += dx
         item.text.position.y_nm += dy
+    # The two important texts get the places of the new library symbol, not those next to the old body.
+    for item, other in (
+        (message.reference_field, source.proto.reference_field),
+        (message.value_field, source.proto.value_field),
+    ):
+        size = item.text.attributes.size.x_nm, item.text.attributes.size.y_nm
+        item.text.attributes.CopyFrom(other.text.attributes)
+        item.text.attributes.size.x_nm, item.text.attributes.size.y_nm = size
+        item.text.position.x_nm = other.text.position.x_nm + fit.position[0]
+        item.text.position.y_nm = other.text.position.y_nm + fit.position[1]
     _set(message.position, fit.position)
 
     default = old.definition.proto.value_field.text.text

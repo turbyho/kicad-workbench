@@ -24,6 +24,7 @@ from ..utils.session import OpenDocument, open_schematic
 from ..utils.sheet_change import find_sheet
 from ..utils.sheet_page import page_of
 from ..utils.symbol_placement import NM
+from ..utils.symbol_texts import FieldStyle, FieldText, change_fields, covered, read_fields
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
 from .schematic_drawing import answer_change
@@ -200,6 +201,111 @@ async def change_schematic_texts(
 def _frame(frame: NewFrameInput) -> NoteStyle:
     names = {"title": "text", "title_size": "size"}
     return NoteStyle(**{names.get(name, name): value for name, value in frame.items()})
+
+
+@with_config(ConfigDict(extra="forbid"))
+class FieldInput(TypedDict, total=False):
+    """The new look of a field. A value that is not there does not change."""
+
+    x: float
+    y: float
+    size: float
+    align: Align
+    valign: VerticalAlign
+    vertical: bool
+    visible: bool
+
+
+FIELD_TITLES = ["Field", "Text", "Place", "Height", "Style", "Box", "Covers"]
+
+
+def _field_row(field: FieldText, over: dict[str, list[str]]) -> list[str]:
+    vertical, align, valign = field.look
+    return [
+        field.key,
+        field.text,
+        f"{number(field.x)}, {number(field.y)}",
+        number(field.size),
+        f"{align} {valign}" + ", vertical" * vertical if field.visible else "hidden",
+        ", ".join(f"{value:.1f}" for value in field.box or ()),
+        ", ".join(over.get(field.key, []))
+        or ("not known: a text variable" if field.visible and not field.box else ""),
+    ]
+
+
+@mcp.tool(output_schema=None)
+async def list_symbol_texts(
+    project: str, sheet: str = "/", match: str = "", only_covering: bool = False, start: int = 1
+) -> str:
+    """List the visible fields of the symbols of a sheet (reference, value and others), and what
+    each one covers: texts, symbols, pins, wires, labels.
+
+    Args:
+        project: The project folder, or a file of the project.
+        sheet: The path of the sheet, for example "/Power/".
+        match: A part of the key or the text, for example "U3." or ".Footprint".
+        only_covering: Only the fields that cover something.
+        start: The first row; one answer has up to 200.
+    """
+
+    def read() -> str:
+        found = find_project(project)
+        with open_schematic(found) as opened:
+            target = find_sheet(opened.api, sheet)
+            fields = [f for f in read_fields(opened.kicad, opened.api, target) if f.visible]
+            over = covered(opened.kicad, opened.api, target, fields)
+            source = opened.source.text()
+        word = match.casefold()
+        rows = [
+            _field_row(field, over)
+            for field in fields
+            if word in f"{field.key} {field.text}".casefold()
+            and (field.key in over or not only_covering)
+        ]
+        count = f"{count_of(len(fields), 'visible field')}, {len(over)} of them cover something."
+        return f"# {found.name}\n\n{source}\n\n{count}\n\n" + page(
+            FIELD_TITLES, rows, len(rows), "field", start
+        )
+
+    try:
+        return await asyncio.to_thread(read)
+    except Exception as error:
+        return error_answer(error, "Error reading the texts of the symbols")
+
+
+@mcp.tool(output_schema=None)
+async def change_symbol_texts(
+    project: str,
+    changes: dict[str, FieldInput] | None = None,
+    arrange: list[str] | None = None,
+    sheet: str = "/",
+) -> str:
+    """Move, turn, size, show or hide the fields of symbols on a sheet of the schematic.
+
+    A schematic usually shows the reference and the value; hide the others. The texts themselves
+    change with set_symbol_fields.
+
+    Args:
+        project: The project folder, or a file of the project.
+        changes: For each key of list_symbol_texts ("C8" is "C8.Reference", "U2B.Value" is that
+            of unit B), for example {"C8.Footprint": {"visible": false}, "R4.Value": {"x": 50.8,
+            "y": 63.5, "align": "left"}}. x and y are the anchor on the sheet. vertical: from the
+            bottom to the top.
+        arrange: Components whose reference and value go next to the body, on a side with no pin.
+        sheet: The path of the sheet, for example "/Power/".
+    """
+
+    def apply(opened: OpenDocument, target: Any) -> str:
+        wanted = {key: FieldStyle(**style) for key, style in (changes or {}).items()}
+        if not (wanted or arrange) or FieldStyle() in wanted.values():
+            raise InputError("Give a field to change, or a component to arrange.")
+        keys = change_fields(opened.api, target, wanted, tuple(arrange or ()))
+        fields = read_fields(opened.kicad, opened.api, target)
+        over = covered(opened.kicad, opened.api, target, fields)
+        rows = [_field_row(field, over) for field in fields if field.key in keys]
+        return f"{count_of(len(keys), 'changed field')}.\n\n{table(FIELD_TITLES, rows)}"
+
+    return await answer_change(project, sheet, apply)
 
 
 @mcp.tool(output_schema=None)

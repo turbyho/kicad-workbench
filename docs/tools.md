@@ -23,6 +23,8 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `remove_schematic_items(project, references?, places?, sheet?)` | Remove components, wires, labels and no-connect flags |
 | `list_schematic_texts(project, sheet?, start?)` | The free texts, the text boxes and the frames of a sheet with their places and their boxes |
 | `change_schematic_texts(project, frames?, texts?, change?, remove?, sheet?)` | Add frames with titles and texts, change them and remove them |
+| `list_symbol_texts(project, sheet?, match?, only_covering?, start?)` | The visible fields of the symbols with their places and boxes, and what each one covers: texts, symbols, pins, wires, labels |
+| `change_symbol_texts(project, changes?, arrange?, sheet?)` | Move, turn, size, show or hide the fields of symbols, and put references and values next to their symbols |
 | `move_schematic_blocks(project, blocks, sheet?)` | Move blocks (a frame or a region with all its items) to other places, with the same nets |
 | `add_schematic_sheet(project, name, x, y, pins?, width?, height?, file?, sheet?)` | Add a new, empty sheet with its pins below a sheet |
 | `add_sheet_pins(project, sheet, pins)` | Add pins to a sheet that is there |

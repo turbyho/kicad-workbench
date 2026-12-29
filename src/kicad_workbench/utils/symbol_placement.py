@@ -247,13 +247,13 @@ def _reference(new: NewSymbol, symbol: Any, used: list[tuple[str, int, str]]) ->
     return new.reference
 
 
-def body_of(symbol: Any) -> Box:
-    """The box of the graphics of a placed symbol, with no pins. The origin when it has none."""
+def shapes_of(symbol: Any) -> list[Box]:
+    """The box of each graphic shape of a placed symbol, with no pins."""
     from kipy.geometry import Vector2
     from kipy.schematic_types import SchematicGraphicShape
 
     unit, style = symbol.unit or 1, symbol.proto.body_style.style or 1
-    corners = []
+    boxes = []
     for child in symbol.definition.items:
         if (
             isinstance(child.item, SchematicGraphicShape)
@@ -262,23 +262,43 @@ def body_of(symbol: Any) -> Box:
             and (box := child.item.shape.bounding_box()) is not None
         ):
             x, y = box.pos.x, box.pos.y
-            corners += [(x, y), (x + box.size.x, y + box.size.y)]
-    points = [
-        point_of(symbol.transform_point(Vector2.from_xy(x, y))) for x, y in corners or [(0, 0)]
-    ]
-    xs, ys = zip(*points, strict=True)
-    return min(xs), min(ys), max(xs), max(ys)
+            ends = (x, y), (x + box.size.x, y + box.size.y)
+            xs, ys = zip(
+                *(point_of(symbol.transform_point(Vector2.from_xy(*end))) for end in ends),
+                strict=True,
+            )
+            boxes.append((min(xs), min(ys), max(xs), max(ys)))
+    return boxes
 
 
-def arrange_texts(symbol: Any) -> None:
+def body_of(symbol: Any) -> Box:
+    """The box of the graphics of a placed symbol, with no pins. The origin when it has none."""
+    x, y = point_of(symbol.position)
+    lefts, tops, rights, bottoms = zip(*(shapes_of(symbol) or [(x, y, x, y)]), strict=True)
+    return min(lefts), min(tops), max(rights), max(bottoms)
+
+
+def pin_line(pin: PlacedPin, place: Point, box: Box) -> tuple[Point, Point]:
+    """The line of a pin as the sheet shows it: from its end to the body."""
+    left, top, right, bottom = box
+    x, y = place
+    return place, {
+        "left": (max(x, left), y),
+        "right": (min(x, right), y),
+        "top": (x, max(y, top)),
+        "bottom": (x, min(y, bottom)),
+    }[pin.side]
+
+
+def arrange_texts(symbol: Any) -> bool:
     """Put the reference and the value next to the body, on a side with no pin.
 
-    A power symbol, and a symbol with pins on all sides, keeps the places of its library.
+    A power symbol, and a symbol with pins on all sides, keeps its places: the answer is False.
     """
     from kipy.proto.schematic.schematic_types_pb2 import SchematicSymbolType
 
     if symbol.definition.proto.type != SchematicSymbolType.SST_NORMAL:
-        return
+        return False
     sides = {side_of(outside_of(symbol, pin)) for pin in pins_of(symbol)}
     left, top, right, bottom = body_of(symbol)
     x, y = (left + right) // 2, (top + bottom) // 2
@@ -299,9 +319,10 @@ def arrange_texts(symbol: Any) -> None:
         places = [(left - GAP, y - LINE // 2), (left - GAP, y + LINE // 2)]
         align = "right"
     else:
-        return
+        return False
     for text, place in zip(texts, places, strict=True):
         _place_text(symbol, text, place, align)
+    return True
 
 
 def _place_text(symbol: Any, field: Any, place: Point, align: str) -> None:

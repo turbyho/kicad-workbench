@@ -36,7 +36,8 @@ when you start a larger task, or when the result of a tool is not clear.
 
 1. `create_project`, `set_page_format`, `set_title_block`.
 2. `place_symbols` and `connect_pins` for each block, then `view_schematic`. Then the frames and the
-   notes (`change_schematic_texts`), orderly rows (`move_schematic_blocks`), and `run_erc`.
+   notes (`change_schematic_texts`), orderly rows (`move_schematic_blocks`), readable references and
+   values (`list_symbol_texts` with only_covering, `change_symbol_texts`), and `run_erc`.
 3. `create_board`, `change_stackup` with the values of the manufacturer, and
    `update_board_from_schematic`.
 4. `change_design_rules`, and `change_custom_rules` for differential pairs.

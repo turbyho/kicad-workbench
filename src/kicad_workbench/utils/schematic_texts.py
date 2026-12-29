@@ -98,7 +98,7 @@ def _graphic(item: Any) -> Any:
     return item.proto.graphic_attributes if _kind(item) == BOX else item.proto.shape.attributes
 
 
-def _names() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+def alignment_names() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The names of the alignments and of the lines, with the values of the API."""
     from kipy.proto.common.types.enums_pb2 import HorizontalAlignment as Horizontal
     from kipy.proto.common.types.enums_pb2 import StrokeLineStyle as Line
@@ -117,7 +117,7 @@ def _names() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     )
 
 
-def _name_of(names: dict[str, Any], value: Any) -> str:
+def name_of(names: dict[str, Any], value: Any) -> str:
     return next((name for name, other in names.items() if other == value), "")
 
 
@@ -126,14 +126,14 @@ def read_notes(kicad: Any, schematic: Any, sheet: Any) -> list[Note]:
     items = _items(schematic, sheet)
     texts = [item for item in items if _kind(item) == TEXT]
     shapes = kicad.get_text_as_shapes([item.text for item in texts]) if texts else []
-    boxes = {item.id.value: _box_of(shape) for item, shape in zip(texts, shapes, strict=True)}
+    boxes = {item.id.value: box_of(shape) for item, shape in zip(texts, shapes, strict=True)}
     return [
         _read(key, item, boxes.get(item.id.value))
         for key, item in zip(short_keys(items), items, strict=True)
     ]
 
 
-def _box_of(compound: Any) -> Box | None:
+def box_of(compound: Any) -> Box | None:
     """The box of the outlines of a text, with the width of their lines. A text of only spaces has
     none."""
     corners = []
@@ -149,15 +149,15 @@ def _box_of(compound: Any) -> Box | None:
 
 def _read(key: str, item: Any, box: Box | None) -> Note:
     kind, style = _kind(item), {}
-    horizontal, vertical, lines = _names()
+    horizontal, vertical, lines = alignment_names()
     if kind in (TEXT, BOX):
         words = _words(item)
         style |= {
             "text": words.text,
             "size": words.attributes.size.y_nm / NM,
             "bold": words.attributes.bold,
-            "align": _name_of(horizontal, words.attributes.horizontal_alignment),
-            "valign": _name_of(vertical, words.attributes.vertical_alignment),
+            "align": name_of(horizontal, words.attributes.horizontal_alignment),
+            "valign": name_of(vertical, words.attributes.vertical_alignment),
             "vertical": words.attributes.angle.value_degrees % 180 == 90,
         }
     if kind == TEXT:
@@ -167,7 +167,7 @@ def _read(key: str, item: Any, box: Box | None) -> Note:
         left, right = sorted((start.x_nm / NM, end.x_nm / NM))
         top, bottom = sorted((start.y_nm / NM, end.y_nm / NM))
         box = left, top, right, bottom
-        line = _name_of(lines, _graphic(item).stroke.style)
+        line = name_of(lines, _graphic(item).stroke.style)
         style |= {"x": left, "y": top, "width": right - left, "height": bottom - top, "line": line}
     return Note(key, kind, NoteStyle(**style), box, item.locked, item.id.value)
 
@@ -286,7 +286,7 @@ def _set(item: Any, style: NoteStyle, key: str) -> None:
         raise InputError(f"A place or a size of {key} is not possible. Nothing changed.")
     if style.text is not None and not style.text.strip():
         raise InputError(f"The text of {key} is empty. Nothing changed.")
-    horizontal, vertical, lines = _names()
+    horizontal, vertical, lines = alignment_names()
     if kind in (TEXT, BOX):
         words = _words(item)
         attributes = words.attributes
@@ -331,7 +331,7 @@ def overlaps(notes: list[Note], keys: set[str]) -> list[str]:
     result = []
     for index, note in enumerate(texts):
         for other in texts[index + 1 :]:
-            if keys & {note.key, other.key} and _touch(note.box, other.box):
+            if keys & {note.key, other.key} and boxes_touch(note.box, other.box):
                 result.append(f"{_short(note)} is over {_short(other)}")
         for frame in notes:
             if frame.kind in (FRAME, BOX) and keys & {note.key, frame.key}:
@@ -342,14 +342,14 @@ def overlaps(notes: list[Note], keys: set[str]) -> list[str]:
                     and note.box[2] < right
                     and note.box[3] < bottom
                 )
-                if _touch(note.box, frame.box) and not inside:
+                if boxes_touch(note.box, frame.box) and not inside:
                     result.append(
                         f"{_short(note)} is over the line of the {frame.kind} {frame.key}"
                     )
     return result
 
 
-def _touch(one: Box, two: Box) -> bool:
+def boxes_touch(one: Box, two: Box) -> bool:
     return one[0] < two[2] and two[0] < one[2] and one[1] < two[3] and two[1] < one[3]
 
 

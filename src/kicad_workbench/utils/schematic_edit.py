@@ -4,6 +4,7 @@ A change of a schematic that a window has open goes into that window and is not 
 sees it, and saves it or removes it with Ctrl+Z. With no window, the server saves the files.
 """
 
+import json
 import re
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -109,5 +110,31 @@ def save_files(project: Project, opened: OpenDocument) -> bool:
     if opened.source.in_window:
         return False
     check_lock(project.schematic)
-    opened.api.save()
+    save_schematic(project, opened.api)
     return True
+
+
+def own_drawing_sheet(project: Project) -> str:
+    """The drawing sheet (.kicad_wks) that the project file gives for the schematic, or an empty
+    text for the default one."""
+    file = project.folder / f"{project.name}.kicad_pro"
+    try:
+        settings = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""  # KiCad makes a new project file.
+    return settings.get("schematic", {}).get("page_layout_descr_file") or ""
+
+
+def save_schematic(project: Project, schematic: Any) -> None:
+    """Save the files of a schematic that no window has open.
+
+    With no window, KiCad uses the own drawing sheet of the project, but its page settings have no
+    path of it, and its save then removes the path from the project file. Thus KiCad gets the path
+    before the save.
+    """
+    if path := own_drawing_sheet(project):
+        settings = schematic.get_page_settings()
+        if not settings.drawing_sheet:
+            settings.drawing_sheet = path
+            schematic.set_page_settings(settings)
+    schematic.save()

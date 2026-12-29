@@ -23,9 +23,16 @@ def sheet(filename, *children):
 class FakeSchematic:
     def __init__(self, root):
         self.root, self.saves, self.variants = root, 0, {"Lite": ""}
+        self.drawing_sheet = None
 
     def iter_sheets(self):
         yield self.root
+
+    def get_page_settings(self):
+        return SimpleNamespace(drawing_sheet="")
+
+    def set_page_settings(self, settings):
+        self.drawing_sheet = settings.drawing_sheet
 
     def save(self):
         self.saves += 1
@@ -99,6 +106,20 @@ def test_a_window_with_no_api_is_refused(project):
         schematic_edit.edit_schematic(project.project),
     ):
         pass
+
+
+@pytest.mark.parametrize(
+    ("content", "sent"),
+    [
+        ('{"schematic": {"page_layout_descr_file": "own.kicad_wks"}}', "own.kicad_wks"),
+        ('{"schematic": {"page_layout_descr_file": ""}}', None),
+        ("{}", None),
+    ],
+)
+def test_the_save_keeps_the_own_drawing_sheet(project, content, sent):
+    (project.project.folder / "demo.kicad_pro").write_text(content)
+    schematic_edit.save_schematic(project.project, project.schematic)
+    assert (project.schematic.drawing_sheet, project.schematic.saves) == (sent, 1)
 
 
 def test_only_a_schematic_with_no_window_is_saved(project):

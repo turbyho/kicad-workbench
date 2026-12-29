@@ -15,7 +15,7 @@ from typing import Any
 from ..errors import InputError
 from .documents import Project, is_locked
 from .kicad_cli import find_kicad_cli
-from .schematic_edit import KICAD_10_FORMAT, format_of, sheet_files
+from .schematic_edit import KICAD_10_FORMAT, format_of, save_schematic, sheet_files
 from .schematic_reader import Netlist, read_netlist
 from .session import KicadError, open_schematic
 
@@ -183,7 +183,7 @@ def _convert(project: Project, content: Content, old: set[Path]) -> None:
         with open_schematic(project) as opened:
             if opened.source.in_window:
                 raise KicadError("A window opened the schematic during the conversion.")
-            opened.api.save()
+            save_schematic(project, opened.api)
     for board in content.boards:
         if board in old:
             _run("pcb", board)

@@ -1,8 +1,8 @@
 """The places that the drawing sheet of KiCad takes on a page: its frame, its title block, other parts.
 
 KiCad draws them: a plot of the sheet with the drawing sheet has more items than a plot without it. Thus
-the places are correct for each drawing sheet, also for the one of a project. The page settings of the
-API cannot tell which one KiCad uses: they give no path for a schematic whose project has an own one.
+the places are correct for each drawing sheet, also for the one of a project. With no window, the page
+settings of the API give no path for a schematic whose project has an own one.
 """
 
 import re

@@ -31,6 +31,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `view_board(project, side?, layers?, region?, ratsnest?, labels?)` | A picture (PNG) of the board or of a part of it, with the ratsnest, a grid in mm, the numbers of the pads and the names of the nets |
 | `get_design_rules(project)` | The minimum rules of the board, the net classes with their sizes and nets |
 | `change_design_rules(project, minimums?, net_classes?, nets?, test_only?)` | Set the minimum rules, add or change net classes, and give the nets their class. The answer gives the violations that the new rules find |
+| `change_stackup(project, copper, dielectrics, finish?, impedance_control?, test_only?)` | Set the thickness of the copper and the layers between the copper. The board must be closed: the API of KiCad 11 cannot change a stackup |
 | `change_board_outline(project, left?, top?, width?, height?, corner_radius?, test_only?)` | Change the size, the place or the corners of a rectangular outline. A zone over the full board follows it |
 | `create_board(project, width, height, corner_radius?, copper_layers?, left?, top?)` | A new board for a project that has only a schematic: the layers and a rectangular outline |
 | `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
@@ -94,7 +95,8 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 
 1. `create_board` makes the board.
 2. `update_board_from_schematic` brings the footprints and the nets. `change_design_rules` sets the
-   rules of your manufacturer and the net classes.
+   rules of your manufacturer and the net classes. For an RF track, `change_stackup` sets the
+   layers of your manufacturer first: the width of the track depends on them.
 3. `place_footprints`, then `view_board` with the ratsnest. When nets cross, `swap_pins` on a
    connector or on a part with equal pins can help.
 4. `change_zones` adds the ground plane.

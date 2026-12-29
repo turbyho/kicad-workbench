@@ -12,7 +12,7 @@ mcp = FastMCP(
     DRC, ratsnest, picture), draws a schematic (symbols, wires, labels, frames, texts), moves its blocks, writes the fields and the
     attributes of the components, adds variants, swaps the nets of two pins, makes a new board,
     changes its outline and its stackup, updates the board from the schematic, sets its design
-    rules, places footprints and texts, adds copper zones and keepout areas, routes tracks,
+    rules and custom rules (differential pairs), places footprints and texts, adds copper zones and keepout areas, routes tracks,
     connects the ground planes with vias, makes the fabrication files, searches the libraries,
     copies and draws symbols and footprints for a library of the project, and converts a project
     of an older version. For KiCad 10, the user installs "kicad-workbench<1".
@@ -62,6 +62,7 @@ from .tools import (  # noqa: F401, E402
     board_update,
     bom,
     conversion,
+    custom_rules,
     design_rules,
     fabrication,
     field_check,

@@ -10,6 +10,7 @@ from ..server import mcp
 from ..utils.board_comparison import cut_nets, ratsnest_text, violations_text
 from ..utils.board_edit import edit_board, save_board
 from ..utils.board_reader import number
+from ..utils.custom_rules import rules_error, rules_text
 from ..utils.design_rules import (
     SIZES,
     DesignRules,
@@ -85,7 +86,8 @@ def _rules_text(rules: DesignRules) -> str:
 
 @mcp.tool()
 async def get_design_rules(project: str) -> str:
-    """Give the minimum rules of a board, the net classes with their sizes, and their nets.
+    """Give the minimum rules of a board, the net classes with their sizes and nets, and the custom
+    rules.
 
     The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
     get_board_info).
@@ -99,16 +101,22 @@ async def get_design_rules(project: str) -> str:
             or the project folder.
 
     Returns:
-        The minimum rules, the net classes with their nets, and the patterns that give a net its
-        class. A net can also have its class from a label in the schematic: the list of the patterns
-        does not have it.
+        The minimum rules, the net classes with their nets, the patterns that give a net its class,
+        and the text of the custom rules (change_custom_rules). A net can also have its class from a
+        label in the schematic: the list of the patterns does not have it.
     """
 
     def read() -> str:
         found = find_board(project)
         with open_board(found) as opened:
             rules, source = read_rules(opened.api), opened.source.text()
-        return f"# {found.name}\n\n{source}\n\n{_rules_text(rules)}"
+            custom, wrong = rules_text(found), rules_error(opened.api)
+        parts = [f"# {found.name}", source, _rules_text(rules)]
+        if custom:
+            parts.append(f"## Custom rules\n\n```\n{custom}\n```")
+        if wrong:
+            parts.append(f"⚠️ The custom rules have an error, and KiCad uses none of them: {wrong}")
+        return "\n\n".join(parts)
 
     try:
         return await asyncio.to_thread(read)
@@ -178,6 +186,7 @@ async def change_design_rules(
       do not guess them.
     - A net class is for the nets with one requirement, for example an RF track of 50 ohm (its width
       and its clearance come from the stackup), a supply (from its current) or a differential pair.
+    - The DRC does not compare a pair with diff_pair_gap: add a rule with change_custom_rules.
     - The names of the nets are the names of list_board_nets. In the settings, a net with a slash in
       its name has a pattern with "?slash?".
     - The tracks that are there do not change. The answer gives the violations of the DRC that the

@@ -36,8 +36,9 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `run_drc(project, match?, start?)` | The design rules check of KiCad: the numbers for each rule, and the violations with their position and items |
 | `get_ratsnest(project, match?, start?)` | The connections that have no copper, with their ends, their length and the nets that they cross |
 | `view_board(project, side?, layers?, region?, ratsnest?, labels?)` | A picture (PNG) of the board or of a part of it, with the ratsnest, a grid in mm, the numbers of the pads and the names of the nets |
-| `get_design_rules(project)` | The minimum rules of the board, the net classes with their sizes and nets |
+| `get_design_rules(project)` | The minimum rules of the board, the net classes with their sizes and nets, and the custom rules |
 | `change_design_rules(project, minimums?, net_classes?, nets?, test_only?)` | Set the minimum rules, add or change net classes, and give the nets their class. The answer gives the violations that the new rules find |
+| `change_custom_rules(project, rules?, remove?, test_only?)` | Custom rules for the DRC: the gap, the uncoupled length and the skew of a differential pair, or a length, a track width or a clearance for selected items. The tool warns when a rule finds nothing on the board |
 | `change_stackup(project, copper, dielectrics, finish?, impedance_control?, test_only?)` | Set the thickness of the copper and the layers between the copper. The board must be closed: the API of KiCad 11 cannot change a stackup |
 | `change_board_outline(project, left?, top?, width?, height?, corner_radius?, test_only?)` | Change the size, the place or the corners of a rectangular outline. A zone over the full board follows it |
 | `change_board_shape(project, outline?, add_cutouts?, remove_cutouts?, test_only?)` | An outline of any form (corners with a radius, notches, a circle), and cutouts in the board. A mounting hole is a component of the schematic, not a cutout |
@@ -109,7 +110,8 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 1. `create_board` makes the board.
 2. `update_board_from_schematic` brings the footprints and the nets. `change_design_rules` sets the
    rules of your manufacturer and the net classes. For an RF track, `change_stackup` sets the
-   layers of your manufacturer first: the width of the track depends on them.
+   layers of your manufacturer first: the width of the track depends on them. For a differential
+   pair, `change_custom_rules` sets its limits: the DRC does not compare it with the net class.
 3. `place_footprints`, then `view_board` with the ratsnest. When nets cross, `swap_pins` on a
    connector or on a part with equal pins can help.
 4. `change_keepouts` makes the areas with no copper, for example for an antenna. `change_zones` adds

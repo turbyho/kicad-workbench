@@ -10,7 +10,7 @@ from fastmcp.utilities.types import Image
 
 from ..errors import InputError
 from ..server import mcp
-from ..utils.board_picture import Region, default_layers, draw_board, full_region
+from ..utils.board_picture import Region, default_layers, draw_board, full_region, read_labels
 from ..utils.board_reader import (
     BoardInfo,
     Footprint,
@@ -405,6 +405,7 @@ async def view_board(
     layers: list[str] | None = None,
     region: list[float] | None = None,
     ratsnest: bool = True,
+    labels: bool = True,
 ) -> list[Image | str] | str:
     """Give a picture of a board, to see the placement and the tracks.
 
@@ -412,9 +413,15 @@ async def view_board(
     get_board_info). The picture is always seen from the front, also for the back side: the
     positions agree with the positions of the other tools, and the texts of the back are mirrored.
 
+    The picture has a grid in mm: its coordinates are those of place_footprints, route_tracks and
+    change_zones. A pad on a layer of the picture has its number and its net ("3 SDA"), and the
+    longest track of a net has the name of the net. A name has no path of the sheet and at most 20
+    characters: list_copper gives the full names and the exact positions. A pad with only a number
+    has no connection, or there is no room for the name.
+
     Look first at the full board, then at a region of 20 to 50 mm: there, the texts and the pads
-    are easy to read. The filled zones can hide the other layers. Then use F.Mask in place of
-    F.Cu: it shows only the pads.
+    are easy to read. To plan a track, look at the region with the two copper layers. The filled
+    zones can hide the other layers. Then use F.Mask in place of F.Cu: it shows only the pads.
 
     Args:
         project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
@@ -426,6 +433,8 @@ async def view_board(
         region: The part of the board in mm: [left, top, width, height]. Empty: the outline and
             all footprints.
         ratsnest: Draw the missing connections as white lines. KiCad runs its DRC for this.
+        labels: Draw the grid and the names. False: only the board, for a picture to show to a
+            person.
 
     Returns:
         The PNG image, and a text with its region and its layers.
@@ -440,7 +449,8 @@ async def view_board(
             names = layers or default_layers(board, side)
             part = Region(*region) if region else full_region(board)
             lines = read_ratsnest(board, check_board(board)) if ratsnest else None
-            png = draw_board(board, names, part, lines)
+            texts = read_labels(board, opened.kicad, names, part) if labels else None
+            png = draw_board(board, names, part, lines, labels=texts)
             source = opened.source.text()
         place = ", ".join(number(value) for value in (part.left, part.top))
         text = (
@@ -448,6 +458,13 @@ async def view_board(
             f"{number(part.height)} mm, the top left corner at {place}\n- Layers: "
             f"{', '.join(names)}\n- Seen from the front"
         )
+        if texts and texts.no_text:
+            text += f"\n- {count_of(texts.no_text, 'pad')} with no text: too small. Show a smaller region."
+        if texts and texts.only_number:
+            text += (
+                f"\n- {count_of(texts.only_number, 'pad')} with only the number: no room for the name "
+                "of the net."
+            )
         return [Image(data=png, format="png"), text]
 
     try:

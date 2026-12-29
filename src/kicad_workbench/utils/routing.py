@@ -12,7 +12,14 @@ from typing import Any
 from ..errors import InputError
 from .board_comparison import new_violations
 from .board_edit import NM, commit
-from .board_picture import Marks, Region, default_layers, draw_board, region_around
+from .board_picture import (
+    Marks,
+    Region,
+    default_layers,
+    draw_board,
+    read_labels,
+    region_around,
+)
 from .board_reader import BACK, FRONT
 from .documents import Project
 from .drc import check_board
@@ -110,7 +117,7 @@ def try_change(project: Project, opened: OpenDocument, apply: Callable[[Any], An
         after = check_board(board)
         made = new_violations(before, after, zones=True)
         errors = _errors(made)
-        picture = _draw_errors(board, applied.items, errors) if errors else None
+        picture = _draw_errors(board, opened.kicad, applied.items, errors) if errors else None
         new_ratsnest = read_ratsnest(board, after)
         return Trial(applied, before, after, old_ratsnest, new_ratsnest, made, picture)
 
@@ -119,9 +126,11 @@ def _errors(violations: list[Violation]) -> list[Violation]:
     return [violation for violation in violations if violation.severity == "error"]
 
 
-def _draw_errors(board: Any, items: tuple[Any, ...], errors: list[Violation]) -> ErrorPicture:
+def _draw_errors(
+    board: Any, kicad: Any, items: tuple[Any, ...], errors: list[Violation]
+) -> ErrorPicture:
     """Draw the new copper and the errors near the first error, on the layer of the track that is
-    the nearest to it."""
+    the nearest to it, with the grid and the names. "kicad" gives the lines of the texts."""
     from kipy.proto.board.board_types_pb2 import BoardLayer
 
     region, shown = region_around([violation.position for violation in errors])
@@ -140,7 +149,8 @@ def _draw_errors(board: Any, items: tuple[Any, ...], errors: list[Violation]) ->
         vias=[(_mm(i.position), i.diameter / NM) for i in items if not hasattr(i, "start")],
         errors=shown,
     )
-    png = draw_board(board, layers, region, marks=marks)
+    labels = read_labels(board, kicad, layers, region)
+    png = draw_board(board, layers, region, marks=marks, labels=labels)
     return ErrorPicture(png, region, layers[0], len(shown))
 
 

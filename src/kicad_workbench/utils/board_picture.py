@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
+from .board_labels import Labels, make_labels
 from .board_reader import FRONT
 from .ratsnest import Point, Ratsnest
 from .session import KicadError
@@ -94,6 +95,7 @@ def draw_board(
     region: Region,
     ratsnest: Ratsnest | None = None,
     marks: Marks | None = None,
+    labels: Labels | None = None,
 ) -> bytes:
     """Draw a part of a board as a PNG image, seen from the front.
 
@@ -103,18 +105,38 @@ def draw_board(
         region: The part of the board.
         ratsnest: The missing connections to draw as thin lines, or None.
         marks: The new copper and the errors to show, or None.
+        labels: The grid and the texts of board_labels, or None. The picture then also has the
+            space for the coordinates.
 
     Raises:
         InputError: The board does not have a layer, or the region has no usable size.
         KicadError: KiCad did not plot the board.
     """
     svg = _plot(board, _layer_ids(board, layers))
+    if labels:
+        region = Region(
+            region.left - labels.left,
+            region.top - labels.top,
+            region.width + labels.left,
+            region.height + labels.top,
+        )
     svg, scale = crop(svg, region)
     if ratsnest:
         svg = svg.replace("</svg>", f"{_lines(ratsnest, 1.5 / scale)}</svg>")
     if marks:
         svg = svg.replace("</svg>", f"{_marks(marks, scale)}</svg>")
+    if labels:
+        svg = svg.replace("</svg>", f"{labels.svg}</svg>")
     return svg_to_png(svg)
+
+
+def read_labels(board: Any, kicad: Any, layers: list[str], region: Region) -> Labels:
+    """The grid and the texts for draw_board, with the same layers and the same region.
+
+    Raises:
+        InputError: The board does not have a layer.
+    """
+    return make_labels(board, kicad, _layer_ids(board, layers), region, LONG_SIDE)
 
 
 def crop(svg: str, region: Region) -> tuple[str, float]:

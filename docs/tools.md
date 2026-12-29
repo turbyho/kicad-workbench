@@ -28,7 +28,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `list_board_nets(project, match?, start?)` | The nets with their net class, pads, tracks, length, widths, layers, vias and zones |
 | `run_drc(project, match?, start?)` | The design rules check of KiCad: the numbers for each rule, and the violations with their position and items |
 | `get_ratsnest(project, match?, start?)` | The connections that have no copper, with their ends, their length and the nets that they cross |
-| `view_board(project, side?, layers?, region?, ratsnest?)` | A picture (PNG) of the board or of a part of it, with the ratsnest |
+| `view_board(project, side?, layers?, region?, ratsnest?, labels?)` | A picture (PNG) of the board or of a part of it, with the ratsnest, a grid in mm, the numbers of the pads and the names of the nets |
 | `create_board(project, width, height, corner_radius?, copper_layers?, left?, top?)` | A new board for a project that has only a schematic: the layers and a rectangular outline |
 | `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |

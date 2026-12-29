@@ -5,8 +5,9 @@ settings: the origin is the top left corner of the page, and Y increases downwar
 """
 
 import json
+import math
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -261,13 +262,12 @@ def read_copper(board: Any) -> list[Copper]:
     references = {f.id.value: f.reference_field.text.value for f in board.get_footprints()}
     pads, tracks, vias = board.get_pads(), board.get_tracks(), board.get_vias()
     found = []
-    for item, box in zip(pads, board.get_item_bounding_box(pads) if pads else [], strict=True):
+    for item, box in zip(pads, _pad_boxes(board, pads), strict=True):
         pad = _pad(item, names)
         layers = _copper_names(item.padstack.layers, names)
         if not layers and not pad.drill:
             continue  # An opening of the solder paste or the solder mask, with no copper.
         size = f"{pad.size}, drill {pad.drill}" if pad.drill else pad.size
-        corner = box.pos.x, box.pos.y, box.pos.x + box.size.x, box.pos.y + box.size.y
         found.append(
             Copper(
                 name=f"{references.get(_parent(item), '')}.{pad.number}",
@@ -275,7 +275,7 @@ def read_copper(board: Any) -> list[Copper]:
                 layers=layers,
                 places=[(pad.x, pad.y)],
                 size=size,
-                box=tuple(map(_mm, corner)),
+                box=tuple(map(_mm, box)),
             )
         )
     for item in (*tracks, *vias):
@@ -301,6 +301,38 @@ def read_copper(board: Any) -> list[Copper]:
             )
         )
     return sorted(found, key=lambda item: (natural_key(item.net), natural_key(item.name)))
+
+
+def _pad_boxes(board: Any, pads: list[Any]) -> list[tuple[float, float, float, float]]:
+    """The boxes of pads in nanometers: left, top, right, bottom.
+
+    KiCad finds a pad by its ID. Some boards have more pads with the same ID (copies in a footprint
+    of an older KiCad), and KiCad then gives the box of one of them for all. The box of such a pad
+    comes from its size.
+    """
+    if not pads:
+        return []
+    ids = Counter(pad.id.value for pad in pads)
+    return [
+        _box_from_size(pad)
+        if ids[pad.id.value] > 1
+        else (box.pos.x, box.pos.y, box.pos.x + box.size.x, box.pos.y + box.size.y)
+        for pad, box in zip(pads, board.get_item_bounding_box(pads), strict=True)
+    ]
+
+
+def _box_from_size(pad: Any) -> tuple[float, float, float, float]:
+    angle = math.radians(pad.padstack.angle.degrees)
+    cos, sin = math.cos(angle), math.sin(angle)
+    boxes = []
+    for layer in pad.padstack.copper_layers:
+        width = abs(layer.size.x * cos) + abs(layer.size.y * sin)
+        height = abs(layer.size.x * sin) + abs(layer.size.y * cos)
+        x = pad.position.x + layer.offset.x * cos + layer.offset.y * sin
+        y = pad.position.y - layer.offset.x * sin + layer.offset.y * cos
+        boxes.append((x - width / 2, y - height / 2, x + width / 2, y + height / 2))
+    lefts, tops, rights, bottoms = zip(*boxes, strict=True)
+    return min(lefts), min(tops), max(rights), max(bottoms)
 
 
 def _copper_names(layers: Any, names: dict[Any, str]) -> list[str]:

@@ -205,6 +205,18 @@ def test_the_copper_has_boxes():
     assert not found["Track"].touches(Region(3.3, 1, 1, 1))
 
 
+def test_pads_that_share_an_id_have_their_own_boxes():
+    """KiCad gives the box of one pad for all pads with its ID."""
+    board = FakeBoard()
+    for item in board.pads[2:]:
+        item.proto.id.value = "copy"
+    board.pads[3].proto.pad_stack.angle.value_degrees = 90
+    board.get_item_bounding_box = lambda items: [Box2.from_xywh(0, 0, MM, MM) for _ in items]
+    boxes = [item.box for item in read_copper(board) if item.name == "U1.3"]
+    assert boxes[0] == (15, 19.5, 17, 20.5)
+    assert boxes[1] == pytest.approx((17.5, 19, 18.5, 21))
+
+
 def test_a_cut_net_is_found():
     old = Ratsnest([Connection("A", None, None)])
     new = Ratsnest([Connection("GND", None, None), Connection("GND", None, None)])
@@ -249,11 +261,13 @@ def opened(monkeypatch, tmp_path):
     monkeypatch.setattr(routing, "read_ratsnest", lambda board, result: Ratsnest([]))
     state.pictures = []
 
-    def draw(board, layers, region, marks):
+    def draw(board, layers, region, marks, labels):
+        assert labels == "labels"
         state.pictures.append((board, layers, region, marks))
         return b"PNG"
 
     monkeypatch.setattr(routing, "draw_board", draw)
+    monkeypatch.setattr(routing, "read_labels", lambda *_: "labels")
     return state
 
 

@@ -250,6 +250,7 @@ def opened(monkeypatch, tmp_path):
     monkeypatch.setattr(routing, "check_board", lambda board: next(state.results))
     monkeypatch.setattr(routing, "read_ratsnest", lambda board, result: next(state.ratsnests))
     monkeypatch.setattr(routing, "draw_board", lambda *_, **__: b"PNG")
+    monkeypatch.setattr(routing, "read_labels", lambda *_: None)
     return state
 
 

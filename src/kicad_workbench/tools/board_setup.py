@@ -1,4 +1,4 @@
-"""The tools for the base of a board: a new board with its outline, and the copper zones."""
+"""The tools for the base of a board: a new board, its outline, and the copper zones."""
 
 import asyncio
 from typing import Literal, Required, TypedDict
@@ -10,6 +10,7 @@ from ..errors import InputError
 from ..server import mcp
 from ..utils.board_comparison import cut_nets, ratsnest_text, violations_text
 from ..utils.board_edit import edit_board, save_board
+from ..utils.board_outline import OutlineChange, apply_outline, outside
 from ..utils.board_reader import number
 from ..utils.counts import count_of
 from ..utils.documents import find_board, find_project
@@ -55,8 +56,9 @@ async def create_board(
     of a board to the project file. The next step is update_board_from_schematic: it brings the
     footprints and the nets. Then place_footprints, change_zones and route_tracks.
 
-    The rules of the board (clearance, smallest track and via) are the defaults of KiCad. The user
-    sets the rules of the manufacturer in the board setup of KiCad.
+    The rules of the board (clearance, smallest track and via) are the defaults of KiCad:
+    change_design_rules sets the rules of the manufacturer. change_board_outline changes the outline
+    later.
 
     The tool refuses a project that has a board, and a schematic in the format of KiCad 10 or older.
     It does not make an outline of a different form: the user draws or imports it in KiCad.
@@ -92,6 +94,114 @@ async def create_board(
         return await asyncio.to_thread(make)
     except Exception as error:
         return error_answer(error, "Error creating the board")
+
+
+def _outline_text(outline: Outline) -> str:
+    right, bottom = outline.left + outline.width, outline.top + outline.height
+    return (
+        f"{number(outline.width)} x {number(outline.height)} mm, from ({number(outline.left)}, "
+        f"{number(outline.top)}) to ({number(right)}, {number(bottom)}), corner radius "
+        f"{number(outline.radius)}"
+    )
+
+
+def _change_outline(
+    project: str, change: OutlineChange, test_only: bool
+) -> list[Image | str] | str:
+    found = find_board(project)
+    with edit_board(found) as opened:
+        trial = try_change(found, opened, lambda board: apply_outline(board, change))
+        old, new = trial.applied.old, trial.applied.new
+        lost = sorted(outside(opened.api, new) - outside(opened.api, old))
+        # For KiCad, copper that is fully outside of the board is only a warning.
+        copper = sum(violation.rule == "copper_outside_board" for violation in trial.made)
+        if trial.errors or lost or copper:
+            reasons = []
+            if trial.errors:
+                reasons.append(f"{count_of(len(trial.errors), 'new error')} in the DRC")
+            if copper:
+                reasons.append(f"{count_of(copper, 'copper item')} outside of the new outline")
+            if lost:
+                reasons.append(f"footprints outside of the new outline: {', '.join(lost)}")
+            state = f"❌ Nothing changed: {'; '.join(reasons)}. Move the items first."
+        elif test_only:
+            state = "✅ The test is complete, with no new error. Nothing changed."
+        else:
+            apply_outline(opened.api, change)
+            if save_board(found, opened):
+                state = f"✅ The new outline is saved: `{found.board}`"
+            else:
+                state = (
+                    "✅ The new outline is in the open window of KiCad. The fill of the zones is a "
+                    "step of Ctrl+Z of its own. The change is not saved: tell the user to save the "
+                    "board."
+                )
+    parts = [
+        f"# {found.board.name}",
+        state,
+        f"- Old outline: {_outline_text(old)}\n- New outline: {_outline_text(new)}\n- Zones that "
+        f"have the new outline: {trial.applied.zones}. Zones that stay: {trial.applied.others}",
+        ratsnest_text(trial.old_ratsnest, trial.new_ratsnest),
+    ]
+    if cut := cut_nets(trial.old_ratsnest, trial.new_ratsnest):
+        nets = ", ".join(f"{net} ({count} more)" for net, count in cut.items())
+        parts.append(f"⚠️ These nets have more missing connections than before: {nets}.")
+    parts.append(violations_text(trial.before, trial.after, trial.made))
+    text = "\n\n".join(parts)
+    if trial.picture:
+        return [Image(data=trial.picture.png, format="png"), text]
+    return text
+
+
+@mcp.tool(output_schema=None)
+async def change_board_outline(
+    project: str,
+    left: float | None = None,
+    top: float | None = None,
+    width: float | None = None,
+    height: float | None = None,
+    corner_radius: float | None = None,
+    test_only: bool = False,
+) -> list[Image | str] | str:
+    """Change the size, the place or the corners of a rectangular board outline.
+
+    KiCad examines the change first, as in route_tracks: a copy of the board gets the outline, a
+    fill and the DRC. A change with a new error does not go to the board, for example a track that is
+    too near to the new edge. The tool also refuses an outline that leaves a footprint or copper
+    outside.
+
+    - The left and the top side stay when only width or height change. To make the board larger on
+      the left, give left and width.
+    - A zone with the same outline as the board gets the new outline. The other zones stay: change
+      them with change_zones. The holes of the board on Edge.Cuts also stay.
+    - The footprints, the tracks and the texts do not move.
+    - A window that has the board open gets the change, and the user saves it. With no window, the
+      tool saves the board. The tool fills all zones: in a window, one more step of Ctrl+Z.
+
+    The tool refuses an outline that is not a rectangle: the user changes it in the board editor. It
+    also refuses a locked outline, and a board in the format of KiCad 10 or older.
+
+    Args:
+        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
+            or the project folder.
+        left: The new left side, in mm from the left side of the page. Empty: no change.
+        top: The new top side, in mm from the top side of the page.
+        width: The new width in mm.
+        height: The new height in mm.
+        corner_radius: The new radius of the four corners in mm. 0: no rounding.
+        test_only: Examine the change, and do not change the board.
+
+    Returns:
+        The state of the change, the old and the new outline, the ratsnest before and after, and the
+        new violations of the DRC. For a refused change also a PNG image of the errors.
+    """
+    try:
+        change = OutlineChange(left, top, width, height, corner_radius)
+        if change == OutlineChange():
+            raise InputError("Give a new value of the outline. Nothing changed.")
+        return await asyncio.to_thread(_change_outline, project, change, test_only)
+    except Exception as error:
+        return error_answer(error, "Error changing the outline")
 
 
 def _zone_table(zones: list[CopperZone]) -> str:

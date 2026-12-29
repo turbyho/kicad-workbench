@@ -67,7 +67,7 @@ class ZonesDone:
 def read_zones(board: Any) -> list[CopperZone]:
     """The copper zones, with the fill that they have now. No rule areas and no zones of a
     footprint."""
-    zones, result = _copper_zones(board), []
+    zones, result = copper_zones(board), []
     # The IDs of an old board can start with the same zeros: then the full ID is necessary.
     short = Counter(zone.id.value[:ID_LENGTH] for zone in zones)
     for zone in zones:
@@ -111,7 +111,7 @@ def apply_zones(board: Any, change: ZoneChange) -> ZonesDone:
     return ZonesDone(len(new), len(old))
 
 
-def _copper_zones(board: Any) -> list[Any]:
+def copper_zones(board: Any) -> list[Any]:
     from kipy.proto.board.board_types_pb2 import ZoneType
 
     return [zone for zone in board.get_zones() if zone.type == ZoneType.ZT_COPPER]
@@ -127,7 +127,7 @@ def _area(polygon: Any) -> float:
 
 
 def _to_remove(board: Any, keys: tuple[str, ...]) -> list[Any]:
-    zones = _copper_zones(board)
+    zones = copper_zones(board)
     result = {}
     for key in keys:
         found = [zone for zone in zones if key and zone.id.value.startswith(key)]
@@ -192,7 +192,7 @@ def _new_zone(board: Any, new: NewZone, nets: dict[str, Any], layers: dict[str, 
     # The API has 0 for these sizes when they are not there: a pad with no gap and no spokes.
     zone.connection.thermal_spokes.gap = round(new.thermal_gap * NM)
     zone.connection.thermal_spokes.width = round(new.spoke_width * NM)
-    zone.outline = _polygon(new.outline or _board_corners(board))
+    zone.outline = zone_outline(new.outline or _board_corners(board))
     return zone
 
 
@@ -208,7 +208,7 @@ def _board_corners(board: Any) -> tuple[tuple[float, float], ...]:
     return (left, top), (right, top), (right, bottom), (left, bottom)
 
 
-def _polygon(points: tuple[tuple[float, float], ...]) -> Any:
+def zone_outline(points: tuple[tuple[float, float], ...]) -> Any:
     from kipy.geometry import PolygonWithHoles, PolyLine, PolyLineNode
 
     if len(points) < 3 or not all(

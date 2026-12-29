@@ -31,6 +31,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `view_board(project, side?, layers?, region?, ratsnest?, labels?)` | A picture (PNG) of the board or of a part of it, with the ratsnest, a grid in mm, the numbers of the pads and the names of the nets |
 | `get_design_rules(project)` | The minimum rules of the board, the net classes with their sizes and nets |
 | `change_design_rules(project, minimums?, net_classes?, nets?, test_only?)` | Set the minimum rules, add or change net classes, and give the nets their class. The answer gives the violations that the new rules find |
+| `change_board_outline(project, left?, top?, width?, height?, corner_radius?, test_only?)` | Change the size, the place or the corners of a rectangular outline. A zone over the full board follows it |
 | `create_board(project, width, height, corner_radius?, copper_layers?, left?, top?)` | A new board for a project that has only a schematic: the layers and a rectangular outline |
 | `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |

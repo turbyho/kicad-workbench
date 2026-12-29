@@ -11,9 +11,11 @@ mcp = FastMCP(
     schematic (sheets, components, nets, ERC, BOM) and a board (footprints, nets, stackup,
     DRC, ratsnest, picture), draws a schematic (symbols, wires, labels), writes the fields and the
     attributes of the components, adds variants, swaps the nets of two pins, makes a new board,
-    updates the board from the schematic, sets its design rules, places footprints and texts, adds copper zones, routes
-    tracks, connects the ground planes with vias, makes the fabrication files, searches the libraries, copies and draws symbols and footprints for
-    a library of the project, and converts a project of an older version. For KiCad 10, the user installs "kicad-workbench<1".
+    changes its outline, updates the board from the schematic, sets its design rules, places
+    footprints and texts, adds copper zones, routes tracks, connects the ground planes with vias,
+    makes the fabrication files, searches the libraries, copies and draws symbols and footprints
+    for a library of the project, and converts a project of an older version. For KiCad 10, the
+    user installs "kicad-workbench<1".
 
     The user can keep the windows of KiCad open. The line "Source" of an answer tells if
     the data comes from the open window (also the changes that are not saved) or from the

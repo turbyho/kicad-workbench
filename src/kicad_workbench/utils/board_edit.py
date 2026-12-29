@@ -14,7 +14,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_reader import Footprint, read_footprints
-from .documents import Project
+from .documents import Project, one_change
 from .schematic_edit import check_format, check_lock
 from .session import KicadError, OpenDocument, open_board
 
@@ -41,7 +41,7 @@ def edit_board(project: Project) -> Iterator[OpenDocument]:
             answer.
         KicadError: KiCad refuses a request, or it does not answer.
     """
-    with open_board(project) as opened:
+    with one_change(project), open_board(project) as opened:
         if not opened.source.in_window:
             check_lock(project.board)
         check_format([project.board], "board")

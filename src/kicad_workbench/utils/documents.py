@@ -1,6 +1,10 @@
 """The files of a project, and the lock that a window of KiCad holds on them."""
 
 import os
+import threading
+from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +30,24 @@ class Project:
     def board(self) -> Path:
         """The board. KiCad gives it the name of the project."""
         return self.folder / f"{self.name}.kicad_pcb"
+
+
+_changes: defaultdict[Project, threading.RLock] = defaultdict(threading.RLock)
+_changes_guard = threading.Lock()
+
+
+@contextmanager
+def one_change(project: Project) -> Iterator[None]:
+    """Let one change of a project wait for the end of the other one.
+
+    An agent can call two tools at the same time. With no window, each call has its own KiCad: it
+    reads the files, changes them in its memory and saves them, thus the second save would remove the
+    first change. The schematic and the board have one lock, because the two write the project file.
+    """
+    with _changes_guard:
+        lock = _changes[project]
+    with lock:
+        yield
 
 
 def find_project(path: str) -> Project:

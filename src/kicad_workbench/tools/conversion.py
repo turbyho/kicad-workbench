@@ -6,7 +6,7 @@ from collections import Counter
 from ..server import mcp
 from ..utils import project_conversion
 from ..utils.counts import count_of
-from ..utils.documents import Project, find_project
+from ..utils.documents import Project, find_project, one_change
 from ..utils.project_conversion import Conversion
 from ..utils.tool_errors import error_answer
 
@@ -20,7 +20,8 @@ NAMES = {
 
 def _convert(path: str) -> tuple[Project, Conversion]:
     project = find_project(path)
-    return project, project_conversion.convert_project(project)
+    with one_change(project):
+        return project, project_conversion.convert_project(project)
 
 
 def _answer(project: Project, result: Conversion) -> str:

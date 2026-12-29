@@ -1,11 +1,19 @@
 """Tests of utils/documents.py: the project of a file, and the lock of a window."""
 
 import os
+import threading
+import time
 
 import pytest
 
 from kicad_workbench.errors import InputError
-from kicad_workbench.utils.documents import find_board, find_project, is_locked
+from kicad_workbench.utils.documents import (
+    Project,
+    find_board,
+    find_project,
+    is_locked,
+    one_change,
+)
 
 
 def make(folder, *names):
@@ -69,3 +77,23 @@ def test_a_board_needs_no_project_and_no_schematic(tmp_path):
         find_board(str(tmp_path))
     with pytest.raises(InputError, match="does not exist"):
         find_board(str(tmp_path / "a.kicad_pcb"))
+
+
+def test_a_second_change_of_a_project_waits_for_the_first(tmp_path):
+    events, first_is_in = [], threading.Event()
+
+    def first():
+        with one_change(Project(tmp_path, "a")), one_change(Project(tmp_path, "a")):
+            first_is_in.set()
+            time.sleep(0.05)
+            events.append("first")
+
+    thread = threading.Thread(target=first)
+    thread.start()
+    first_is_in.wait()
+    with one_change(Project(tmp_path, "b")):
+        events.append("other project")
+    with one_change(Project(tmp_path, "a")):
+        events.append("second")
+    thread.join()
+    assert events == ["other project", "first", "second"]

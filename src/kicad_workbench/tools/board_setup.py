@@ -16,7 +16,7 @@ from ..utils.board_outline import OutlineChange, apply_outline, outside
 from ..utils.board_reader import number
 from ..utils.board_shape import Form, ShapeChange, apply_shape, off_board
 from ..utils.counts import count_of
-from ..utils.documents import find_board, find_project
+from ..utils.documents import find_board, find_project, one_change
 from ..utils.keepouts import (
     Keepout,
     KeepoutChange,
@@ -104,7 +104,9 @@ async def create_board(
     def make() -> str:
         found = find_project(project)
         check_format([found.schematic], "schematic")
-        make_board(found, Outline(left, top, width, height, corner_radius), copper_layers)
+        outline = Outline(left, top, width, height, corner_radius)
+        with one_change(found):
+            make_board(found, outline, copper_layers)
         corners = (
             f"({number(left)}, {number(top)}) to ({number(left + width)}, {number(top + height)})"
         )

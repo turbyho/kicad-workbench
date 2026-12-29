@@ -7,7 +7,7 @@ from pydantic import ConfigDict, with_config
 
 from ..server import mcp
 from ..utils.board_reader import number
-from ..utils.documents import find_board
+from ..utils.documents import find_board, one_change
 from ..utils.stackup import Dielectric, Stackup
 from ..utils.stackup import change_stackup as write_stackup
 from ..utils.tables import table
@@ -82,7 +82,8 @@ async def change_stackup(
             finish,
             impedance_control,
         )
-        old, result = write_stackup(found, new, test_only)
+        with one_change(found):
+            old, result = write_stackup(found, new, test_only)
         state = (
             "✅ The test is complete. Nothing changed."
             if test_only

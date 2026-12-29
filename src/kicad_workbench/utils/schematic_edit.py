@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
-from .documents import Project, is_locked
+from .documents import Project, is_locked, one_change
 from .session import OpenDocument, open_schematic
 
 # The format of the last KiCad 10 (10.0.9). KiCad 10 cannot open a file with a later format.
@@ -102,7 +102,7 @@ def edit_schematic(project: Project) -> Iterator[OpenDocument]:
             not answer.
         KicadError: KiCad refuses a request, or it does not answer.
     """
-    with open_schematic(project) as opened:
+    with one_change(project), open_schematic(project) as opened:
         if not opened.source.in_window:
             check_lock(project.schematic)
         root = next(iter(opened.api.iter_sheets()))

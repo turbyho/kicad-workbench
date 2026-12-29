@@ -28,6 +28,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `set_title_block(project, title?, revision?, date?, company?, comments?, sheets?, document?)` | Fill in the title block of the schematic or of the board |
 | `set_page_format(project, page_format, orientation?, width?, height?, sheet?)` | Give a sheet an other page format. A page that is too small for the drawing is refused |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
+| `create_project(folder, name)` | Make a new project with an empty schematic, with the default settings of KiCad |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items, the minimum rules and the title block of the board |
 | `list_footprints(project, match?, start?)` | The footprints with their side, position, rotation and marks (locked, DNP, not in BOM and others) |
@@ -156,6 +157,8 @@ Not possible: texts on copper. Use the board editor.
   `update_board_from_schematic` tells which nets lost their class, and `change_design_rules` repairs it.
 
 ## Drawing a schematic
+
+`create_project` makes a new project with an empty schematic.
 
 The agent selects the positions: the tools have no automatic layout. The steps are
 `view_schematic` (a free place), `place_symbols` (it gives the positions of all pins),

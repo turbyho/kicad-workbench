@@ -172,22 +172,22 @@ def copy_of(project: Project, opened: OpenDocument, for_files: bool = False) -> 
             yield kicad.get_board()
 
 
-def _start_server(file: Path, for_files: bool = False) -> Any:
+def _start_server(file: Path | None, for_files: bool = False) -> Any:
     """Start kicad-cli api-server with a file. The close of the connection stops the server."""
     kipy, cli = import_kipy(), find_kicad_cli()
     with _START, decimal_point() if for_files else nullcontext():
         return kipy.KiCad(
             headless=True,
             kicad_cli_path=cli,
-            file_path=str(file),
+            file_path=str(file) if file else None,
             client_name=CLIENT_NAME,
             timeout_ms=READ_TIMEOUT_MS,
         )
 
 
 @contextmanager
-def open_server(file: Path, for_files: bool = False) -> Iterator[Any]:
-    """Give a KiCad with no window (kipy.KiCad) that has a project file open.
+def open_server(file: Path | None, for_files: bool = False) -> Iterator[Any]:
+    """Give a KiCad with no window (kipy.KiCad) that has a project file open. None: no project.
 
     Raises:
         KicadError: KiCad refuses a request, or it does not answer.
@@ -201,7 +201,9 @@ def open_server(file: Path, for_files: bool = False) -> Iterator[Any]:
         kicad = _start_server(file, for_files)
         yield kicad
     except (KiCadError, TimeoutError) as error:
-        raise KicadError(f"KiCad refused a request for {file}: {error}") from error
+        raise KicadError(
+            f"KiCad refused a request for {file or 'a new project'}: {error}"
+        ) from error
     finally:
         if kicad is not None:
             kicad.close()

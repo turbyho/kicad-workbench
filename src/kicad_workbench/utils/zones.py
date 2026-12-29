@@ -1,0 +1,223 @@
+"""The copper zones of a board: their data, new zones, and the removal of zones."""
+
+import math
+from collections import Counter
+from dataclasses import dataclass
+from typing import Any
+
+from ..errors import InputError
+from .board_edit import NM, commit
+from .net_names import shown_name
+from .routing import fill_zones
+from .session import KicadError
+
+ID_LENGTH = 8  # The first characters of the ID of KiCad.
+
+
+@dataclass(frozen=True)
+class NewZone:
+    """A zone in mm. No outline: the full board. The defaults are the ones of the board editor."""
+
+    net: str
+    layers: tuple[str, ...]
+    outline: tuple[tuple[float, float], ...] = ()
+    name: str = ""
+    priority: int = 0
+    clearance: float = 0.5
+    min_width: float = 0.25
+    connection: str = "thermal"
+    thermal_gap: float = 0.5
+    spoke_width: float = 0.5
+
+
+@dataclass(frozen=True)
+class ZoneChange:
+    zones: tuple[NewZone, ...] = ()
+    removals: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ZoneFill:
+    """The fill of a zone on one layer: its area in mm² and the number of its separate parts."""
+
+    layer: str
+    area: float
+    parts: int
+
+
+@dataclass(frozen=True)
+class CopperZone:
+    key: str
+    name: str
+    net: str
+    priority: int
+    clearance: float
+    box: tuple[float, float, float, float]
+    fills: tuple[ZoneFill, ...]
+    locked: bool
+
+
+@dataclass(frozen=True)
+class ZonesDone:
+    added: int
+    removed: int
+    items: tuple[Any, ...] = ()  # No track and no via for a picture of the errors.
+
+
+def read_zones(board: Any) -> list[CopperZone]:
+    """The copper zones, with the fill that they have now. No rule areas and no zones of a
+    footprint."""
+    zones, result = _copper_zones(board), []
+    # The IDs of an old board can start with the same zeros: then the full ID is necessary.
+    short = Counter(zone.id.value[:ID_LENGTH] for zone in zones)
+    for zone in zones:
+        key = zone.id.value
+        places = [node.point for node in zone.outline.outline.nodes]
+        xs, ys = [p.x / NM for p in places], [p.y / NM for p in places]
+        filled = zone.filled_polygons
+        result.append(
+            CopperZone(
+                key=key[:ID_LENGTH] if short[key[:ID_LENGTH]] == 1 else key,
+                name=zone.name,
+                net=shown_name(zone.net.name),
+                priority=zone.priority,
+                clearance=(zone.clearance or 0) / NM,
+                box=(min(xs), min(ys), max(xs), max(ys)),
+                fills=tuple(
+                    ZoneFill(
+                        board.get_layer_name(layer),
+                        sum(_area(polygon) for polygon in filled.get(layer, [])),
+                        len(filled.get(layer, [])),
+                    )
+                    for layer in zone.layers
+                ),
+                locked=zone.locked,
+            )
+        )
+    return result
+
+
+def apply_zones(board: Any, change: ZoneChange) -> ZonesDone:
+    """Remove and add zones in one commit, then fill all zones (a step of its own in the undo
+    list)."""
+    old = _to_remove(board, change.removals)
+    new = _new_zones(board, change.zones)
+    with commit(board, "Change zones"):
+        if old:
+            board.remove_items(old)
+        if new and len(board.create_items(new)) != len(new):
+            raise KicadError("KiCad did not make all zones. Nothing changed.")
+    fill_zones(board)
+    return ZonesDone(len(new), len(old))
+
+
+def _copper_zones(board: Any) -> list[Any]:
+    from kipy.proto.board.board_types_pb2 import ZoneType
+
+    return [zone for zone in board.get_zones() if zone.type == ZoneType.ZT_COPPER]
+
+
+def _area(polygon: Any) -> float:
+    def of(line: Any) -> float:
+        points = [(node.point.x / NM, node.point.y / NM) for node in line.nodes]
+        pairs = zip(points, points[1:] + points[:1], strict=True)
+        return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in pairs)) / 2
+
+    return of(polygon.outline) - sum(of(hole) for hole in polygon.holes)
+
+
+def _to_remove(board: Any, keys: tuple[str, ...]) -> list[Any]:
+    zones = _copper_zones(board)
+    result = {}
+    for key in keys:
+        found = [zone for zone in zones if key and zone.id.value.startswith(key)]
+        if len(found) != 1:
+            raise InputError(f"The board has no zone {key!r} (list_zones). Nothing changed.")
+        if found[0].locked:
+            raise InputError(f"The zone {key} is locked. Nothing changed. Ask the user first.")
+        result[found[0].id.value] = found[0]
+    return list(result.values())
+
+
+def _new_zones(board: Any, zones: tuple[NewZone, ...]) -> list[Any]:
+    from kipy.util.board_layer import is_copper_layer
+
+    if not zones:
+        return []
+    nets = {shown_name(net.name): net for net in board.get_nets() if net.name}
+    layers = {
+        board.get_layer_name(layer): layer
+        for layer in board.get_enabled_layers()
+        if is_copper_layer(layer)
+    }
+    return [_new_zone(board, zone, nets, layers) for zone in zones]
+
+
+def _new_zone(board: Any, new: NewZone, nets: dict[str, Any], layers: dict[str, Any]) -> Any:
+    from kipy.board_types import Zone
+    from kipy.proto.board.board_types_pb2 import ZoneConnectionStyle
+
+    styles = {
+        "thermal": ZoneConnectionStyle.ZCS_THERMAL,
+        "solid": ZoneConnectionStyle.ZCS_FULL,
+        "none": ZoneConnectionStyle.ZCS_NONE,
+    }
+    # KiCad makes a net that is not there, thus a wrong name gives a zone with no connection.
+    if new.net not in nets:
+        raise InputError(f"The board has no net {new.net!r} (list_board_nets). Nothing changed.")
+    if not new.layers or (missing := [name for name in new.layers if name not in layers]):
+        wrong = f"has no copper layer {', '.join(missing)}" if new.layers else "needs a layer"
+        raise InputError(
+            f"The zone of {new.net} {wrong}. The copper layers of the board: "
+            f"{', '.join(layers)}. Nothing changed."
+        )
+    if new.connection not in styles:
+        raise InputError(
+            f"{new.connection!r} is not a connection: thermal, solid or none. Nothing changed."
+        )
+    if new.min_width <= 0 or min(new.clearance, new.thermal_gap, new.priority) < 0:
+        raise InputError(f"A size of the zone of {new.net} is not possible. Nothing changed.")
+    if new.connection == "thermal" and new.spoke_width < new.min_width:
+        raise InputError(
+            f"The spokes of the zone of {new.net} are narrower than its min_width: KiCad does not "
+            "draw them. Nothing changed."
+        )
+    zone = Zone()
+    zone.name, zone.priority = new.name, new.priority
+    zone.net = nets[new.net]
+    zone.layers = [layers[name] for name in new.layers]
+    zone.clearance = round(new.clearance * NM)
+    zone.min_thickness = round(new.min_width * NM)
+    zone.connection.zone_connection = styles[new.connection]
+    # The API has 0 for these sizes when they are not there: a pad with no gap and no spokes.
+    zone.connection.thermal_spokes.gap = round(new.thermal_gap * NM)
+    zone.connection.thermal_spokes.width = round(new.spoke_width * NM)
+    zone.outline = _polygon(new.outline or _board_corners(board))
+    return zone
+
+
+def _board_corners(board: Any) -> tuple[tuple[float, float], ...]:
+    """The box around the outline of the board. KiCad cuts the fill at the outline itself."""
+    from kipy.proto.board.board_commands_pb2 import BoardBoundingBoxMode
+
+    box = board.get_board_bounding_box(BoardBoundingBoxMode.BBBM_BOARD_EDGES_ONLY)
+    if not box.size.x or not box.size.y:
+        raise InputError("The board has no outline: give the outline of the zone. Nothing changed.")
+    left, top = box.pos.x / NM, box.pos.y / NM
+    right, bottom = left + box.size.x / NM, top + box.size.y / NM
+    return (left, top), (right, top), (right, bottom), (left, bottom)
+
+
+def _polygon(points: tuple[tuple[float, float], ...]) -> Any:
+    from kipy.geometry import PolygonWithHoles, PolyLine, PolyLineNode
+
+    if len(points) < 3 or not all(
+        len(point) == 2 and all(math.isfinite(value) for value in point) for point in points
+    ):
+        raise InputError("An outline has three or more points [x, y] in mm. Nothing changed.")
+    line = PolyLine()
+    for x, y in points:
+        line.append(PolyLineNode.from_xy(round(x * NM), round(y * NM)))
+    polygon = PolygonWithHoles()
+    polygon.outline = line
+    return polygon

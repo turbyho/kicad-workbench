@@ -5,6 +5,7 @@ commit. Thus a copy of the board gets the path first, with a new fill of the zon
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -76,7 +77,7 @@ class ErrorPicture:
 class Trial:
     """The result of a change on a copy of the board."""
 
-    applied: Applied
+    applied: Any
     before: CheckResult
     after: CheckResult
     old_ratsnest: Ratsnest
@@ -89,8 +90,11 @@ class Trial:
         return _errors(self.made)
 
 
-def try_change(project: Project, opened: OpenDocument, change: Change) -> Trial:
-    """Make the change on a copy of the board, and compare the DRC before and after it.
+def try_change(project: Project, opened: OpenDocument, apply: Callable[[Any], Any]) -> Trial:
+    """Make a change on a copy of the board, and compare the DRC before and after it.
+
+    "apply" makes the change on a board and fills the zones. Its result has "items": the new tracks
+    and vias for the picture of the errors.
 
     The zones get a new fill also before the change. Thus an old fill gives no difference.
 
@@ -102,7 +106,7 @@ def try_change(project: Project, opened: OpenDocument, change: Change) -> Trial:
         fill_zones(board)
         before = check_board(board)
         old_ratsnest = read_ratsnest(board, before)
-        applied = apply_change(board, change)
+        applied = apply(board)
         after = check_board(board)
         made = new_violations(before, after, zones=True)
         errors = _errors(made)

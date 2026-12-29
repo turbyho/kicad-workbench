@@ -130,7 +130,7 @@ def _comparison(trial: Trial) -> str:
 def _route(project: str, change: Change, test_only: bool) -> list[Image | str] | str:
     found = find_board(project)
     with edit_board(found) as opened:
-        trial = try_change(found, opened, change)
+        trial = try_change(found, opened, lambda board: apply_change(board, change))
         if trial.errors:
             state = (
                 f"❌ Nothing changed: the change makes {count_of(len(trial.errors), 'new error')} in the "

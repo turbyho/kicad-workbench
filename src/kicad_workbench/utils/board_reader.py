@@ -263,13 +263,16 @@ def read_copper(board: Any) -> list[Copper]:
     found = []
     for item, box in zip(pads, board.get_item_bounding_box(pads) if pads else [], strict=True):
         pad = _pad(item, names)
+        layers = _copper_names(item.padstack.layers, names)
+        if not layers and not pad.drill:
+            continue  # An opening of the solder paste or the solder mask, with no copper.
         size = f"{pad.size}, drill {pad.drill}" if pad.drill else pad.size
         corner = box.pos.x, box.pos.y, box.pos.x + box.size.x, box.pos.y + box.size.y
         found.append(
             Copper(
                 name=f"{references.get(_parent(item), '')}.{pad.number}",
                 net=pad.net,
-                layers=_copper_names(item.padstack.layers, names),
+                layers=layers,
                 places=[(pad.x, pad.y)],
                 size=size,
                 box=tuple(map(_mm, corner)),

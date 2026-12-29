@@ -195,7 +195,9 @@ def test_only_the_copper_of_the_net_in_the_region_goes():
 
 def test_the_copper_has_boxes():
     board = FakeBoard(track("t", "GND", (3, 1), (1, 1)))
+    board.pads.append(pad("", "", 30, 20, BoardLayer.BL_F_Paste))
     found = {item.name: item for item in read_copper(board)}
+    assert "U1." not in found  # An opening of the solder paste.
     assert found["U1.1"].net == "A/B" and found["U1.1"].box == (9, 19.5, 11, 20.5)
     assert found["U1.2"].layers == ["F.Cu", "B.Cu"]
     assert found["Track"].box == (0.75, 0.75, 3.25, 1.25)

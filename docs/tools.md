@@ -29,11 +29,14 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `run_drc(project, match?, start?)` | The design rules check of KiCad: the numbers for each rule, and the violations with their position and items |
 | `get_ratsnest(project, match?, start?)` | The connections that have no copper, with their ends, their length and the nets that they cross |
 | `view_board(project, side?, layers?, region?, ratsnest?)` | A picture (PNG) of the board or of a part of it, with the ratsnest |
+| `create_board(project, width, height, corner_radius?, copper_layers?, left?, top?)` | A new board for a project that has only a schematic: the layers and a rectangular outline |
 | `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |
 | `move_footprints(project, references, dx?, dy?, rotation?, around?)` | Move and turn a group of footprints as one part |
 | `list_copper(project, region?, match?, start?)` | The pads, the tracks and the vias of a region with their exact places |
 | `route_tracks(project, routes?, remove?, test_only?)` | Add tracks and vias along the paths of the agent, and remove tracks. KiCad examines the change first |
+| `list_zones(project)` | The copper zones with their net, their copper area and their separate parts |
+| `change_zones(project, add?, remove?, test_only?)` | Add copper zones, for example a ground plane, and remove zones. KiCad examines the change first |
 | `export_fabrication(project, output_folder?, variant?)` | The files to order a board: the Gerber and drill files as a ZIP file, and the positions of the components as a CSV file |
 | `search_library(project, query, kind?, library?, start?)` | The symbols or the footprints of all libraries whose name, description or keywords have all words |
 | `get_library_symbol(project, lib_id, picture?)` | One symbol: its fields, its pins, a picture, and its pins against the pads of its footprint |
@@ -80,6 +83,19 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 - `route_tracks` makes the change on a temporary copy of the board first, fills the zones and runs
   the DRC. A path with a new error does not go to the board: the answer has a picture of it, with
   the errors in circles. The agent plans the path: the tool has no automatic search for a path.
+
+## From a schematic to a board
+
+1. `create_board` makes the board. Set the rules of your manufacturer in the board setup of KiCad.
+2. `update_board_from_schematic` brings the footprints and the nets.
+3. `place_footprints`, then `view_board` with the ratsnest. When nets cross, `swap_pins` on a
+   connector or on a part with equal pins can help.
+4. `change_zones` adds the ground plane.
+5. `route_tracks` adds the tracks, then the vias that connect the ground plane of the two sides.
+6. `run_drc` and `export_fabrication`.
+
+Not possible: an outline of a different form, rule areas (keepout), texts on the board, and the place of
+the reference of a footprint. Use the board editor.
 
 ## Changes
 

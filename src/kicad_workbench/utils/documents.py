@@ -58,7 +58,10 @@ def find_board(path: str) -> Project:
         return Project(file.parent, file.stem)
     project = _find(path)
     if not project.board.is_file():
-        raise InputError(f"The project {project.name} has no board {project.board}.")
+        raise InputError(
+            f"The project {project.name} has no board {project.board}. The tool "
+            "create_board makes one."
+        )
     return project
 
 

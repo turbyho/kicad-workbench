@@ -68,6 +68,13 @@ Steps 5 to 7 are a loop. A bad path is often a sign of a bad placement.
    old symbol stays: call it with `delete_extra_footprints`, after you looked at all footprints that go.
 6. `place_footprints`, `route_tracks` with `remove` and `routes` in one call, `change_board_texts`,
    `fill_zones`, `run_drc`. Then compare with the numbers of step 1.
+7. `compare_designs` with the state before the change: a revision of git, a copy of the folder, or the ZIP
+   file of `convert_project`. Read each row, and tell the user each change that is not from the task. The
+   update of the board from the schematic can also change attributes of other components.
+
+`compare_designs` compares the items by their UUIDs. An item with an other UUID and equal data is no
+difference, and a component with an other UUID is "replaced". It does not compare the severities of the
+ERC, the 3D view, the output formats of the plot and the files of the libraries.
 
 A board can have its own names of the layers ("top_layer" for F.Cu). `get_board_info` gives them, and all
 tools use them. Look also at the notes in the schematic and on the board: a text with a voltage or the

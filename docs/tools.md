@@ -38,6 +38,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `get_footprint(project, reference)` | The fields of one footprint, and its pads with their nets and positions |
 | `list_board_nets(project, match?, start?)` | The nets with their net class, pads, tracks, length, widths, layers, vias and zones |
 | `run_drc(project, match?, start?)` | The design rules check of KiCad: the numbers for each rule, and the violations with their position and items |
+| `compare_designs(project, before)` | What changed since an earlier state (a revision of git, a folder, a ZIP file): the components, the pins with an other net, the footprints, the tracks, the zones, the rules |
 | `get_ratsnest(project, match?, start?)` | The connections that have no copper, with their ends, their length and the nets that they cross |
 | `view_board(project, side?, layers?, region?, ratsnest?, labels?)` | A picture (PNG) of the board or of a part of it, with the ratsnest, a grid in mm, the numbers of the pads and the names of the nets |
 | `view_board_3d(project, side?, tilt?, turn?, region?)` | A 3D picture (PNG) of the board or of a part of it with its components, from each direction |

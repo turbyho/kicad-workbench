@@ -63,6 +63,7 @@ from .tools import (  # noqa: F401, E402
     board_texts,
     board_update,
     bom,
+    comparison,
     component_models,
     conversion,
     custom_rules,

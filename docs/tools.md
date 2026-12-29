@@ -109,7 +109,8 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 - `copy_to_project_library` copies the parents of a derived symbol too. With no parent, KiCad cannot load
   the library. The tools refuse a library that has such a symbol, and they name the symbol.
 - `create_symbol` draws a rectangle with the pins that the agent gives. `create_footprint` draws the
-  pads that the agent gives, and it adds the outline, the silkscreen, the mark of pad 1 and the
+  pads that the agent gives, with the openings for the solder paste and the solder mask margin of the
+  datasheet, and it adds the outline, the silkscreen, the mark of pad 1 and the
   courtyard. The sizes of the lines and the distances follow the
   [KiCad Library Convention](https://klc.kicad.org/).
 - KiCad writes the library, and a new start of KiCad reads it again. When the result is not correct, the

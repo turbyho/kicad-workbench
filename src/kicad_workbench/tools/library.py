@@ -1,6 +1,7 @@
 """The tools for the libraries: the search, one item, and a copy into a library of the project."""
 
 import asyncio
+from collections import Counter
 from pathlib import Path
 from typing import Any, Literal
 
@@ -154,6 +155,15 @@ def footprint_answer(footprint: LibraryFootprint) -> str:
     ]
     if not footprint.layers & {"F.CrtYd", "B.CrtYd"}:
         lines.append("- ⚠️ No courtyard: the DRC cannot find parts that are too near")
+    openings = Counter(
+        f"{number(pad.width)} x {number(pad.height)}"
+        for pad in footprint.pads
+        if pad.layers == ("F.Paste",)
+    )
+    if openings:
+        sizes = ", ".join(f"{count} of {size} mm" for size, count in openings.items())
+        lines.append(f"- Pads that are only openings for the solder paste: {sizes}")
+    pads = [pad for pad in footprint.pads if pad.layers != ("F.Paste",)]
     rows = [
         [
             pad.number or "(none)",
@@ -165,7 +175,7 @@ def footprint_answer(footprint: LibraryFootprint) -> str:
             pad.drill,
             " ".join(pad.layers) if len(pad.layers) < 5 else "all copper",
         ]
-        for pad in footprint.pads
+        for pad in pads
     ]
     titles = ["Pad", "Type", "Shape", "Center x, y (mm)", "Size (mm)", "Drill", "Layers"]
     return "\n".join(lines) + f"\n\n{count_of(len(rows), 'pad')}.\n\n{table(titles, rows)}"
@@ -273,7 +283,8 @@ async def get_library_footprint(
     Returns:
         The picture, the properties and the pads: type, shape, center, size, drill and layers.
         The coordinates are in mm from the anchor, Y downwards. The size is the size before the
-        rotation of the pad. A pad with no number is only paste, mask or a hole.
+        rotation of the pad. A pad with no number is a hole or has only paste or mask. The
+        openings with only solder paste are in one line, not in the table.
     """
 
     def read() -> list[Image | str]:

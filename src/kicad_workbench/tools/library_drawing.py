@@ -13,6 +13,7 @@ from ..utils.documents import find_any_project
 from ..utils.footprint_drawing import (
     NewFootprint,
     NewPad,
+    PasteOpenings,
     check_footprint,
     extent,
     footprint_text,
@@ -56,6 +57,18 @@ class PinInput(TypedDict, total=False):
 
 
 @with_config(ConfigDict(extra="forbid"))
+class OpeningsInput(TypedDict, total=False):
+    """A grid of equal openings for the solder paste in one pad. All sizes are in mm."""
+
+    columns: Required[int]
+    rows: Required[int]
+    width: Required[float]
+    height: Required[float]
+    dx: float
+    dy: float
+
+
+@with_config(ConfigDict(extra="forbid"))
 class PadInput(TypedDict, total=False):
     """A pad, or a row of equal pads, of a new footprint. All sizes are in mm."""
 
@@ -69,6 +82,7 @@ class PadInput(TypedDict, total=False):
     drill: float | list[float]
     plated: bool
     paste: float
+    paste_openings: OpeningsInput
     count: int
     dx: float
     dy: float
@@ -165,6 +179,8 @@ def _pads(rows: list[PadInput]) -> list[NewPad]:
     pads = []
     for row in rows:
         values: dict[str, Any] = dict(row)
+        if openings := values.pop("paste_openings", None):
+            values["openings"] = PasteOpenings(**openings)
         count, dx, dy = values.pop("count", 1), values.pop("dx", 0), values.pop("dy", 0)
         drill = values.pop("drill", None)
         if drill is not None:
@@ -189,6 +205,13 @@ def _dimensions(footprint: NewFootprint) -> str:
         text += f"\n- Smallest distance between two pads: {number(distance)} ({one} and {two})"
         if distance < 0.1:
             text += " ⚠️ This is less than most manufacturers can make."
+    if footprint.mask_margin is not None:
+        text += f"\n- Solder mask opening: {number(footprint.mask_margin)} larger on each side"
+    parts = [(pad.number, round(100 * pad.paste_part())) for pad in footprint.pads if not pad.drill]
+    less = {part: [name for name, other in parts if other == part] for _, part in parts}
+    for part, names in less.items():
+        if part < 100:
+            text += f"\n- Solder paste on {part} % of the area: {', '.join(names)}"
     return text
 
 
@@ -202,6 +225,7 @@ async def create_footprint(
     description: str,
     keywords: str = "",
     courtyard: float | None = None,
+    mask_margin: float | None = None,
     model: str = "",
     replace: bool = False,
 ) -> list[Image | str] | str:
@@ -234,12 +258,18 @@ async def create_footprint(
             rotation in degrees, drill (a diameter, or [width, height] for a slot), plated: false
             for a hole with no copper (number ""), paste (the part of the area that gets solder
             paste, from 0 to 1; for an exposed pad 0.5 to 0.8, as the datasheet tells).
+            paste_openings, when the datasheet shows more than one opening in a pad: {"columns": 2,
+            "rows": 2, "width": 0.58, "height": 0.72, "dx": 0.86, "dy": 1.0}. dx and dy are the
+            distances of the centers. The directions are as the width and the height of the pad:
+            a pad that is turned by exchanged sizes needs exchanged openings too.
         body: The width and the height of the body in mm.
         description: The package and its dimensions, and the source (document and page).
         keywords: Words for the search.
         courtyard: The distance of the courtyard to the pads and the body in mm. The rules of the
             KiCad libraries: 0.25 (0.15 for a body smaller than 1.5 mm), this is the default. Give
             0.5 for a connector, a crystal or a canned capacitor, and 1 for a BGA.
+        mask_margin: How much the opening of the solder mask is larger than the pad, on each side,
+            when the datasheet gives it. Empty: the rule of the board.
         model: The path of a 3D model, for example "${KIPRJMOD}/lib/part.step".
         replace: True replaces a footprint with the same name. Ask the user before you replace a
             footprint that is not from this work.
@@ -260,6 +290,7 @@ async def create_footprint(
             keywords=keywords,
             courtyard=courtyard,
             model=model,
+            mask_margin=mask_margin,
         )
         check_name(name, "name of a footprint")
         check_footprint(footprint)

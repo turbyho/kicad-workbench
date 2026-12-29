@@ -16,6 +16,7 @@ from kicad_workbench.utils.documents import Project
 from kicad_workbench.utils.footprint_drawing import (
     NewFootprint,
     NewPad,
+    PasteOpenings,
     check_footprint,
     footprint_text,
     gap,
@@ -201,6 +202,56 @@ def test_the_paste_and_the_corners_of_a_pad():
     assert "(solder_paste_margin_ratio -0.1)" in text and "(roundrect_rratio 0.125)" in text
     text = footprint_text(drawn([NewPad("1", 0, 0, 2, 2, "rect", paste=0)]))
     assert "F.Paste" not in text and "ratio" not in text
+
+
+def test_the_length_of_the_pins():
+    def length(*numbers):
+        pins = [NewPin(number, "A", "passive", "left") for number in numbers]
+        text = symbol_text(NewSymbol("S", "U", pins, "Text"))
+        return set(re.findall(r"\(length (\S+)\)", text))
+
+    assert length("1", "2") == length("10") == {"2.54"}
+    assert length("1", "[2,4-6,10,11,15,16,20]") == length("A10") == {"3.81"}
+    assert length("LONG_NUMBER") == {"7.62"}
+
+
+def test_the_openings_of_the_paste_turn_with_the_pad():
+    def openings(rotation):
+        grid = PasteOpenings(2, 1, 0.5, 1, dx=1)
+        pad = NewPad("1", 10, 0, 2, 1.5, "rect", rotation, openings=grid)
+        assert pad.paste_part() == pytest.approx(1 / 3)
+        text = footprint_text(drawn([pad]))
+        assert '(pad "1" smd rect' in text and text.count('"F.Paste"') == 2
+        assert '(layers "F.Cu" "F.Mask")' in text
+        return re.findall(r'\(pad "" smd rect \(at (\S+) (\S+?)(?: (\S+))?\) ', text)
+
+    assert openings(0) == [("9.5", "0", ""), ("10.5", "0", "")]
+    assert openings(90) == [("10", "0.5", "90"), ("10", "-0.5", "90")]
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"openings": PasteOpenings(2, 1, 1, 1, dx=0.5)}, "touch"),
+        ({"openings": PasteOpenings(2, 1, 1, 1, dx=1.5)}, "larger than the pad"),
+        ({"openings": PasteOpenings(0, 1, 1, 1)}, "a count and a size"),
+        ({"openings": PasteOpenings(1, 1, 1, 1), "paste": 0.5}, "openings or the part"),
+        ({"openings": PasteOpenings(1, 1, 1, 1), "drill": (1,)}, "with a drill"),
+    ],
+)
+def test_the_openings_that_are_not_possible(values, message):
+    with pytest.raises(InputError, match=message):
+        check_footprint(drawn([NewPad("1", 0, 0, 2, 2, **values)]))
+
+
+def test_the_mask_and_the_paste_in_the_answer():
+    openings = {"columns": 2, "rows": 2, "width": 0.58, "height": 0.72, "dx": 0.86, "dy": 1.0}
+    pad = {"number": "1", "x": 0, "y": 0, "width": 1.5, "height": 1.8, "paste_openings": openings}
+    new = drawn(library_drawing._pads([pad]), mask_margin=0.05)
+    check_footprint(new)
+    assert "(solder_mask_margin 0.05)" in footprint_text(new)
+    text = library_drawing._dimensions(new)
+    assert "62 % of the area: 1" in text and "0.05 larger on each side" in text
 
 
 def test_the_pads_of_the_tool():

@@ -83,7 +83,10 @@ def symbol_text(symbol: NewSymbol) -> str:
     """The text of a library with only the new symbol."""
     units = sorted({pin.unit for pin in symbol.pins})
     parts = {unit: [pin for pin in symbol.pins if pin.unit == unit] for unit in units}
-    characters = max(len(pin.number) for pin in symbol.pins)
+    # KiCad writes the numbers of a pin for more than one pad below each other.
+    characters = max(
+        len(part.strip("[] ")) for pin in symbol.pins for part in pin.number.split(",")
+    )
     length = min(max(characters, 2) * TEXT, LONGEST)
     boxes = {unit: _box(pins, length) for unit, pins in parts.items()}
     # All units have the texts at the same place: above each body, and to the right of the top pins.

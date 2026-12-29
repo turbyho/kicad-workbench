@@ -21,6 +21,26 @@ Box = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
+class PasteOpenings:
+    """A grid of openings for the solder paste of a pad, around its center, before its rotation."""
+
+    columns: int
+    rows: int
+    width: float
+    height: float
+    dx: float = 0
+    dy: float = 0
+
+    def centers(self) -> list[tuple[float, float]]:
+        """The centers of the openings, from the center of the pad."""
+        return [
+            ((column - (self.columns - 1) / 2) * self.dx, (row - (self.rows - 1) / 2) * self.dy)
+            for row in range(self.rows)
+            for column in range(self.columns)
+        ]
+
+
+@dataclass(frozen=True)
 class NewPad:
     """A pad of a new footprint, in mm, Y downwards. A drill makes a through-hole pad."""
 
@@ -34,6 +54,7 @@ class NewPad:
     drill: tuple[float, ...] = ()
     plated: bool = True
     paste: float = 1
+    openings: PasteOpenings | None = None
 
     def box(self) -> Box:
         """The box around the pad: left, top, right, bottom."""
@@ -47,16 +68,25 @@ class NewPad:
 
     def corners(self) -> list[tuple[float, float]]:
         """The corners of the rectangle around the pad, with its rotation."""
-        turn = math.radians(-self.rotation)  # Y goes downwards, and a rotation is to the left.
-        sin, cos = math.sin(turn), math.cos(turn)
         half = self.width / 2, self.height / 2
         return [
-            (
-                self.x + x * half[0] * cos - y * half[1] * sin,
-                self.y + x * half[0] * sin + y * half[1] * cos,
-            )
-            for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+            self.place(x * half[0], y * half[1]) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))
         ]
+
+    def place(self, x: float, y: float) -> tuple[float, float]:
+        """The place of a point of the pad, given from its center and before its rotation."""
+        turn = math.radians(-self.rotation)  # Y goes downwards, and a rotation is to the left.
+        sin, cos = math.sin(turn), math.cos(turn)
+        return self.x + x * cos - y * sin, self.y + x * sin + y * cos
+
+    def paste_part(self) -> float:
+        """The part of the area that gets solder paste."""
+        if self.drill:
+            return 0
+        if grid := self.openings:
+            area = grid.columns * grid.rows * grid.width * grid.height
+            return area / (self.width * self.height)
+        return self.paste
 
 
 @dataclass(frozen=True)
@@ -70,6 +100,7 @@ class NewFootprint:
     keywords: str = ""
     courtyard: float | None = None
     model: str = ""
+    mask_margin: float | None = None
 
 
 def repeated(pad: NewPad, count: int, dx: float, dy: float) -> list[NewPad]:
@@ -165,6 +196,8 @@ def check_footprint(footprint: NewFootprint) -> None:
             raise InputError(f"The pad {pad.number!r} needs a width, a height and a drill above 0.")
         if not 0 <= pad.paste <= 1:
             raise InputError(f"The paste of the pad {pad.number!r} must be from 0 to 1.")
+        if pad.openings:
+            _check_openings(pad, pad.openings)
         if pad.shape == "circle" and pad.width != pad.height:
             raise InputError(f"The pad {pad.number!r} is a circle: the two sizes must be equal.")
         if pad.plated and not pad.number:
@@ -178,6 +211,27 @@ def check_footprint(footprint: NewFootprint) -> None:
     nearest = smallest_gap(footprint.pads)
     if nearest and nearest[0] == 0:
         raise InputError(f"The pads {nearest[1]} and {nearest[2]} touch.")
+
+
+def _check_openings(pad: NewPad, grid: PasteOpenings) -> None:
+    if pad.drill or pad.paste != 1:
+        raise InputError(
+            f"The pad {pad.number!r}: give the openings or the part of the paste, and no openings "
+            "for a pad with a drill."
+        )
+    if min(grid.columns, grid.rows) < 1 or min(grid.width, grid.height) <= 0:
+        raise InputError(f"The openings of the pad {pad.number!r} need a count and a size above 0.")
+    for count, step, size, side in (
+        (grid.columns, grid.dx, grid.width, pad.width),
+        (grid.rows, grid.dy, grid.height, pad.height),
+    ):
+        if count > 1 and step <= size:
+            raise InputError(
+                f"The openings of the pad {pad.number!r} touch: dx and dy are the distances of "
+                "their centers."
+            )
+        if (count - 1) * step + size > side + 1e-6:
+            raise InputError(f"The openings of the pad {pad.number!r} are larger than the pad.")
 
 
 def footprint_text(footprint: NewFootprint) -> str:
@@ -206,6 +260,11 @@ def footprint_text(footprint: NewFootprint) -> str:
         f"(footprint {quoted(footprint.name)} (version {FOOTPRINT_FORMAT}) "
         f'(generator "{GENERATOR}") (layer "F.Cu")',
         f"(descr {quoted(footprint.description)}) (tags {quoted(footprint.keywords)}) (attr {kind})",
+        *(
+            [f"(solder_mask_margin {number(footprint.mask_margin)})"]
+            if footprint.mask_margin is not None
+            else []
+        ),
         _property("Reference", "REF**", middle, min(courtyard[1], mark_top) - TEXT, "F.SilkS"),
         _property("Value", footprint.name, middle, courtyard[3] + TEXT, "F.Fab"),
         f'(fp_text user "${{REFERENCE}}" {at(0, 0, angle)} (layer "F.Fab") '
@@ -213,7 +272,7 @@ def footprint_text(footprint: NewFootprint) -> str:
         *_polygon(_body_corners(body, first), "F.Fab", FAB_LINE),
         *_silkscreen(body, footprint.pads),
         *_polygon(_corners(courtyard), "F.CrtYd", COURTYARD_LINE),
-        *(_pad(pad) for pad in footprint.pads),
+        *(text for pad in footprint.pads for text in _pad(pad)),
     ]
     if mark:
         parts.append(mark)
@@ -354,9 +413,13 @@ def _mark(body: Box, courtyard: Box, first: NewPad, pads: list[NewPad]) -> tuple
     return f"(fp_poly (pts {points}) {style})", y - radius
 
 
-def _pad(pad: NewPad) -> str:
+def _pad(pad: NewPad) -> list[str]:
+    """The pad, and a pad with only paste for each of its openings."""
     if not pad.drill:
-        kind, layers = "smd", ["F.Cu", "F.Mask", *(["F.Paste"] if pad.paste else [])]
+        kind, layers = (
+            "smd",
+            ["F.Cu", "F.Mask", *(["F.Paste"] if pad.paste and not pad.openings else [])],
+        )
     else:
         kind, layers = "thru_hole" if pad.plated else "np_thru_hole", ["*.Cu", "*.Mask"]
     text = (
@@ -373,4 +436,10 @@ def _pad(pad: NewPad) -> str:
     if not pad.drill and 0 < pad.paste < 1:
         # KiCad makes each side of the paste (1 + 2 * ratio) times as long.
         text += f" (solder_paste_margin_ratio {number((math.sqrt(pad.paste) - 1) / 2)})"
-    return text + ")"
+    result = [text + ")"]
+    if grid := pad.openings:
+        for center in grid.centers():
+            place = at(*pad.place(*center), pad.rotation)
+            size = f"(size {number(grid.width)} {number(grid.height)})"
+            result.append(f'(pad "" smd rect {place} {size} (layers "F.Paste"))')
+    return result

@@ -540,6 +540,10 @@ async def change_zones(
     change_keepouts makes the areas with no copper. The tool refuses the removal of a locked zone,
     and a board in the format of KiCad 10 or older.
 
+    When the DRC gives "starved_thermal", a pad has no room for its spokes. Route the tracks before the
+    zones, and connect the pad with a track. For the exposed pad of a chip, add a small zone of the
+    same net over the pad, with "connection": "solid" and a higher priority.
+
     Args:
         project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
             or the project folder.

@@ -199,6 +199,55 @@ def test_only_the_copper_of_the_net_in_the_region_goes():
     assert (applied.removed, applied.locked) == (1, 1)
 
 
+def wires():
+    return FakeBoard(
+        track("a", "GND", (1, 1), (5, 1)),
+        track("b", "GND", (5, 1), (5, 9)),
+        track("other", "A{slash}B", (3, 0), (3, 2)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("removal", "left"),
+    [
+        (Removal("GND", at=(3, 1.2)), {"b", "other"}),
+        (Removal("GND", at=(5, 4)), {"a", "other"}),
+        (Removal("A/B", at=(3, 1), layer="B.Cu"), {"a", "b"}),
+        (Removal("GND", layer="B.Cu"), {"other"}),
+    ],
+)
+def test_one_track_goes(removal, left):
+    board = wires()
+    apply_change(board, Change(removals=(removal,)))
+    assert set(board.tracks) == left
+
+
+def test_the_middle_of_a_via_gives_the_via_and_not_the_tracks_that_end_there():
+    board = wires()
+    via = Via()
+    via.proto.id.value, via.proto.net.name = "via", "GND"
+    via.position, via.diameter = Vector2.from_xy(5 * MM, MM), MM // 2
+    board.vias.append(via)
+    found = routing._items_to_remove(board, (Removal("GND", at=(5, 1)),))
+    assert [item.id.value for item in found] == ["via"]
+
+
+@pytest.mark.parametrize(
+    ("removal", "message"),
+    [
+        (Removal("GND", at=(5, 1)), "More than one item of GND .*from 1, 1 to 5, 1"),
+        (Removal("GND", at=(3, 1.3)), "no track and no via at"),
+        (Removal("GND", at=(3, 1), layer="F.Cu"), "at .* on F.Cu"),
+        (Removal("GND", layer="F.Silkscreen"), "no copper layer"),
+    ],
+)
+def test_a_point_that_does_not_give_one_track(removal, message):
+    board = wires()
+    with pytest.raises(InputError, match=message):
+        apply_change(board, Change(removals=(removal,)))
+    assert len(board.tracks) == 3
+
+
 def test_the_copper_has_boxes():
     board = FakeBoard(track("t", "GND", (3, 1), (1, 1)))
     board.pads.append(pad("", "", 30, 20, BoardLayer.BL_F_Paste))

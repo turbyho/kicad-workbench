@@ -19,7 +19,7 @@ from ..utils.routing import Applied, Change, Removal, Route, Trial, apply_change
 from ..utils.session import open_board
 from ..utils.tables import matches, page
 from ..utils.tool_errors import error_answer
-from ..utils.tool_inputs import RegionInput
+from ..utils.tool_inputs import Point, RegionInput
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -36,10 +36,13 @@ class RouteInput(TypedDict, total=False):
 
 @with_config(ConfigDict(extra="forbid"))
 class RemovalInput(TypedDict, total=False):
-    """The tracks and vias of a net, all or only the ones that are fully in the region."""
+    """The tracks and vias of a net: all, the ones that are fully in the region, or the one
+    with its middle at a point. layer: only the tracks of this layer."""
 
     net: Required[str]
     region: RegionInput
+    at: Point
+    layer: str
 
 
 @mcp.tool(output_schema=None)
@@ -169,7 +172,8 @@ async def route_tracks(
             makes a via, and the path continues on that layer; as the only point, it is a
             single via. Default sizes: the net class.
         remove: For example {"net": "+12V", "region": [180, 85, 10, 20]}. No region: the
-            full net. A track counts when its two ends are in the region.
+            full net. A track counts when its two ends are in the region. For one track or via,
+            give "at": [x, y], its middle. "layer" takes only the tracks of that layer.
         test_only: Examine the change, and do not make it.
     """
     try:
@@ -178,13 +182,20 @@ async def route_tracks(
                 Route(**{**route, "points": tuple(map(_point, route["points"]))})
                 for route in routes or []
             ),
-            tuple(Removal(item["net"], read_region(item.get("region"))) for item in remove or []),
+            tuple(map(_removal, remove or [])),
         )
         if not change.routes and not change.removals:
             raise InputError("Give a path or the copper to remove. Nothing changed.")
         return await asyncio.to_thread(_route, project, change, test_only)
     except Exception as error:
         return error_answer(error, "Error routing the tracks")
+
+
+def _removal(item: RemovalInput) -> Removal:
+    if "at" in item and "region" in item:
+        raise InputError("Give a region or a point (at), not the two. Nothing changed.")
+    at = tuple(item["at"]) if "at" in item else None
+    return Removal(item["net"], read_region(item.get("region")), at, item.get("layer", ""))
 
 
 def _point(point: str | list[float | str]) -> str | tuple:

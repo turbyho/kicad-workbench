@@ -46,10 +46,17 @@ class Route:
 
 @dataclass(frozen=True)
 class Removal:
-    """The tracks and the vias of a net, or only the ones that are fully in a region."""
+    """The tracks and the vias of a net, or only a part of them.
+
+    region: the ones that are fully in it. at: the one track or via at this place, in mm. When
+    there are more, it is the one with its middle there.
+    layer: only the tracks on this layer.
+    """
 
     net: str
     region: Region | None = None
+    at: Point | None = None
+    layer: str = ""
 
 
 @dataclass(frozen=True)
@@ -204,15 +211,91 @@ def fill_zones(board: Any) -> None:
 def _items_to_remove(board: Any, removals: tuple[Removal, ...]) -> list[Any]:
     if not removals:
         return []
-    nets = _nets(board)
+    nets, layers = _nets(board), _copper_layers(board)
+    copper = [*board.get_tracks(), *board.get_vias()]
     items = {}
     for removal in removals:
         name = _net(nets, removal.net).name
-        for item in (*board.get_tracks(), *board.get_vias()):
-            ends = (item.start, item.end) if hasattr(item, "start") else (item.position,)
-            if item.net.name == name and all(_inside(removal.region, end) for end in ends):
-                items[item.id.value] = item
+        if removal.layer and removal.layer not in layers:
+            raise InputError(
+                f"The board has no copper layer {removal.layer!r}. It has {', '.join(layers)}. "
+                "Nothing changed."
+            )
+        found = []
+        for item in copper:
+            is_track = hasattr(item, "start")
+            ends = (item.start, item.end) if is_track else (item.position,)
+            if (
+                item.net.name == name
+                and all(_inside(removal.region, end) for end in ends)
+                and (not removal.layer or (is_track and item.layer == layers[removal.layer]))
+                and (removal.at is None or _is_at(board, item, removal.at))
+            ):
+                found.append(item)
+        if removal.at is not None:
+            found = _nearest(found, removal.at)
+            if len(found) != 1:
+                raise InputError(_not_one(board, removal, found))
+        items.update({item.id.value: item for item in found})
     return list(items.values())
+
+
+def _is_at(board: Any, item: Any, point: Point) -> bool:
+    from kipy.geometry import Vector2
+
+    if hasattr(item, "mid"):  # An arc.
+        return board.hit_test(item, Vector2.from_xy(to_nm(point[0]), to_nm(point[1])))
+    if hasattr(item, "start"):
+        return distance(point, _mm(item.start), _mm(item.end)) <= item.width / 2 / NM
+    return math.dist(point, _mm(item.position)) <= item.diameter / 2 / NM
+
+
+def _nearest(found: list[Any], point: Point) -> list[Any]:
+    """The item with its middle at the point, else all items. Tracks end in the middle of a via."""
+    if len(found) < 2:
+        return found
+    middle = [item for item in found if math.dist(_middle(item), point) < 0.002]
+    return middle if len(middle) == 1 else found
+
+
+def _middle(item: Any) -> Point:
+    if hasattr(item, "mid"):
+        return _mm(item.mid)
+    if hasattr(item, "start"):
+        (x1, y1), (x2, y2) = _mm(item.start), _mm(item.end)
+        return (x1 + x2) / 2, (y1 + y2) / 2
+    return _mm(item.position)
+
+
+def _not_one(board: Any, removal: Removal, found: list[Any]) -> str:
+    place = f"[{removal.at[0]:g}, {removal.at[1]:g}]"
+    if not found:
+        return (
+            f"{removal.net} has no track and no via at {place}"
+            f"{' on ' + removal.layer if removal.layer else ''} (list_copper). Nothing changed."
+        )
+    names = []
+    for item in found:
+        if hasattr(item, "start"):
+            (x1, y1), (x2, y2) = _mm(item.start), _mm(item.end)
+            layer = board.get_layer_name(item.layer)
+            names.append(f"a track on {layer} from {x1:g}, {y1:g} to {x2:g}, {y2:g}")
+        else:
+            names.append("a via")
+    return (
+        f"More than one item of {removal.net} is at {place}: {'; '.join(names)}. Give a point that "
+        "only one of them has, its middle, or the layer. Nothing changed."
+    )
+
+
+def _copper_layers(board: Any) -> dict[str, Any]:
+    from kipy.util.board_layer import is_copper_layer
+
+    return {
+        board.get_layer_name(layer): layer
+        for layer in board.get_enabled_layers()
+        if is_copper_layer(layer)
+    }
 
 
 def _inside(region: Region | None, place: Any) -> bool:
@@ -234,16 +317,9 @@ def _net(nets: dict[str, Any], name: str) -> Any:
 
 def _new_items(board: Any, routes: tuple[Route, ...]) -> list[Any]:
     """The tracks and the vias of the routes, as items of kicad-python."""
-    from kipy.util.board_layer import is_copper_layer
-
     if not routes:
         return []
-    nets = _nets(board)
-    layers = {
-        board.get_layer_name(layer): layer
-        for layer in board.get_enabled_layers()
-        if is_copper_layer(layer)
-    }
+    nets, layers = _nets(board), _copper_layers(board)
     pads: dict[str, list[Any]] = {}
     references = {f.id.value: f.reference_field.text.value for f in board.get_footprints()}
     for pad in board.get_pads():

@@ -109,6 +109,21 @@ def draw_board(
         KicadError: KiCad did not plot the board.
     """
     svg = _plot(board, _layer_ids(board, layers))
+    svg, scale = crop(svg, region)
+    if ratsnest:
+        svg = svg.replace("</svg>", f"{_lines(ratsnest, 1.5 / scale)}</svg>")
+    if marks:
+        svg = svg.replace("</svg>", f"{_marks(marks, scale)}</svg>")
+    return svg_to_png(svg)
+
+
+def crop(svg: str, region: Region) -> tuple[str, float]:
+    """Show only a region of an SVG file of KiCad. Return the file and the pixels for one mm.
+
+    Raises:
+        InputError: The region has no usable size.
+        KicadError: The file has no size.
+    """
     scale = LONG_SIDE / max(region.width, region.height, 0.001)
     width, height = round(region.width * scale), round(region.height * scale)
     if min(width, height) < LONG_SIDE / MAX_ASPECT:
@@ -120,11 +135,7 @@ def draw_board(
     svg, count = _ROOT.subn(root, svg, count=1)
     if not count:
         raise KicadError("The SVG file of KiCad has no size.")
-    if ratsnest:
-        svg = svg.replace("</svg>", f"{_lines(ratsnest, 1.5 / scale)}</svg>")
-    if marks:
-        svg = svg.replace("</svg>", f"{_marks(marks, scale)}</svg>")
-    return svg_to_png(svg)
+    return svg, scale
 
 
 def _layer_ids(board: Any, names: list[str]) -> list[Any]:

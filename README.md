@@ -4,7 +4,7 @@
 KiCad Workbench is an MCP server that lets an AI agent work with KiCad projects.
 
 **This branch is version 1.0 for KiCad 11. It is in development: it reads a schematic
-and a board, changes the components, updates the board from the schematic, places footprints, routes
+and a board, draws a schematic, changes the components, updates the board from the schematic, places footprints, routes
 tracks, makes the files to order a board, draws library items and converts a project of an older
 version ([tools](docs/tools.md)).** With KiCad 10, use version 0.3:
 

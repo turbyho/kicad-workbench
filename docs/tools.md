@@ -1,6 +1,6 @@
 # Tools
 
-Version 1.0 is in development. It reads a schematic and a board, changes the fields and the attributes of
+Version 1.0 is in development. It reads a schematic and a board, draws a schematic, changes the fields and the attributes of
 the components, adds variants, updates the board from the schematic, places the footprints of a board, routes its tracks,
 makes the files to order it, copies and draws library items, and converts a project of an older version.
 
@@ -16,6 +16,10 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `set_symbol_attributes(project, changes, variant?)` | Write the attributes of components: do not populate, not in the BOM, not on the board, not in the position files, not in the simulation |
 | `add_variant(project, name, description?)` | Add a variant to the design |
 | `swap_pins(project, reference, pin_1, pin_2)` | Swap the nets of two pins of a component, for a board with fewer crossings |
+| `view_schematic(project, sheet?, region?, pins_of?, start?)` | A picture (PNG) of a sheet or of a part of it, with the positions of the symbols and of the pins |
+| `place_symbols(project, symbols, sheet?)` | Place components, power symbols and flags from the libraries |
+| `connect_pins(project, wires?, labels?, no_connects?, sheet?)` | Draw wires, labels and no-connect flags, and give the nets that changed |
+| `remove_schematic_items(project, references?, places?, sheet?)` | Remove components, wires, labels and no-connect flags |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items and the minimum rules of the board |
@@ -82,6 +86,7 @@ The line "Source" of the answer of a tool that reads tells which one it is.
 - When a window has the document open, the change goes into that window as one step of
   Ctrl+Z. It is not saved: save the document in KiCad. A footprint that goes to the other side of
   the board makes one more step, and also the new fill of the zones after `route_tracks`.
+  `place_symbols` makes two steps.
 - With no window, the tool saves the files.
 - When a window has the schematic open and its API does not answer, the tool refuses the
   change.
@@ -101,6 +106,24 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   datasheet and asks you. It refuses a pin with a wire to an other component, a power symbol or
   a sheet pin, and two pins whose wires go to two buses. Before and after the change, it compares the netlist of KiCad: only the two pins
   can change. Then `update_board_from_schematic` brings the new nets to the board.
+
+## Drawing a schematic
+
+The agent selects the positions: the tools have no automatic layout. The steps are
+`view_schematic` (a free place), `place_symbols` (it gives the positions of all pins),
+`connect_pins`, `run_erc`, and `view_schematic` again.
+
+- A place is a pin ("U1.14") or a position in mm on the grid of 1.27 mm.
+- `connect_pins` connects only what the agent names. It refuses a wire that would touch an other
+  pin, a label or the end of an other wire on its way, and it refuses to connect two nets that have
+  different names. Then it compares the netlist of KiCad before and after. When a connection is
+  wrong, the schematic gets its old state again.
+- `place_symbols` puts the reference and the value next to the body of the symbol, on a side with no
+  pin. A new component gets the first free number.
+- KiCad keeps a straight wire as one item: `remove_schematic_items` removes all of it.
+- The tools refuse a sheet file that the design uses more than one time.
+- Not possible: frames and texts, sheets, buses, hierarchical labels, a new project, and a move that
+  takes the wires with it. Use the schematic editor.
 
 ## Libraries
 

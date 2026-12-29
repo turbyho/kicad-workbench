@@ -60,7 +60,7 @@ class Changes:
         commit = schematic.begin_commit()
         try:
             for item in self._items.values():
-                _update(schematic.for_sheet(item.sheet), item.symbol)
+                update_symbol(schematic.for_sheet(item.sheet), item.symbol)
         except BaseException:
             schematic.drop_commit(commit)
             raise
@@ -145,7 +145,7 @@ def _check_shared(placed: list[Placed], changes: dict[str, dict[str, Any]]) -> N
                 )
 
 
-def _update(sheet: Any, symbol: Any) -> None:
+def update_symbol(sheet: Any, symbol: Any) -> None:
     """Send a symbol without the values that KiCad must keep: the definition of the symbol and
     the descriptions of the variants."""
     from kipy.proto.common.commands import editor_commands_pb2 as commands

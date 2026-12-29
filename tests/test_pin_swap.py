@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-from kipy.geometry import Vector2
 from kipy.proto.common.types import base_types_pb2 as base
 from kipy.proto.schematic import schematic_types_pb2 as types
 from kipy.schematic_types import (
@@ -13,12 +12,13 @@ from kipy.schematic_types import (
     LocalLabel,
     NoConnectMarker,
     SchematicLine,
-    SchematicSymbolTransform,
+    SchematicSymbolInstance,
 )
 
 from kicad_workbench.errors import InputError
 from kicad_workbench.tools import schematic_edit as tools
-from kicad_workbench.utils import pin_swap
+from kicad_workbench.utils import pin_swap, sheet_items
+from kicad_workbench.utils.component_edit import Placed
 from kicad_workbench.utils.documents import Project
 from kicad_workbench.utils.schematic_reader import Net, Netlist, Pin
 from kicad_workbench.utils.session import OpenDocument, Source
@@ -63,24 +63,21 @@ def entry(x, y):
     return item
 
 
-def symbol(reference, pins, symbol_id=""):
-    """A symbol at (0, 0). A pin: its place, its direction to the symbol, its type."""
-    items = [
-        SimpleNamespace(
-            number=number,
-            name=f"N{number}",
-            position=Vector2.from_xy(*place),
-            proto=SimpleNamespace(orientation=side, electrical_type=kind),
-        )
-        for number, (place, side, kind) in pins.items()
-    ]
-    return SimpleNamespace(
-        id=SimpleNamespace(value=symbol_id or reference),
-        reference=reference,
-        definition=SimpleNamespace(pins=items),
-        transform=SchematicSymbolTransform(),
-        pin_position=lambda pin: pin.position,
-    )
+def symbol(reference, pins, symbol_id="", unit=1):
+    """A symbol at (0, 0). A pin: its place, its direction to the symbol, its type, and its unit
+    (0 or nothing: a pin of all units)."""
+    item = SchematicSymbolInstance()
+    item.proto.id.value = symbol_id or reference
+    item.proto.unit.unit = unit
+    item.reference = reference
+    for number, (place, side, kind, *of_unit) in pins.items():
+        pin = types.SchematicPin(number=number, name=f"N{number}", orientation=side)
+        pin.electrical_type = kind
+        pin.position.x_nm, pin.position.y_nm = place
+        child = item.proto.definition.items.add()
+        child.item.Pack(pin)
+        child.unit.unit = of_unit[0] if of_unit else 0
+    return item
 
 
 def sheet_of(name):
@@ -111,7 +108,7 @@ class FakeSchematic:
         return iter(self.sheets.values())
 
     def get_symbols(self, sheet_path):
-        return self.symbols[pin_swap._path(sheet_path)[0]]
+        return self.symbols[sheet_items.path_of(sheet_path)[0]]
 
     def get_lines(self, sheet_path):
         return self.lines
@@ -315,6 +312,18 @@ def test_a_sheet_file_that_the_design_uses_two_times_is_refused(schematic):
     schematic.symbols["second"] = [symbol("U2", IC, symbol_id="U1")]
     with pytest.raises(InputError, match="U1 and U2 are one symbol"):
         pin_swap.swap_pins(schematic, "U1", ("1", "2"))
+
+
+def test_the_pins_of_the_other_units_do_not_count(schematic):
+    pins = {
+        "1": ((0, 0), types.SPO_RIGHT, INPUT, 1),
+        "2": ((0, 100), types.SPO_RIGHT, INPUT, 1),
+        "5": ((0, 0), types.SPO_RIGHT, INPUT, 2),
+    }
+    schematic.symbols["top"] = [symbol("U1", pins), symbol("U1", pins, "other", unit=2)]
+    placed = [Placed(schematic.sheets["top"], item) for item in schematic.symbols["top"]]
+    assert pin_swap._find_pin(placed, "U1", "1").place == (0, 0)
+    assert pin_swap._find_pin(placed, "U1", "5").name == "N5"
 
 
 def test_two_units_on_two_sheets_are_refused(schematic):

@@ -7,7 +7,6 @@ new drawing. After the swap, the netlist of KiCad must be the old one with only 
 changed.
 """
 
-from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,9 +14,17 @@ from ..errors import InputError
 from .board_edit import commit
 from .component_edit import Placed, placed_symbols
 from .schematic_reader import Netlist, natural_key, read_netlist
-
-Point = tuple[int, int]  # In nm, as KiCad has it. Y increases downwards.
-Line = tuple[Any, Point, Point]  # A line of kicad-python with its two ends.
+from .sheet_items import (
+    Point,
+    SheetItems,
+    connected,
+    is_on,
+    outside_of,
+    path_of,
+    pins_of,
+    point_of,
+    touch,
+)
 
 
 @dataclass(frozen=True)
@@ -71,7 +78,7 @@ def swap_pins(schematic: Any, reference: str, numbers: tuple[str, str]) -> Swap:
     """
     placed = placed_symbols(schematic)
     first, second = (_find_pin(placed, reference, number) for number in numbers)
-    if _path(first.sheet) != _path(second.sheet):
+    if path_of(first.sheet) != path_of(second.sheet):
         raise InputError(
             f"{_name(first)} and {_name(second)} are on two sheets (two units of the symbol). The "
             "tool swaps only pins on the same sheet. Nothing changed."
@@ -134,45 +141,8 @@ def swap_pins(schematic: Any, reference: str, numbers: tuple[str, str]) -> Swap:
     )
 
 
-class Sheet:
-    """The items of one sheet that can be at a pin."""
-
-    def __init__(self, schematic: Any, sheet: Any, placed: list[Placed]) -> None:
-        from kipy.proto.schematic.schematic_types_pb2 import SchematicLineType
-        from kipy.schematic_types import DirectiveLabel
-
-        # Each wire and each line of a bus with its two ends.
-        self.wires, self.buses = (
-            [
-                (line, _point(line.start), _point(line.end))
-                for line in schematic.get_lines(sheet_path=sheet)
-                if line.proto.type == kind
-            ]
-            for kind in (SchematicLineType.SLT_WIRE, SchematicLineType.SLT_BUS)
-        )
-        labels = schematic.get_labels(sheet_path=sheet)
-        self.labels = [
-            (item, _point(item.position)) for item in labels if not isinstance(item, DirectiveLabel)
-        ]
-        self.flags = {_point(i.position): i for i in schematic.get_no_connects(sheet_path=sheet)}
-        # The other things that a wire can touch, by their place.
-        self.others = defaultdict(list)
-        for item in labels:
-            if isinstance(item, DirectiveLabel):
-                self.others[_point(item.position)].append("a directive label")
-        for symbol in schematic.get_sheet_symbols(sheet_path=sheet):
-            for pin in symbol.pins:
-                self.others[_point(pin.position)].append(f"the sheet pin {pin.text.value}")
-        # The two ends of each bus entry.
-        self.entries = []
-        for entry in schematic.get_bus_entries(sheet_path=sheet):
-            (x, y), size = _point(entry.position), entry.proto.size
-            self.entries.append(((x, y), (x + size.x_nm, y + size.y_nm)))
-        for item in placed:
-            if _path(item.sheet) == _path(sheet):
-                for pin in item.symbol.definition.pins:
-                    place = _point(item.symbol.pin_position(pin))
-                    self.others[place].append(f"{item.symbol.reference}.{pin.number}")
+class Sheet(SheetItems):
+    """The items of a sheet, for the swap of the things at two pins."""
 
     def attached(self, pin: SwapPin) -> Attached:
         """What is at a pin.
@@ -180,10 +150,10 @@ class Sheet:
         Raises:
             InputError: The wires also go to an other thing, or they have no label or more than one.
         """
-        wires = _connected(pin.place, self.wires)
+        wires = connected(pin.place, self.wires)
 
         def is_here(place: Point) -> bool:
-            return place == pin.place or any(_is_on(place, *ends) for _, *ends in wires)
+            return place == pin.place or any(is_on(place, *ends) for _, *ends in wires)
 
         labels = [item for item, place in self.labels if is_here(place)]
         others = [name for place, names in self.others.items() if is_here(place) for name in names]
@@ -199,7 +169,7 @@ class Sheet:
                 for ends in self.entries
                 if any(map(is_here, ends))
                 for end in ends
-                for line, *_ in _connected(end, self.buses)
+                for line, *_ in connected(end, self.buses)
             ),
         )
         problem = ""
@@ -227,7 +197,8 @@ class Sheet:
         KiCad then makes one wire of two wires, and a second step cannot make two of them again.
         """
         first, second = (
-            [(_point(wire.start), _point(wire.end)) for wire in item.wires] for item in (one, two)
+            [(point_of(wire.start), point_of(wire.end)) for wire in item.wires]
+            for item in (one, two)
         )
         own = {id(item) for item in (*_items(one), *_items(two))}
         wires = [ends for wire, *ends in self.wires if id(wire) not in own]
@@ -237,8 +208,8 @@ class Sheet:
         for item, target, lines, other in ((one, two, first, second), (two, one, second, first)):
             things = [*places, *(place for place in self.others if place != target.pin.place)]
             for line in lines:
-                if any(_touch(line, wire) for wire in (*wires, *other)) or any(
-                    _is_on(place, *line) for place in things
+                if any(touch(line, wire) for wire in (*wires, *other)) or any(
+                    is_on(place, *line) for place in things
                 ):
                     raise InputError(
                         f"At {_name(target.pin)} is no free place for the wire and the label "
@@ -248,28 +219,13 @@ class Sheet:
                     )
 
 
-def _connected(place: Point, lines: list[Line]) -> list[Line]:
-    """The lines that touch a place, with all lines that touch them. A line that only crosses an
-    other one does not touch it."""
-    found, rest = [], lines
-    new = [line for line in rest if _is_on(place, *line[1:])]
-    while new:
-        found += new
-        ids = {id(line) for line in new}
-        rest = [line for line in rest if id(line) not in ids]
-        new = [line for line in rest if any(_touch(line[1:], other[1:]) for other in new)]
-    return found
-
-
 def _find_pin(placed: list[Placed], reference: str, number: str) -> SwapPin:
     from kipy.proto.common.types.base_types_pb2 import ElectricalPinType
 
     units = [item for item in placed if item.symbol.reference == reference]
     if not units:
         raise InputError(f"The schematic has no component {reference!r}. Nothing changed.")
-    pins = [
-        (unit, pin) for unit in units for pin in unit.symbol.definition.pins if pin.number == number
-    ]
+    pins = [(unit, pin) for unit in units for pin in pins_of(unit.symbol) if pin.number == number]
     if len(pins) != 1:
         count = "no pin" if not pins else "more than one pin"
         raise InputError(f"{reference} has {count} with the number {number!r}. Nothing changed.")
@@ -298,29 +254,14 @@ def _find_pin(placed: list[Placed], reference: str, number: str) -> SwapPin:
         name=pin.name,
         type=kind.replace("_", " "),
         sheet=unit.sheet,
-        place=_point(unit.symbol.pin_position(pin)),
-        outside=_outside(unit.symbol, pin),
+        place=point_of(unit.symbol.pin_position(pin)),
+        outside=outside_of(unit.symbol, pin),
     )
-
-
-def _outside(symbol: Any, pin: Any) -> Point:
-    """The direction from the symbol to the outside at a pin, on the sheet."""
-    from kipy.geometry import Vector2
-    from kipy.proto.schematic.schematic_types_pb2 import SchematicPinOrientation as Side
-
-    # The orientation of a pin is the direction from its end to the symbol.
-    x, y = {
-        Side.SPO_RIGHT: (-1, 0),
-        Side.SPO_LEFT: (1, 0),
-        Side.SPO_UP: (0, 1),
-        Side.SPO_DOWN: (0, -1),
-    }[pin.proto.orientation]
-    return _point(symbol.transform.apply(Vector2.from_xy(x, y)))
 
 
 def _exchange_labels(one: Attached, two: Attached) -> None:
     """Change the places of two labels. The wires stay."""
-    places = [(_point(i.label.position), i.label.proto.spin_style) for i in (one, two)]
+    places = [(point_of(i.label.position), i.label.proto.spin_style) for i in (one, two)]
     for item, (place, spin) in zip((one, two), reversed(places), strict=True):
         _move_label(item.label, place, spin)
 
@@ -343,13 +284,13 @@ def _carry(item: Attached, target: Point, turns: int) -> None:
         return target[0] + dx, target[1] + dy
 
     for wire in item.wires:
-        _set(wire.proto.start, moved(_point(wire.start)))
-        _set(wire.proto.end, moved(_point(wire.end)))
+        _set(wire.proto.start, moved(point_of(wire.start)))
+        _set(wire.proto.end, moved(point_of(wire.end)))
     if item.flag is not None:
-        _set(item.flag.proto.position, moved(_point(item.flag.position)))
+        _set(item.flag.proto.position, moved(point_of(item.flag.position)))
     if item.label is not None:
         spin = (item.label.proto.spin_style - 1 - turns) % 4 + 1
-        _move_label(item.label, moved(_point(item.label.position)), spin)
+        _move_label(item.label, moved(point_of(item.label.position)), spin)
 
 
 def _move_label(label: Any, place: Point, spin: int) -> None:
@@ -410,27 +351,5 @@ def _name(pin: SwapPin) -> str:
     return f"{pin.reference}.{pin.number}"
 
 
-def _path(sheet: Any) -> tuple[str, ...]:
-    return tuple(part.value for part in sheet.path.proto.path)
-
-
-def _point(vector: Any) -> Point:
-    return vector.x, vector.y
-
-
 def _set(vector: Any, place: Point) -> None:
     vector.x_nm, vector.y_nm = place
-
-
-def _touch(one: tuple[Point, Point], two: tuple[Point, Point]) -> bool:
-    return any(_is_on(end, *two) for end in one) or any(_is_on(end, *one) for end in two)
-
-
-def _is_on(place: Point, start: Point, end: Point) -> bool:
-    """True when a place is on a straight wire."""
-    (x, y), (x1, y1), (x2, y2) = place, start, end
-    return (
-        (x2 - x1) * (y - y1) == (y2 - y1) * (x - x1)
-        and min(x1, x2) <= x <= max(x1, x2)
-        and min(y1, y2) <= y <= max(y1, y2)
-    )

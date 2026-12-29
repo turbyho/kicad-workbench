@@ -239,6 +239,8 @@ name of the old part can be wrong after the change.
 - The tools refuse a library that has an item open in the symbol editor or the footprint editor.
 - `create_symbol` draws a rectangle with the pins on its sides, on the grid of 2.54 mm. A part with many
   pins can have more than one unit, for example one for the supplies.
+- `change_library_symbol` changes only the values that you give. The pins of a derived symbol come from its
+  parent: change the parent. All symbols that are derived from it then have the new pins.
 - `create_footprint`: a bottom view of a datasheet has the pads mirrored. An exposed pad usually has
   solder paste on a part of 0.5 to 0.8 of its area, as the datasheet tells.
 

@@ -362,7 +362,8 @@ async def change_library_items(
     def change() -> str:
         found, gone, names = find_any_project(project), list(remove or ()), dict(rename or {})
         # Before the change: an error here must not hide a change that is done.
-        used = users_of(found, kind, library, [*gone, *names])
+        users = users_of(found, kind, library)
+        used = {name: users[name] for name in (*gone, *names) if name in users}
         done = arrange_items(found, kind, library, gone, names)
         lines = [f"- Removed: {', '.join(gone)}"] if gone else []
         lines += [f"- {old} is now {new}" for old, new in names.items()]

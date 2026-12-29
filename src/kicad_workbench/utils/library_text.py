@@ -3,6 +3,8 @@
 The API of KiCad cannot set the fields, the units and the description of a new item. Thus the server
 writes the item into a temporary library, in the format that KiCad documents, and KiCad copies it
 into the library of the user.
+
+TEMPORARY, until the API can create a full item: then the messages of the API replace this text.
 """
 
 from .board_reader import number

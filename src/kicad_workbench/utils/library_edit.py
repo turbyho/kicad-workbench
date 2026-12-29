@@ -135,7 +135,7 @@ def copy_item(project: Project, kind: Kind, lib_id: str, library: str) -> Writte
         for item in (*needed, lib_id):
             save_copy(kicad, kind, item, f"{library}:{split_id(item)[1]}")
 
-    written = _write(project, target, rows, copy, lambda item: same(item, source), name)
+    written = write_library(project, target, rows, copy, lambda item: same(item, source), name)
     return replace(written, parents=[split_id(parent)[1] for parent in needed])
 
 
@@ -174,7 +174,9 @@ def add_item(
         draft.append(convert(kind, name, read_item(kicad, kind, f"{DRAFT}:{name}")))
         save_copy(kicad, kind, f"{DRAFT}:{name}", f"{library}:{name}", overwrite)
 
-    written = _write(project, target, rows, add, lambda item: same(item, draft[0]), name, text)
+    written = write_library(
+        project, target, rows, add, lambda item: same(item, draft[0]), name, text
+    )
     return replace(written, replaced=replaced)
 
 
@@ -236,7 +238,7 @@ def target_of(project: Project, kicad: Any, kind: Kind, library: str) -> tuple[T
     return Target(kind, library, path, row is None), rows
 
 
-def _write(
+def write_library(
     project: Project,
     target: Target,
     rows: list[Any],

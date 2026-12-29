@@ -14,13 +14,13 @@ import math
 import os
 import re
 import tempfile
-from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
 from .documents import Project
+from .file_text import child, children
 from .library_text import quoted
 from .schematic_edit import check_format, check_lock
 from .session import KicadError, open_board, open_window
@@ -72,33 +72,6 @@ def check_stackup(new: Stackup) -> None:
             )
 
 
-def _end(text: str, start: int) -> int:
-    """The index after the parenthesis that closes the one at "start"."""
-    depth = 0
-    for match in re.compile(r'"(?:[^"\\]|\\.)*"|[()]', re.S).finditer(text, start):
-        depth += {"(": 1, ")": -1}.get(match[0], 0)
-        if depth == 0:
-            return match.end()
-    raise InputError("The text of the board file is not complete. Nothing changed.")
-
-
-def _children(text: str, start: int) -> Iterator[tuple[int, int]]:
-    """The places of the lists that are directly in the list at "start"."""
-    end = _end(text, start) - 1
-    place = text.find("(", start + 1)
-    while 0 <= place < end:
-        close = _end(text, place)
-        yield place, close
-        place = text.find("(", close)
-
-
-def _child(text: str, start: int, name: str) -> tuple[int, int] | None:
-    for place, close in _children(text, start):
-        if re.match(rf"\({name}[\s)]", text[place:close]):
-            return place, close
-    return None
-
-
 def _number(value: float) -> str:
     return f"{value:.6f}".rstrip("0").rstrip(".")
 
@@ -141,7 +114,7 @@ def new_section(old: str, new: Stackup) -> str:
     """The section "stackup" with the new copper and dielectric layers. The other layers and the
     other values of the old section stay."""
     names, found, parts = _copper_names(len(new.copper)), [], []
-    for place, close in _children(old, 0):
+    for place, close in children(old, 0):
         part = old[place:close]
         name = re.match(r'\(layer\s+"([^"]*)"', part)
         if name and name[1].startswith("dielectric"):
@@ -172,16 +145,16 @@ def new_section(old: str, new: Stackup) -> str:
 
 def change_text(text: str, new: Stackup) -> str:
     """The text of a board with a new stackup and with the thickness of the board."""
-    setup = _child(text, 0, "setup")
-    general = _child(text, 0, "general")
+    setup = child(text, 0, "setup")
+    general = child(text, 0, "general")
     if not setup or not general:
         raise InputError("The board file has no setup section. Nothing changed.")
-    old = _child(text, setup[0], "stackup")
+    old = child(text, setup[0], "stackup")
     section = new_section(text[slice(*old)] if old else _new_section(len(new.copper)), new)
     start, end = old or (setup[0] + len("(setup"),) * 2
     text = f"{text[:start]}{'' if old else ' '}{section}{text[end:]}"
     total = sum(float(value) for value in re.findall(r"\(thickness ([\d.]+)", section))
-    thickness = _child(text, general[0], "thickness")
+    thickness = child(text, general[0], "thickness")
     if not thickness:
         raise InputError("The board file has no thickness. Nothing changed.")
     return f"{text[: thickness[0]]}(thickness {_number(total)}){text[thickness[1] :]}"
@@ -190,8 +163,8 @@ def change_text(text: str, new: Stackup) -> str:
 def _other_text(text: str) -> str:
     """The text of a board with no stackup and no thickness."""
     for parent, name in (("setup", "stackup"), ("general", "thickness")):
-        outer = _child(text, 0, parent)
-        if outer and (inner := _child(text, outer[0], name)):
+        outer = child(text, 0, parent)
+        if outer and (inner := child(text, outer[0], name)):
             text = text[: inner[0]].rstrip() + text[inner[1] :]
     return text
 

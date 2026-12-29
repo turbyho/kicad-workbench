@@ -183,11 +183,9 @@ def _workshop(folder: Path, target: Target) -> Iterator[Any]:
         yield kicad
 
 
-def users_of(
-    project: Project, kind: Kind, library: str, names: Sequence[str]
-) -> dict[str, list[str]]:
-    """The components of the schematic and of the board that name the items of a library."""
-    ids = {f"{library}:{name}": name for name in names}
+def users_of(project: Project, kind: Kind, library: str) -> dict[str, list[str]]:
+    """The components of the schematic and of the board that name an item of a library, by the
+    name of the item."""
     found: dict[str, set[str]] = {}
     pairs = []
     if project.schematic.is_file():
@@ -200,6 +198,7 @@ def users_of(
         with open_board(project) as opened:
             pairs += [(item.name, item.reference) for item in read_footprints(opened.api)]
     for text, reference in pairs:
-        if text in ids:
-            found.setdefault(ids[text], set()).add(reference)
-    return {name: sorted(found[name], key=natural_key) for name in names if name in found}
+        nickname, _, name = text.partition(":")
+        if nickname == library and name:
+            found.setdefault(name, set()).add(reference)
+    return {name: sorted(items, key=natural_key) for name, items in found.items()}

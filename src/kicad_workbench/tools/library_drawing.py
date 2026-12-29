@@ -1,4 +1,4 @@
-"""The tools that draw a new symbol or a new footprint into a library of the project."""
+"""The tools that draw a new symbol or a new footprint into a library of the project, or change one."""
 
 import asyncio
 from typing import Any, Literal, Required, TypedDict
@@ -9,6 +9,7 @@ from pydantic import ConfigDict, with_config
 from ..errors import InputError
 from ..server import mcp
 from ..utils.board_reader import number
+from ..utils.counts import some_of
 from ..utils.documents import find_any_project
 from ..utils.footprint_drawing import (
     NewFootprint,
@@ -20,9 +21,11 @@ from ..utils.footprint_drawing import (
     repeated,
     smallest_gap,
 )
+from ..utils.library_arrangement import users_of
 from ..utils.library_edit import add_item, check_name
-from ..utils.library_reader import open_libraries, project_file
+from ..utils.library_reader import open_libraries, project_file, split_id
 from ..utils.symbol_drawing import NewPin, NewSymbol, check_symbol, symbol_text
+from ..utils.symbol_editing import PinChange, SymbolChange, edit_symbol
 from ..utils.tool_errors import error_answer
 from ..utils.tool_inputs import Point
 from .library import (
@@ -34,6 +37,22 @@ from .library import (
     written_text,
 )
 
+PinType = Literal[
+    "input",
+    "output",
+    "bidirectional",
+    "tri_state",
+    "passive",
+    "free",
+    "unspecified",
+    "power_in",
+    "power_out",
+    "open_collector",
+    "open_emitter",
+    "no_connect",
+]
+PinShape = Literal["line", "inverted", "clock", "inverted_clock"]
+
 
 @with_config(ConfigDict(extra="forbid"))
 class PinInput(TypedDict, total=False):
@@ -41,27 +60,23 @@ class PinInput(TypedDict, total=False):
 
     number: Required[str]
     name: Required[str]
-    type: Required[
-        Literal[
-            "input",
-            "output",
-            "bidirectional",
-            "tri_state",
-            "passive",
-            "free",
-            "unspecified",
-            "power_in",
-            "power_out",
-            "open_collector",
-            "open_emitter",
-            "no_connect",
-        ]
-    ]
+    type: Required[PinType]
     side: Required[Literal["left", "right", "top", "bottom"]]
     unit: int
-    shape: Literal["line", "inverted", "clock", "inverted_clock"]
+    shape: PinShape
     hidden: bool
     gap: bool
+
+
+@with_config(ConfigDict(extra="forbid"))
+class PinChangeInput(TypedDict, total=False):
+    """The new values of a pin."""
+
+    number: str
+    name: str
+    type: PinType
+    shape: PinShape
+    hidden: bool
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -164,6 +179,71 @@ async def create_symbol(
         return await asyncio.to_thread(create)
     except Exception as error:
         return error_answer(error, "Error drawing the symbol")
+
+
+@mcp.tool(output_schema=None)
+async def change_library_symbol(
+    project: str,
+    lib_id: str,
+    pins: dict[str, PinChangeInput] | None = None,
+    remove_pins: list[str] | None = None,
+    fields: dict[str, str] | None = None,
+    keywords: str | None = None,
+    footprint_filters: list[str] | None = None,
+) -> list[Image | str] | str:
+    """Change the pins or the fields of a symbol in a library of the project.
+
+    Read the pins from the page image of the datasheet. Placed components keep the old symbol: the
+    answer names them. For new pins or an other drawing, use create_symbol with replace.
+
+    Args:
+        project: The project folder, or a file of the project.
+        lib_id: For example "own:TPS7A02". For a symbol of KiCad, call copy_to_project_library
+            first.
+        pins: The new values by the old number, for example {"3": {"name": "EN", "type":
+            "input"}}. Also number, shape, hidden, as in create_symbol.
+        remove_pins: The numbers of pins.
+        fields: For example {"Description": "...", "Datasheet": "...", "Footprint": "..."}. A
+            name that is not there makes a new hidden field.
+        keywords: Words for the search.
+        footprint_filters: All filters of the symbol.
+    """
+
+    def edit() -> list[Image | str] | str:
+        found = find_any_project(project)
+        library, name = split_id(lib_id)
+        change = SymbolChange(
+            pins={number: PinChange(**values) for number, values in (pins or {}).items()},
+            removed=tuple(remove_pins or ()),
+            fields=fields or {},
+            keywords=keywords,
+            filters=None if footprint_filters is None else tuple(footprint_filters),
+        )
+        # Before the change: an error here must not hide a change that is done.
+        users = users_of(found, "symbol", library)
+        done = edit_symbol(found, lib_id, change)
+        symbol = done.written.item
+        text = f"{written_text(done.written, 'Changed')}\n\n{symbol_answer(symbol)}"
+        if symbol.fields["Footprint"]:
+            with open_libraries(project_file(found), "footprint") as kicad:
+                text += f"\n\n{compared(kicad, symbol)}"
+        changed = [name]
+        if (pins or remove_pins) and done.derived:
+            changed += done.derived
+            text += f"\n\nThe derived symbols have the same pins: {', '.join(done.derived)}."
+        if used := [item for item in changed if item in users]:
+            rows = "\n".join(f"- {item}: {some_of(users[item], 20)}" for item in used)
+            text += (
+                "\n\n⚠️ These components still have the old symbol. replace_symbol gives them the "
+                "new one: give pins for a pin with a new name, and look at the fields that it "
+                f"changes.\n\n{rows}"
+            )
+        return with_pictures(pictures("symbol", done.written.target.path, name, symbol.units), text)
+
+    try:
+        return await asyncio.to_thread(edit)
+    except Exception as error:
+        return error_answer(error, "Error changing the symbol")
 
 
 def _pads(rows: list[PadInput]) -> list[NewPad]:

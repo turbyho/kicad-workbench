@@ -15,6 +15,7 @@ from kicad_workbench.tools import library as tools
 from kicad_workbench.tools import library_drawing
 from kicad_workbench.utils import library_edit, library_reader
 from kicad_workbench.utils.documents import Project
+from kicad_workbench.utils.file_text import parts
 from kicad_workbench.utils.footprint_drawing import (
     NewFootprint,
     NewPad,
@@ -39,6 +40,14 @@ from kicad_workbench.utils.library_reader import (
 from kicad_workbench.utils.library_text import quoted
 from kicad_workbench.utils.session import KicadError
 from kicad_workbench.utils.symbol_drawing import NewPin, NewSymbol, check_symbol, symbol_text
+from kicad_workbench.utils.symbol_editing import (
+    PinChange,
+    SymbolChange,
+    changed_symbol,
+    check_change,
+    expected,
+    symbols_of,
+)
 
 
 def pin(number, **more):
@@ -296,7 +305,7 @@ def test_an_error_brings_the_library_back(tmp_path, monkeypatch, is_new):
     monkeypatch.setattr(library_edit, "publish", lambda *_: pytest.fail("a row in the table"))
     target = Target("footprint", "parts", library, is_new)
     with pytest.raises(KicadError, match="KiCad stopped"):
-        library_edit._write(project, target, [], lambda _: None, lambda _: True, "new")
+        library_edit.write_library(project, target, [], lambda _: None, lambda _: True, "new")
     files = {file.name: file.read_bytes() for file in library.glob("*")} if library.exists() else {}
     assert files == ({} if is_new else {"old.kicad_mod": b"old"})
     assert library.exists() != is_new
@@ -383,3 +392,75 @@ def test_a_change_of_the_items_that_is_not_possible(removed, renamed, message):
 def test_a_change_of_the_items_that_is_possible():
     check_names("symbol", NAMES, ["A", "B"], {})
     check_names("symbol", NAMES, [], {"B": "C", "C": "B"})
+
+
+SYMBOL = """(symbol "X"
+\t(property "Reference" "U" (at 0 0 0) (effects (font (size 1 1))))
+\t(property "Description" "Old (text" (at 0 0 0) (hide yes))
+\t(property "ki_keywords" "old" (at 0 0 0))
+\t(symbol "X_0_1" (rectangle (start 0 0) (end 1 1)))
+\t(symbol "X_2_1"
+\t\t(pin input line (at 0 0 0) (length 1) (name "A" (effects)) (number "1" (effects)))
+\t\t(pin output line (at 0 0 0) (length 1) (hide yes) (name "B" (effects)) (number "2" (effects)))
+\t)
+)"""
+
+
+def test_a_change_of_a_symbol_changes_only_its_values():
+    change = SymbolChange(
+        pins={"1": PinChange(number="7", name='"A"', type="passive", shape="clock", hidden=True)},
+        fields={"Description": "a\\b"},
+        keywords="",
+    )
+    wanted = (
+        SYMBOL.replace("(pin input line", "(pin passive clock (hide yes)")
+        .replace('(name "A"', '(name "\\"A\\""')
+        .replace('(number "1"', '(number "7"')
+        .replace("Old (text", "a\\\\b")
+        .replace('(property "ki_keywords" "old" (at 0 0 0))', "")
+    )
+    assert parts(changed_symbol(SYMBOL, change)) == parts(wanted)
+
+
+def test_a_pin_goes_and_a_field_comes():
+    new = changed_symbol(
+        SYMBOL,
+        SymbolChange(pins={"2": PinChange(hidden=False)}, removed=("1",), fields={"MPN": "Y"}),
+    )
+    assert '(number "1"' not in new
+    assert '(pin output line (at 0 0 0) (length 1)  (name "B"' in new
+    assert new.index('"ki_keywords"') < new.index('(property "MPN" "Y"') < new.index('"X_0_1"')
+
+
+def test_the_symbols_of_a_library_text():
+    text = f'(kicad_symbol_lib (version 1) {SYMBOL} (symbol "a \\"b\\"" (extends "X")))'
+    assert symbols_of(text) == {"X": SYMBOL, 'a "b"': '(symbol "a \\"b\\"" (extends "X"))'}
+
+
+PINS = [Pin("1", "A", "input"), Pin("2", "B", "input"), Pin("[3-4]", "C", "input")]
+
+
+@pytest.mark.parametrize(
+    ("parent", "change", "message"),
+    [
+        ("P", SymbolChange(removed=("1",)), "parent P"),
+        ("", SymbolChange(removed=("9",)), "no pin 9"),
+        ("", SymbolChange(pins={"1": PinChange()}, removed=("1",)), "cannot change and go"),
+        ("", SymbolChange(pins={"1": PinChange(number="")}), "needs a number"),
+        ("", SymbolChange(pins={"1": PinChange(number="4")}), "the number 4"),
+        ("", SymbolChange(fields={"ki_keywords": "x"}), "KiCad uses itself"),
+        ("", SymbolChange(fields={"Reference": " "}), "needs a letter"),
+        ("", SymbolChange(filters=("a b",)), "one word"),
+    ],
+)
+def test_a_change_of_a_symbol_that_is_not_possible(parent, change, message):
+    symbol = Symbol("l:X", "", "", {}, [], 1, parent, PINS)
+    with pytest.raises(InputError, match=message):
+        check_change(symbol, change)
+
+
+def test_two_pins_can_change_their_numbers():
+    change = SymbolChange(pins={"1": PinChange(number="2"), "2": PinChange(number="1")})
+    symbol = Symbol("l:X", "", "", {}, [], 1, "", PINS)
+    check_change(symbol, change)
+    assert [pin.number for pin in expected(symbol, change).pins] == ["2", "1", "[3-4]"]

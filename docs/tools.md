@@ -72,6 +72,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `copy_to_project_library(project, lib_id, library, kind?)` | Copy a symbol (with its parents) or a footprint into a library of the project |
 | `change_library_items(project, library, kind?, remove?, rename?)` | Remove items from a library of the project, or give them a new name |
 | `create_symbol(project, library, name, reference, pins, description, …)` | Draw a new symbol from the datasheet of a part |
+| `change_library_symbol(project, lib_id, pins?, remove_pins?, fields?, keywords?, footprint_filters?)` | Change the pins or the fields of a symbol in a library of the project |
 | `create_footprint(project, library, name, pads, body, description, …)` | Draw a new footprint from the datasheet of a part |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 

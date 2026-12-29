@@ -124,7 +124,7 @@ def draw_board(
         svg = svg.replace("</svg>", f"{_lines(ratsnest, 1.5 / scale)}</svg>")
     if marks:
         svg = svg.replace("</svg>", f"{_marks(marks, scale)}</svg>")
-    return _png(svg)
+    return svg_to_png(svg)
 
 
 def _layer_ids(board: Any, names: list[str]) -> list[Any]:
@@ -187,14 +187,15 @@ def _marks(marks: Marks, scale: float) -> str:
     )
 
 
-def _png(svg: str) -> bytes:
+def svg_to_png(svg: str, background: str = BACKGROUND) -> bytes:
+    """Draw an SVG file of KiCad as a PNG image."""
     import resvg_py
 
     try:
         # KiCad plots each text as lines, thus resvg needs no font.
         return bytes(
             resvg_py.svg_to_bytes(
-                svg_string=svg, background=BACKGROUND, skip_system_fonts=True, dpi=96.0
+                svg_string=svg, background=background, skip_system_fonts=True, dpi=96.0
             )
         )
     except ValueError as error:

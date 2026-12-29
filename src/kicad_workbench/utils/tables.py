@@ -26,15 +26,23 @@ def matches(pattern: str, *texts: str) -> bool:
     return not pattern or any(fnmatchcase(text.casefold(), folded) for text in texts)
 
 
-def page(titles: list[str], rows: list[list[str]], total: int, noun: str, start: int) -> str:
-    """The rows from the row start, up to ROW_LIMIT, with the numbers of the full list."""
+def page(
+    titles: list[str],
+    rows: list[list[str]],
+    total: int,
+    noun: str,
+    start: int,
+    limit: int | None = None,
+) -> str:
+    """The rows from the row start, up to the limit (ROW_LIMIT), with the numbers of the full list."""
+    limit = limit or ROW_LIMIT
     if start < 1:
         raise InputError("start must be 1 or more.")
     if not rows:
         return f"No match in {count_of(total, noun)}."
     if start > len(rows):
         raise InputError(f"start is {start}, but the list has only {count_of(len(rows), 'row')}.")
-    shown = rows[start - 1 : start - 1 + ROW_LIMIT]
+    shown = rows[start - 1 : start - 1 + limit]
     last = start + len(shown) - 1
     head = count_of(total, noun)
     if len(rows) != total:

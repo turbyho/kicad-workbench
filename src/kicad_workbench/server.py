@@ -11,7 +11,8 @@ mcp = FastMCP(
     schematic (sheets, components, nets, ERC, BOM) and a board (footprints, nets, stackup,
     DRC, ratsnest, picture), writes the fields and the attributes of the components, adds
     variants, swaps the nets of two pins, updates the board from the schematic, places
-    footprints, routes tracks, makes the fabrication files, and converts a project of an older
+    footprints, routes tracks, makes the fabrication files, searches the libraries, copies and
+    draws symbols and footprints for a library of the project, and converts a project of an older
     version. For KiCad 10, the user installs "kicad-workbench<1".
 
     The user can keep the windows of KiCad open. The line "Source" of an answer tells if
@@ -60,6 +61,8 @@ from .tools import (  # noqa: F401, E402
     fabrication,
     field_check,
     jobs,
+    library,
+    library_drawing,
     routing,
     schematic,
     schematic_edit,

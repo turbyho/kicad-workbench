@@ -62,6 +62,15 @@ def find_board(path: str) -> Project:
     return project
 
 
+def find_any_project(path: str) -> Project:
+    """Return the project of a file or a folder. It can have only a schematic or only a board.
+
+    Raises:
+        InputError: The path is not there, is no KiCad file, or its project is not clear.
+    """
+    return _find(path)
+
+
 def _find(path: str) -> Project:
     file = Path(path).expanduser().resolve()
     if not file.exists():

@@ -96,7 +96,7 @@ def test_the_marks_are_above_the_layers(monkeypatch):
     pytest.importorskip("resvg_py")
     drawn = []
     monkeypatch.setattr(board_picture, "_plot", lambda board, layers: SVG)
-    monkeypatch.setattr(board_picture, "_png", drawn.append)
+    monkeypatch.setattr(board_picture, "svg_to_png", drawn.append)
     marks = Marks([((1, 1), (2, 1), 0.5)], [((2, 1), 1.5)], [(2, 1)])
     draw_board(FakeBoard(), ["top"], Region(0, 0, 10, 5), marks=marks)
     layers, copper = drawn[0].split("</g>")[0].split('<g stroke="#ffe000"')

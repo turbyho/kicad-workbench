@@ -1,7 +1,8 @@
 # Tools
 
 Version 1.0 is in development. It reads a schematic and a board, changes the fields and the attributes of
-the components, adds variants, updates the board from the schematic, places the footprints of a board, routes its tracks, and converts a project of an older version.
+the components, adds variants, updates the board from the schematic, places the footprints of a board, routes its tracks,
+makes the files to order it, copies and draws library items, and converts a project of an older version.
 
 | Tool | Content |
 |---|---|
@@ -30,6 +31,12 @@ the components, adds variants, updates the board from the schematic, places the 
 | `list_copper(project, region?, match?, start?)` | The pads, the tracks and the vias of a region with their exact places |
 | `route_tracks(project, routes?, remove?, test_only?)` | Add tracks and vias along the paths of the agent, and remove tracks. KiCad examines the change first |
 | `export_fabrication(project, output_folder?, variant?)` | The files to order a board: the Gerber and drill files as a ZIP file, and the positions of the components as a CSV file |
+| `search_library(project, query, kind?, library?, start?)` | The symbols or the footprints of all libraries whose name, description or keywords have all words |
+| `get_library_symbol(project, lib_id, picture?)` | One symbol: its fields, its pins, a picture, and its pins against the pads of its footprint |
+| `get_library_footprint(project, lib_id, picture?)` | One footprint: its pads, its 3D models and a picture |
+| `copy_to_project_library(project, lib_id, library, kind?)` | Copy a symbol (with its parents) or a footprint into a library of the project |
+| `create_symbol(project, library, name, reference, pins, description, …)` | Draw a new symbol from the datasheet of a part |
+| `create_footprint(project, library, name, pads, body, description, …)` | Draw a new footprint from the datasheet of a part |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
 A tool call that takes longer than 20 s becomes a background job. The answer starts with
@@ -94,6 +101,24 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   datasheet and asks you. It refuses a pin with a wire to an other component, a power symbol or
   a sheet pin, and two pins whose wires go to two buses. Before and after the change, it compares the netlist of KiCad: only the two pins
   can change. Then `update_board_from_schematic` brings the new nets to the board.
+
+## Libraries
+
+- The tools read the libraries of the global tables and of the project. They write only to a library of
+  the project, and they make a new library when the project does not have it.
+- `copy_to_project_library` copies the parents of a derived symbol too. With no parent, KiCad cannot load
+  the library. The tools refuse a library that has such a symbol, and they name the symbol.
+- `create_symbol` draws a rectangle with the pins that the agent gives. `create_footprint` draws the
+  pads that the agent gives, and it adds the outline, the silkscreen, the mark of pad 1 and the
+  courtyard. The sizes of the lines and the distances follow the
+  [KiCad Library Convention](https://klc.kicad.org/).
+- KiCad writes the library, and a new start of KiCad reads it again. When the result is not correct, the
+  library is as before.
+- The agent reads the pins and the dimensions from the datasheet. KiCad cannot know if they are
+  correct: compare the picture and the table of the answer with the datasheet before you order a board.
+- Windows of the schematic and of the board can stay open, and they load the changed library again.
+  A symbol or a footprint that is open in its editor stops the change.
+- The API of KiCad cannot delete or rename an item. Use the symbol editor or the footprint editor.
 
 ## Order a board
 

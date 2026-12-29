@@ -162,11 +162,82 @@ def copy_of(project: Project, opened: OpenDocument) -> Iterator[Any]:
             yield other.api
 
 
+def _start_server(file: Path) -> Any:
+    """Start kicad-cli api-server with a file. The close of the connection stops the server."""
+    return import_kipy().KiCad(
+        headless=True,
+        kicad_cli_path=find_kicad_cli(),
+        file_path=str(file),
+        client_name=CLIENT_NAME,
+        timeout_ms=READ_TIMEOUT_MS,
+    )
+
+
+@contextmanager
+def open_server(file: Path) -> Iterator[Any]:
+    """Give a KiCad with no window (kipy.KiCad) that has a project file open.
+
+    Raises:
+        KicadError: KiCad refuses a request, or it does not answer.
+        InputError: KiCad 11 or its Python package is not installed.
+    """
+    import_kipy()
+    from kipy.errors import KiCadError
+
+    kicad = None
+    try:
+        kicad = _start_server(file)
+        yield kicad
+    except (KiCadError, TimeoutError) as error:
+        raise KicadError(f"KiCad refused a request for {file}: {error}") from error
+    finally:
+        if kicad is not None:
+            kicad.close()
+
+
+@contextmanager
+def open_window(project: Project, document: str) -> Iterator[Any | None]:
+    """Give the window (kipy.KiCad) that has the "schematic" or the "board" of a project open, or
+    None."""
+    import_kipy()
+    from kipy.proto.common.types import DocumentType
+
+    is_board = document == "board"
+    kicad = _find_window(
+        project, DocumentType.DOCTYPE_PCB if is_board else DocumentType.DOCTYPE_SCHEMATIC
+    )
+    try:
+        yield kicad
+    finally:
+        if kicad is not None:
+            kicad.close()
+
+
+def edited_library_items(document_type: Any) -> list[Any]:
+    """The documents (DocumentSpecifier) of the symbol editors or the footprint editors that are
+    open now."""
+    kipy = import_kipy()
+    from kipy.errors import KiCadError
+
+    items = []
+    for address in window_sockets():
+        kicad = kipy.KiCad(
+            socket_path=address, client_name=CLIENT_NAME, timeout_ms=WINDOW_TIMEOUT_MS
+        )
+        try:
+            items += kicad.get_open_documents(document_type)
+        except KiCadError:
+            pass  # A KiCad with no such editor, that ended, or that is busy.
+        finally:
+            kicad.close()
+    return items
+
+
 @contextmanager
 def _open(
     project: Project, file: Path, document: str, window: bool = True
 ) -> Iterator[OpenDocument]:
-    kipy = import_kipy()
+    import_kipy()
     from kipy.errors import KiCadError
     from kipy.proto.common.types import DocumentType
 
@@ -176,13 +247,7 @@ def _open(
     in_window = kicad is not None
     try:
         if kicad is None:
-            kicad = kipy.KiCad(
-                headless=True,
-                kicad_cli_path=find_kicad_cli(),
-                file_path=str(file),
-                client_name=CLIENT_NAME,
-                timeout_ms=READ_TIMEOUT_MS,
-            )
+            kicad = _start_server(file)
         api = kicad.get_board() if is_board else kicad.get_schematic()
         if in_window:
             source = Source(

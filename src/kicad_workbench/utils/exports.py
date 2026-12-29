@@ -100,6 +100,18 @@ def is_dnp(footprint: Any, variant: str) -> bool:
     return footprint.attributes.do_not_populate
 
 
+def without_body(board: Any) -> tuple[list[str], list[str]]:
+    """The components of the default variant that a 3D picture does not show: the ones with DNP, and
+    the ones whose footprint has no 3D model."""
+    dnp, no_model = [], []
+    for item in sorted(board.get_footprints(), key=_reference_key):
+        if not any(model.visible for model in item.definition.models):
+            no_model.append(item.reference_field.text.value)
+        elif is_dnp(item, ""):
+            dnp.append(item.reference_field.text.value)
+    return dnp, no_model
+
+
 def references_in(data: bytes) -> Counter[str]:
     """The references in a STEP file, with the number of the models of each one."""
     names = re.findall(rb"NEXT_ASSEMBLY_USAGE_OCCURRENCE\('[^']*','([^']*)'", data)

@@ -37,6 +37,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `run_drc(project, match?, start?)` | The design rules check of KiCad: the numbers for each rule, and the violations with their position and items |
 | `get_ratsnest(project, match?, start?)` | The connections that have no copper, with their ends, their length and the nets that they cross |
 | `view_board(project, side?, layers?, region?, ratsnest?, labels?)` | A picture (PNG) of the board or of a part of it, with the ratsnest, a grid in mm, the numbers of the pads and the names of the nets |
+| `view_board_3d(project, side?, tilt?, turn?, region?)` | A 3D picture (PNG) of the board or of a part of it with its components, from each direction |
 | `get_design_rules(project)` | The minimum rules of the board, the net classes with their sizes and nets, and the custom rules |
 | `change_design_rules(project, minimums?, net_classes?, nets?, test_only?)` | Set the minimum rules, add or change net classes, and give the nets their class. The answer gives the violations that the new rules find |
 | `change_custom_rules(project, rules?, remove?, test_only?)` | Custom rules for the DRC: the gap, the uncoupled length and the skew of a differential pair, or a length, a track width or a clearance for selected items. The tool warns when a rule finds nothing on the board |
@@ -124,7 +125,9 @@ The line "Source" of the answer of a tool that reads tells which one it is.
    `add_stitching_vias` connects the ground planes.
 6. `change_board_texts` moves the references to free places, and adds the names of the signals at a
    connector.
-7. `run_drc` and `export_fabrication`.
+7. `view_board_3d` shows the board from its two sides and from its edges: the connectors, the high
+   parts and the texts.
+8. `run_drc` and `export_fabrication`.
 
 Not possible: texts on copper. Use the board editor.
 

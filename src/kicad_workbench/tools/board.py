@@ -26,10 +26,12 @@ from ..utils.board_reader import (
     read_nets,
     read_pads,
 )
+from ..utils.board_render import View, board_box, frame_of, render
 from ..utils.board_shape import shape_text
 from ..utils.counts import count_of
 from ..utils.documents import Project, find_board
 from ..utils.drc import check_board, limited_rules, load_footprint_libraries
+from ..utils.exports import shown_names, without_body
 from ..utils.ratsnest import read_ratsnest
 from ..utils.schematic_reader import natural_key
 from ..utils.session import OpenDocument, open_board
@@ -491,3 +493,80 @@ async def view_board(
         return await asyncio.to_thread(draw)
     except Exception as error:
         return error_answer(error, "Error drawing the board")
+
+
+@mcp.tool(output_schema=None)
+async def view_board_3d(
+    project: str,
+    side: Literal["front", "back"] = "front",
+    tilt: float = 40,
+    turn: float = 0,
+    region: list[float] | None = None,
+) -> list[Image | str] | str:
+    """Give a 3D picture of a board with its components, as in the 3D viewer of KiCad.
+
+    Use it to find what a flat picture does not show: a connector that points to the wrong side or
+    does not reach the edge, a high part next to a low one, a component on the wrong side, a
+    reference below a body, the place of a battery or an antenna. Look at the board from more than
+    one direction, for example:
+
+    - the front and the back at an angle (the default tilt)
+    - the front with tilt 0 (from above, for the silkscreen)
+    - each edge that has a connector: tilt 90, with the turn of the edge
+
+    KiCad makes the picture, and the board does not change. When a window has the board open, the
+    picture also has its changes that are not saved: the line "Source" tells it. The picture has no
+    perspective, thus equal lengths stay equal. Its layers are those of the plot settings of the
+    board (File, Plot): when the silkscreen or the solder mask is not there, look at them.
+
+    KiCad leaves out a component with DNP, and a component whose 3D model it does not find. It
+    gives no message for a missing model: export_step lists these components, and
+    set_component_model gives a component its model. The bodies come from the 3D models, not from
+    the datasheets.
+
+    Args:
+        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
+            or the project folder.
+        side: The side of the board that is at the top.
+        tilt: The angle in degrees: 0 looks straight at the side, 90 looks at the edge of the board
+            with the side at the top.
+        turn: The edge that is near, in degrees: 0 the bottom edge of view_board, 90 the left one,
+            180 the top one, 270 the right one. 45 is the corner between the bottom and the left
+            edge. It is the same for the two sides.
+        region: The part of the board in mm: [left, top, width, height], as in view_board. Empty:
+            the outline and all footprints. A part that is higher than 15 mm can be cut in the full
+            picture: give a larger region.
+
+    Returns:
+        The PNG image, and a text with its region and direction, and the components that have no
+        body in it because of DNP or because their footprint has no 3D model.
+    """
+
+    def draw() -> list[Image | str]:
+        if not 0 <= tilt <= 90:
+            raise InputError("tilt is from 0 (from above) to 90 (from the edge).")
+        found = find_board(project)
+        view = View(side == "back", tilt, turn)
+        with open_board(found) as opened:
+            box = board_box(opened.api)
+            part = read_region(region) or full_region(opened.api)
+            png = render(opened.api, box, part, view, frame_of(part, box, view))
+            dnp, no_model = without_body(opened.api)
+            source = opened.source.text()
+        place = ", ".join(number(value) for value in (part.left, part.top))
+        lines = [
+            f"- Region: {number(part.width)} x {number(part.height)} mm, the top left corner at "
+            f"{place}",
+            f"- The {side} side, tilt {number(tilt)}°, turn {number(turn)}°",
+        ]
+        if dnp:
+            lines.append(f"- Not in the picture because of DNP: {shown_names(dnp)}")
+        if no_model:
+            lines.append(f"- The footprint has no 3D model: {shown_names(no_model)}")
+        text = f"# {found.board.name}\n\n{source}\n\n" + "\n".join(lines)
+        return [Image(data=png, format="png"), text]
+
+    try:
+        return await asyncio.to_thread(draw)
+    except Exception as error:
+        return error_answer(error, "Error drawing the board in 3D")

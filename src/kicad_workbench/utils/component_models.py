@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
-from .board_shape import read_shape
+from .board_picture import Region
+from .board_render import View, board_box, frame_of, render
 from .documents import Project
 from .session import KicadError
 
@@ -461,37 +462,12 @@ def _overlap(a: Box, b: Box) -> bool:
 
 def draw_component(board: Any, footprint: Any, body: Body) -> list[bytes]:
     """The pictures of a component on the board: from its side of the board, and at an angle."""
-    from kipy.board_jobs import RenderSettings
-    from kipy.geometry import Vector3D
-    from kipy.proto.board import board_jobs_pb2 as jobs
-
-    shape = read_shape(board).outline.box()
-    center = shape.left + shape.width / 2, shape.top + shape.height / 2
+    box = board_box(board)
+    size = 2 * max(body.box[2] - body.box[0], body.box[3] - body.box[1], body.top)
     x, y = footprint.position.x / NM, footprint.position.y / NM
-    size = max(body.box[2] - body.box[0], body.box[3] - body.box[1], body.top)
+    region = Region(x - size / 2, y - size / 2, size, size)
     pictures = []
-    for turn in ((0, 0, 0), (315, 0, 45)):
-        settings = RenderSettings()
-        job = settings.proto
-        job.format, job.quality = jobs.RF_PNG, jobs.RQ_BASIC
-        job.background_style = jobs.RBS_OPAQUE
-        job.side = jobs.RS_BOTTOM if _on_back(footprint) else jobs.RS_TOP
-        job.width, job.height = 800, 600
-        job.zoom = max(1.0, max(shape.width, shape.height) / size / 2)
-        job.pivot.CopyFrom(Vector3D.from_xyz((x - center[0]) / 10, (center[1] - y) / 10, 0).proto)
-        job.rotation.CopyFrom(Vector3D.from_xyz(*turn).proto)
-        # The API has no light when the command gives none.
-        for light in (
-            job.light_top_intensity,
-            job.light_bottom_intensity,
-            job.light_camera_intensity,
-            job.light_side_intensity,
-        ):
-            light.CopyFrom(Vector3D.from_xyz(0.35, 0.35, 0.35).proto)
-        job.light_side_elevation = 60
-        with tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder:
-            file = Path(folder) / "part.png"
-            board.export_render(str(file), settings)
-            if file.is_file():
-                pictures.append(file.read_bytes())
+    for tilt, turn in ((0, 0), (45, 45)):
+        view = View(_on_back(footprint), tilt, turn)
+        pictures.append(render(board, box, region, view, frame_of(region, box, view)))
     return pictures

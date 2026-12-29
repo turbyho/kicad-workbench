@@ -84,7 +84,7 @@ def add_symbols(
     placed = placed_symbols(schematic)
     with dropped_step(schematic):
         trial = from_libraries(schematic.for_sheet(sheet), new)
-    used = [(item.symbol.reference, item.symbol.unit, _name_of(item.symbol)) for item in placed]
+    used = [(item.symbol.reference, item.symbol.unit, name_of(item.symbol)) for item in placed]
     names = []
     for item, symbol in zip(new, trial, strict=True):
         names.append(_reference(item, symbol, used))
@@ -149,7 +149,7 @@ def part_of(symbol: Any) -> NewPart:
     return NewPart(
         reference=symbol.reference,
         unit=symbol.unit,
-        symbol=_name_of(symbol),
+        symbol=name_of(symbol),
         value=symbol.value,
         place=point_of(symbol.position),
         pins=tuple(sorted(pins, key=lambda pin: natural_key(pin.number))),
@@ -161,7 +161,7 @@ def side_of(direction: Point) -> str:
     return {(-1, 0): "left", (1, 0): "right", (0, -1): "top", (0, 1): "bottom"}[direction]
 
 
-def _name_of(symbol: Any) -> str:
+def name_of(symbol: Any) -> str:
     lib_id = symbol.definition.id
     return f"{lib_id.library}:{lib_id.name}" if lib_id.library else lib_id.name
 

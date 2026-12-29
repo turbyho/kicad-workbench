@@ -10,8 +10,9 @@ from fastmcp.utilities.types import Image
 from ..errors import InputError
 from ..server import mcp
 from ..utils.board_reader import number
-from ..utils.counts import count_of
+from ..utils.counts import count_of, some_of
 from ..utils.documents import Project, find_any_project
+from ..utils.library_arrangement import arrange_items, users_of
 from ..utils.library_edit import Written, copy_item
 from ..utils.library_reader import (
     Kind,
@@ -335,3 +336,53 @@ async def copy_to_project_library(
         return await asyncio.to_thread(copy)
     except Exception as error:
         return error_answer(error, "Error copying the item")
+
+
+@mcp.tool(output_schema=None)
+async def change_library_items(
+    project: str,
+    library: str,
+    kind: Literal["symbol", "footprint"] = "symbol",
+    remove: list[str] | None = None,
+    rename: dict[str, str] | None = None,
+) -> str:
+    """Remove symbols or footprints from a library of the project, or give them a new name.
+
+    A removal has no Ctrl+Z: ask the user first. Placed components do not change. The answer names
+    those that have the old name of an item.
+
+    Args:
+        project: The project folder, or a file of the project.
+        library: The library of the project.
+        kind: "symbol" or "footprint".
+        remove: The names of items.
+        rename: The new names by the old names.
+    """
+
+    def change() -> str:
+        found, gone, names = find_any_project(project), list(remove or ()), dict(rename or {})
+        # Before the change: an error here must not hide a change that is done.
+        used = users_of(found, kind, library, [*gone, *names])
+        done = arrange_items(found, kind, library, gone, names)
+        lines = [f"- Removed: {', '.join(gone)}"] if gone else []
+        lines += [f"- {old} is now {new}" for old, new in names.items()]
+        lines += [f"- {note}" for note in done.notes]
+        parts = [f"✅ Changed the library {library} (`{done.target.path}`)", "\n".join(lines)]
+        if used:
+            step = (
+                "replace_symbol gives them an other symbol"
+                if kind == "symbol"
+                else "Set their field Footprint (set_symbol_fields), then call "
+                "update_board_from_schematic"
+            )
+            rows = "\n".join(f"- {name}: {some_of(items, 20)}" for name, items in used.items())
+            parts.append(f"⚠️ These components still have the old name. {step}.\n\n{rows}")
+        parts.append(
+            f"{count_of(len(done.names), kind)} in the library: {some_of(done.names, 50) or 'none'}."
+        )
+        return "\n\n".join(parts)
+
+    try:
+        return await asyncio.to_thread(change)
+    except Exception as error:
+        return error_answer(error, "Error changing the library")

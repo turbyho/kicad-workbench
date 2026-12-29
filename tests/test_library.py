@@ -6,6 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,6 +25,7 @@ from kicad_workbench.utils.footprint_drawing import (
     repeated,
     smallest_gap,
 )
+from kicad_workbench.utils.library_arrangement import check_names
 from kicad_workbench.utils.library_edit import Target, check_name
 from kicad_workbench.utils.library_reader import (
     LibraryFootprint,
@@ -291,7 +293,7 @@ def test_an_error_brings_the_library_back(tmp_path, monkeypatch, is_new):
             return False
 
     monkeypatch.setattr(library_edit, "open_server", lambda _: Server())
-    monkeypatch.setattr(library_edit, "_publish", lambda *_: pytest.fail("a row in the table"))
+    monkeypatch.setattr(library_edit, "publish", lambda *_: pytest.fail("a row in the table"))
     target = Target("footprint", "parts", library, is_new)
     with pytest.raises(KicadError, match="KiCad stopped"):
         library_edit._write(project, target, [], lambda _: None, lambda _: True, "new")
@@ -303,7 +305,7 @@ def test_an_error_brings_the_library_back(tmp_path, monkeypatch, is_new):
 def test_two_changes_do_not_run_at_the_same_time():
     running, most = [], []
 
-    @library_edit._one_at_a_time
+    @library_edit.one_at_a_time
     def change():
         running.append(1)
         most.append(len(running))
@@ -347,9 +349,37 @@ def test_the_box_of_a_courtyard():
 
 
 def test_a_target_file_with_no_row_is_not_a_library_of_the_project(tmp_path):
-    assert library_edit._files(Target("symbol", "x", Path(tmp_path / "x.kicad_sym"), True)) == []
+    assert library_edit.files_of(Target("symbol", "x", Path(tmp_path / "x.kicad_sym"), True)) == []
 
 
 def test_an_answer_with_no_picture_is_a_text():
     assert tools.with_pictures([], "text") == "text"
     assert tools.with_pictures(["picture"], "text") == ["picture", "text"]
+
+
+NAMES = {
+    name: SimpleNamespace(parent=parent) for name, parent in (("A", ""), ("B", "A"), ("C", ""))
+}
+
+
+@pytest.mark.parametrize(
+    ("removed", "renamed", "message"),
+    [
+        ([], {}, "Give a name"),
+        (["X"], {}, "no symbol 'X'"),
+        (["C"], {"C": "D"}, "cannot go and get"),
+        ([], {"C": "a/b"}, "not a possible name"),
+        ([], {"C": "b"}, "two items b"),
+        ([], {"B": "D", "C": "D"}, "two items D"),
+        (["A"], {}, "derived symbols B"),
+        ([], {"A": "D"}, "derived symbols B"),
+    ],
+)
+def test_a_change_of_the_items_that_is_not_possible(removed, renamed, message):
+    with pytest.raises(InputError, match=message):
+        check_names("symbol", NAMES, removed, renamed)
+
+
+def test_a_change_of_the_items_that_is_possible():
+    check_names("symbol", NAMES, ["A", "B"], {})
+    check_names("symbol", NAMES, [], {"B": "C", "C": "B"})

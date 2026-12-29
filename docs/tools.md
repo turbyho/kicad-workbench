@@ -70,6 +70,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `get_library_symbol(project, lib_id, picture?)` | One symbol: its fields, its pins, a picture, and its pins against the pads of its footprint |
 | `get_library_footprint(project, lib_id, picture?)` | One footprint: its pads, its 3D models and a picture |
 | `copy_to_project_library(project, lib_id, library, kind?)` | Copy a symbol (with its parents) or a footprint into a library of the project |
+| `change_library_items(project, library, kind?, remove?, rename?)` | Remove items from a library of the project, or give them a new name |
 | `create_symbol(project, library, name, reference, pins, description, …)` | Draw a new symbol from the datasheet of a part |
 | `create_footprint(project, library, name, pads, body, description, …)` | Draw a new footprint from the datasheet of a part |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |

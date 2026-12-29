@@ -49,7 +49,7 @@ _one_change = threading.Lock()
 Item = Symbol | LibraryFootprint
 
 
-def _one_at_a_time[**P, R](function: Callable[P, R]) -> Callable[P, R]:
+def one_at_a_time[**P, R](function: Callable[P, R]) -> Callable[P, R]:
     """An agent can call two tools at the same time, and a library is one file: the second change
     waits for the first one."""
 
@@ -96,7 +96,7 @@ def convert(kind: Kind, lib_id: str, message: Any) -> Item:
     return symbol_of(lib_id, message) if kind == "symbol" else footprint_of(lib_id, message)
 
 
-@_one_at_a_time
+@one_at_a_time
 def copy_item(project: Project, kind: Kind, lib_id: str, library: str) -> Written:
     """Copy an item of a library into a library of the project, with the parents of a symbol.
 
@@ -109,14 +109,14 @@ def copy_item(project: Project, kind: Kind, lib_id: str, library: str) -> Writte
         raise InputError("The source and the target are the same library.")
     file = project_file(project)
     with open_libraries(file, kind) as kicad:
-        target, rows = _target(project, kicad, kind, library)
+        target, rows = target_of(project, kicad, kind, library)
         source = convert(kind, lib_id, read_item(kicad, kind, lib_id))
         chain = [source]
         while kind == "symbol" and chain[-1].parent:
             parent = f"{source_library}:{chain[-1].parent}"
             chain.append(convert(kind, parent, read_item(kicad, kind, parent)))
         content = {} if target.is_new else dict(read_items(kicad, kind, [library]))
-    known = _known(kind, content)
+    known = items_by_name(kind, content)
     if name in known:
         raise InputError(f"The library {library} has a {kind} {name!r} already. Nothing changed.")
     needed = []
@@ -124,7 +124,7 @@ def copy_item(project: Project, kind: Kind, lib_id: str, library: str) -> Writte
         entry = split_id(parent.lib_id)[1]
         if entry not in known:
             needed.append(parent.lib_id)
-        elif not _same(known[entry], parent):
+        elif not same(known[entry], parent):
             raise InputError(
                 f"{lib_id} is derived from {parent.lib_id}, and the library {library} has a "
                 f"different symbol with the name {entry!r}. Copy it into an other library. Nothing "
@@ -133,13 +133,13 @@ def copy_item(project: Project, kind: Kind, lib_id: str, library: str) -> Writte
 
     def copy(kicad: Any) -> None:
         for item in (*needed, lib_id):
-            _save_copy(kicad, kind, item, f"{library}:{split_id(item)[1]}")
+            save_copy(kicad, kind, item, f"{library}:{split_id(item)[1]}")
 
-    written = _write(project, target, rows, copy, lambda item: _same(item, source), name)
+    written = _write(project, target, rows, copy, lambda item: same(item, source), name)
     return replace(written, parents=[split_id(parent)[1] for parent in needed])
 
 
-@_one_at_a_time
+@one_at_a_time
 def add_item(
     project: Project, kind: Kind, library: str, name: str, text: str, overwrite: bool
 ) -> Written:
@@ -160,9 +160,9 @@ def add_item(
     """
     check_name(name, f"name of a {kind}")
     with open_libraries(project_file(project), kind) as kicad:
-        target, rows = _target(project, kicad, kind, library)
+        target, rows = target_of(project, kicad, kind, library)
         content = {} if target.is_new else dict(read_items(kicad, kind, [library]))
-    replaced = name in _known(kind, content)
+    replaced = name in items_by_name(kind, content)
     if replaced and not overwrite:
         raise InputError(
             f"The library {library} has a {kind} {name!r} already. Nothing changed. Ask the user "
@@ -172,13 +172,13 @@ def add_item(
 
     def add(kicad: Any) -> None:
         draft.append(convert(kind, name, read_item(kicad, kind, f"{DRAFT}:{name}")))
-        _save_copy(kicad, kind, f"{DRAFT}:{name}", f"{library}:{name}", overwrite)
+        save_copy(kicad, kind, f"{DRAFT}:{name}", f"{library}:{name}", overwrite)
 
-    written = _write(project, target, rows, add, lambda item: _same(item, draft[0]), name, text)
+    written = _write(project, target, rows, add, lambda item: same(item, draft[0]), name, text)
     return replace(written, replaced=replaced)
 
 
-def _known(kind: Kind, content: dict[str, Any]) -> dict[str, Item]:
+def items_by_name(kind: Kind, content: dict[str, Any]) -> dict[str, Item]:
     """The items of the target library, by name. Refuse a library that KiCad cannot change."""
     if kind == "symbol" and (lost := orphans(content.items())):
         names = ", ".join(f"{name} (parent {parent})" for name, parent in lost.items())
@@ -190,12 +190,12 @@ def _known(kind: Kind, content: dict[str, Any]) -> dict[str, Item]:
     return {split_id(key)[1]: convert(kind, key, item) for key, item in content.items()}
 
 
-def _same(one: Item, two: Item) -> bool:
+def same(one: Item, two: Item) -> bool:
     """True when two items are equal, with no comparison of the library."""
     return replace(one, lib_id="") == replace(two, lib_id="")
 
 
-def _target(project: Project, kicad: Any, kind: Kind, library: str) -> tuple[Target, list[Any]]:
+def target_of(project: Project, kicad: Any, kind: Kind, library: str) -> tuple[Target, list[Any]]:
     """The library that gets the item, and the rows of the project table."""
     from kipy.proto.common.types import DocumentType
 
@@ -247,7 +247,7 @@ def _write(
 ) -> Written:
     """Change a library, read it again, and give a new library its row in the project table."""
     kind = target.kind
-    old = {file: file.read_bytes() for file in _files(target)}
+    old = {file: file.read_bytes() for file in files_of(target)}
     try:
         with tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder:
             file = Path(folder).resolve() / "workshop.kicad_pro"
@@ -255,14 +255,14 @@ def _write(
             with open_server(file) as kicad:
                 for row in rows:
                     if not row.disabled:
-                        _add_row(kicad, kind, row.nickname, row.uri, row.plugin_type)
+                        add_row(kicad, kind, row.nickname, row.uri, row.plugin_type)
                 if target.is_new:
-                    _add_row(kicad, kind, target.nickname, str(target.path))
+                    add_row(kicad, kind, target.nickname, str(target.path))
                 if draft:
-                    _add_row(kicad, kind, DRAFT, str(_write_draft(file.parent, kind, name, draft)))
+                    add_row(kicad, kind, DRAFT, str(_write_draft(file.parent, kind, name, draft)))
                 load_libraries(kicad, kind)
                 if target.is_new:
-                    _create(kicad, target)
+                    create(kicad, target)
                 change(kicad)
             with open_libraries(file, kind) as kicad:  # A new server reads the library again.
                 content = dict(read_items(kicad, kind, [target.nickname]))
@@ -274,21 +274,21 @@ def _write(
             raise KicadError(
                 f"The library did not get the same {kind} {name}. The library is as before."
             )
-        return Written(item, target, notes=_publish(project, target))
+        return Written(item, target, notes=publish(project, target))
     except BaseException:
-        _restore(target, old)
+        restore(target, old)
         raise
 
 
-def _files(target: Target) -> list[Path]:
+def files_of(target: Target) -> list[Path]:
     if target.path.is_dir():
         return sorted(target.path.glob("*.kicad_mod"))
     return [target.path] if target.path.is_file() else []
 
 
-def _restore(target: Target, old: dict[Path, bytes]) -> None:
+def restore(target: Target, old: dict[Path, bytes]) -> None:
     """Bring back the files of the library, and remove the files that this call made."""
-    for file in _files(target):
+    for file in files_of(target):
         if file not in old:
             file.unlink()
     for file, content in old.items():
@@ -307,7 +307,7 @@ def _write_draft(folder: Path, kind: Kind, name: str, text: str) -> Path:
     return path
 
 
-def _add_row(kicad: Any, kind: Kind, nickname: str, uri: str, plugin: str = "KiCad") -> None:
+def add_row(kicad: Any, kind: Kind, nickname: str, uri: str, plugin: str = "KiCad") -> None:
     from kipy.common_types import LibraryTableEntry
     from kipy.proto.common.types.library_types_pb2 import LibraryTableScope
 
@@ -316,13 +316,13 @@ def _add_row(kicad: Any, kind: Kind, nickname: str, uri: str, plugin: str = "KiC
     kicad.add_library_table_entry(row, LibraryTableScope.LTS_PROJECT)
 
 
-def _create(kicad: Any, target: Target) -> None:
+def create(kicad: Any, target: Target) -> None:
     from kipy.proto.common.types.library_types_pb2 import LibraryTableScope
 
     kicad.create_library(library_type(target.kind), LibraryTableScope.LTS_PROJECT, target.nickname)
 
 
-def _save_copy(kicad: Any, kind: Kind, source: str, new: str, overwrite: bool = False) -> None:
+def save_copy(kicad: Any, kind: Kind, source: str, new: str, overwrite: bool = False) -> None:
     from kipy.proto.common.types import DocumentType
 
     document = DocumentType.Value(f"DOCTYPE_{kind.upper()}")
@@ -332,7 +332,7 @@ def _save_copy(kicad: Any, kind: Kind, source: str, new: str, overwrite: bool = 
     kicad.close_document(item.document)
 
 
-def _publish(project: Project, target: Target) -> list[str]:
+def publish(project: Project, target: Target) -> list[str]:
     """Give a new library its row in the project table, and let an open window read the library.
 
     A window keeps the tables in its memory. Thus the row goes through a window that is open.
@@ -345,10 +345,10 @@ def _publish(project: Project, target: Target) -> list[str]:
     with open_window(project, own) as window, open_window(project, other) as second:
         if target.is_new:
             if table := window or second:
-                _add_row(table, target.kind, target.nickname, uri)
+                add_row(table, target.kind, target.nickname, uri)
             else:
                 with open_server(project_file(project)) as kicad:
-                    _add_row(kicad, target.kind, target.nickname, uri)
+                    add_row(kicad, target.kind, target.nickname, uri)
         if window is None and second is None:
             if is_locked(project.schematic) or is_locked(project.board):
                 return [

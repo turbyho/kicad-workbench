@@ -67,6 +67,7 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `set_component_model(project, references, model, offset?, rotation?)` | A 3D model from a STEP file for components of the board. The tool finds its place on the pads and in the holes, compares it with them, and gives two pictures |
 | `export_step(project, output_folder?, variant?, origin?, include_dnp?)` | A STEP file of the board with its components, for the design of an enclosure. The answer lists the components that are not in the file because their 3D model is missing |
 | `export_schematic_pdf(project, output_folder?, variant?, black_and_white?)` | A PDF file of the full schematic, one page for each sheet |
+| `export_board_pdf(project, output_folder?, variant?)` | PDF files of the board: an assembly drawing for each side, and the copper and the silkscreen layers |
 | `search_library(project, query, kind?, library?, start?)` | The symbols or the footprints of all libraries whose name, description or keywords have all words |
 | `get_library_symbol(project, lib_id, picture?)` | One symbol: its fields, its pins, a picture, and its pins against the pads of its footprint |
 | `get_library_footprint(project, lib_id, picture?)` | One footprint: its pads, its 3D models and a picture |

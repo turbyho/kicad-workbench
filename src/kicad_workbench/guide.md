@@ -45,7 +45,7 @@ when you start a larger task, or when the result of a tool is not clear.
 6. `route_tracks`: the supplies and the critical signals first.
 7. `change_zones`, then `add_via_fence` along RF tracks, then `add_stitching_vias`.
 8. `change_board_texts`, `view_board_3d`, `run_drc`.
-9. `export_fabrication`, `export_bom`, `export_step`, `export_schematic_pdf`.
+9. `export_fabrication`, `export_bom`, `export_step`, `export_schematic_pdf`, `export_board_pdf`.
 
 Steps 5 to 7 are a loop. A bad path is often a sign of a bad placement.
 

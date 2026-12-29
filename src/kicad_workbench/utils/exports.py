@@ -166,7 +166,12 @@ def make_pdf(schematic: Any, variant: str, black_and_white: bool) -> tuple[bytes
             str(file), settings, property_popups=True, hierarchical_links=True
         )
         data = _content(file, result, "PDF")
-    return data, len(re.findall(rb"/Type\s*/Page\b", data))
+    return data, pages_of(data)
+
+
+def pages_of(data: bytes) -> int:
+    """The number of the pages of a PDF file of KiCad."""
+    return len(re.findall(rb"/Type\s*/Page\b", data))
 
 
 def _content(file: Path, result: Any, kind: str) -> bytes:

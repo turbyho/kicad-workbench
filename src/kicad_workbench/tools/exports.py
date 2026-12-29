@@ -1,8 +1,9 @@
-"""The tools that make files for other persons and programs: the STEP file and the PDF file."""
+"""The tools that make files for other persons and programs: the STEP file and the PDF files."""
 
 import asyncio
 
 from ..server import mcp
+from ..utils.board_pdf import make_board_pdf
 from ..utils.board_reader import number
 from ..utils.counts import count_of
 from ..utils.documents import find_board, find_project
@@ -141,3 +142,46 @@ async def export_schematic_pdf(
         return await asyncio.to_thread(_pdf, project, output_folder, variant, black_and_white)
     except Exception as error:
         return error_answer(error, "Error making the PDF file")
+
+
+def _board_pdf(project: str, folder: str, variant: str) -> str:
+    found = find_board(project)
+    target, stem = output_folder(folder, found), file_stem(found, variant)
+    with open_board(found) as opened:
+        source = opened.source.text()
+        made = make_board_pdf(found, opened, variant)
+    files = {f"{stem}-assembly-{side}.pdf": item.data for side, item in made.drawings.items()}
+    files[f"{stem}-layers.pdf"] = made.data
+    parts = [_title(found.name, variant), source, write_files(target, files)]
+    for side, item in made.drawings.items():
+        text = f"Assembly drawing, {side}: {count_of(item.components, 'component')}."
+        if item.dnp:
+            text += f" With a cross, because the variant does not populate them: {shown_names(item.dnp)}."
+        parts.append(text)
+        if item.added:
+            parts.append(
+                "The footprints of these components have no reference on the fabrication layer. The "
+                f"tool put it into the drawing, not on the board: {shown_names(item.added)}."
+            )
+    parts.append(
+        f"Layers in the scale 1:1, seen from the front, one page for each: {', '.join(made.layers)}."
+    )
+    return "\n\n".join(parts)
+
+
+@mcp.tool(output_schema=None)
+async def export_board_pdf(project: str, output_folder: str = "export", variant: str = "") -> str:
+    """Make the PDF files of a board: an assembly drawing for each side with components (the
+    bodies, the references and the pads), and the copper and the silkscreen layers.
+
+    The drawings are for persons. A manufacturer needs export_fabrication.
+
+    Args:
+        project: The project folder, or a file of the project.
+        output_folder: A relative path starts at the project folder.
+        variant: Default: the default variant.
+    """
+    try:
+        return await asyncio.to_thread(_board_pdf, project, output_folder, variant)
+    except Exception as error:
+        return error_answer(error, "Error making the PDF files")

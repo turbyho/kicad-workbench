@@ -1,4 +1,4 @@
-"""Tests of a new board and of the copper zones (tools/board_setup.py)."""
+"""Tests of a new board, the copper zones and the keepout areas (tools/board_setup.py)."""
 
 import json
 from contextlib import contextmanager
@@ -10,6 +10,12 @@ from kicad_workbench.errors import InputError
 from kicad_workbench.tools import board_setup as tools
 from kicad_workbench.utils import board_edit, new_board, routing
 from kicad_workbench.utils.documents import Project
+from kicad_workbench.utils.keepouts import (
+    KeepoutChange,
+    NewKeepout,
+    apply_keepouts,
+    read_keepouts,
+)
 from kicad_workbench.utils.new_board import Outline, create_board
 from kicad_workbench.utils.ratsnest import Connection, Ratsnest
 from kicad_workbench.utils.session import OpenDocument, Source
@@ -292,3 +298,89 @@ async def test_a_test_and_an_empty_call_change_nothing(opened):
 async def test_the_list_of_the_zones(opened):
     text = await tools.list_zones(opened.file)
     assert "| 12345678 |  | GND | 0 | 0.5 | 0, 0, 10, 5 | F.Cu: 25 mm², 2 parts;" in text
+
+
+# The keepout areas
+
+
+def area(key, *fields, **values):
+    item = zone(key, kind=ZoneType.ZT_RULE_AREA, **values)
+    for field in fields:
+        setattr(item.proto.rule_area_settings, field, True)
+    return item
+
+
+SQUARE = ((0, 0), (4, 0), (4, 3), (0, 3))
+
+
+def test_the_data_of_a_keepout_area():
+    board = FakeBoard(
+        zone("copper"), area("12345678-9", "keepout_copper", "keepout_tracks", locked=True)
+    )
+    [found] = read_keepouts(board)
+    assert (found.key, found.forbid, found.locked) == ("12345678", ("tracks", "zones"), True)
+    assert (found.layers, found.box, found.places) == (("F.Cu", "B.Cu"), (0, 0, 10, 5), False)
+
+
+def test_a_new_keepout_area_has_the_defaults_of_the_editor():
+    board = FakeBoard(zone("copper"))
+    done = apply_keepouts(board, KeepoutChange((NewKeepout(SQUARE, name="antenna"),)))
+    [new] = board.made
+    assert (done.added, done.removed) == (1, 0)
+    assert board.log == ["Change keepout areas", "fill"]
+    assert new.is_rule_area() and new.name == "antenna"
+    assert list(new.layers) == [FRONT, BACK]
+    settings = new.proto.rule_area_settings
+    assert settings.keepout_tracks and settings.keepout_vias and settings.keepout_copper
+    assert not settings.keepout_pads and not settings.keepout_footprints
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"layers": ("In1.Cu",)}, "no copper layer In1.Cu"),
+        ({"layers": ("Edge.Cuts",)}, "no copper layer Edge.Cuts"),
+        ({"forbid": ()}, "one or more of"),
+        ({"forbid": ("copper",)}, "one or more of"),
+        ({"outline": ((0, 0), (1, 1))}, "three or more points"),
+        ({"outline": ((0, 1), (5, 1), (9, 1))}, "has no area"),
+    ],
+)
+def test_a_wrong_keepout_area_is_refused(values, message):
+    board = FakeBoard()
+    with pytest.raises(InputError, match=message):
+        apply_keepouts(board, KeepoutChange((NewKeepout(**{"outline": SQUARE, **values}),)))
+    assert not board.log
+
+
+def test_each_kind_of_zone_has_its_own_removal():
+    board = FakeBoard(zone("11111111"), area("22222222"), area("33333333", locked=True))
+    with pytest.raises(InputError, match="no keepout area '11111111'"):
+        apply_keepouts(board, KeepoutChange(removals=("11111111",)))
+    with pytest.raises(InputError, match="no zone '22222222'"):
+        apply_zones(board, ZoneChange(removals=("22222222",)))
+    with pytest.raises(InputError, match="keepout area 33333333 is locked"):
+        apply_keepouts(board, KeepoutChange(removals=("33333333",)))
+    apply_keepouts(board, KeepoutChange(removals=("22222222",)))
+    assert [item.id.value for item in board.zones] == ["11111111", "33333333"]
+
+
+async def test_a_good_keepout_area_is_saved(opened):
+    opened.board.zones.append(area("abcdef01", "keepout_vias"))
+    values = {"outline": [list(point) for point in SQUARE], "layers": ["F.Cu"], "forbid": ["vias"]}
+    text = await tools.change_keepouts(opened.file, add=[values])
+    assert "✅ 1 new keepout area, 0 removed. Saved:" in text
+    assert "| abcdef01 |  | vias | F.Cu, B.Cu | 0, 0, 10, 5 |" in text
+    [new] = opened.board.made
+    assert list(new.layers) == [FRONT] and not new.proto.rule_area_settings.keepout_tracks
+    assert opened.board.saves == 1 and not opened.copy.saves
+
+
+async def test_a_keepout_area_with_an_error_does_not_go_to_the_board(opened):
+    error = Violation("error", "items_not_allowed", "", "", (1, 2), ["Track", "Area"], ("a", "b"))
+    opened.results = iter([CheckResult(), CheckResult([error])])
+    outline = [list(point) for point in SQUARE]
+    _image, text = await tools.change_keepouts(opened.file, add=[{"outline": outline}])
+    assert "❌ Nothing changed: the change makes 1 new error" in text
+    assert opened.copy.log and not opened.board.log
+    assert (await tools.change_keepouts(opened.file)).startswith("❌ Give a keepout area")

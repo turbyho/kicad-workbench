@@ -1,7 +1,9 @@
-"""The tools for the base of a board: a new board, its outline, and the copper zones."""
+"""The tools for the base of a board: a new board, its outline, the copper zones and the keepout
+areas."""
 
 import asyncio
-from typing import Literal, Required, TypedDict
+from collections.abc import Callable
+from typing import Any, Literal, Required, TypedDict
 
 from fastmcp.utilities.types import Image
 from pydantic import ConfigDict, with_config
@@ -14,6 +16,13 @@ from ..utils.board_outline import OutlineChange, apply_outline, outside
 from ..utils.board_reader import number
 from ..utils.counts import count_of
 from ..utils.documents import find_board, find_project
+from ..utils.keepouts import (
+    Keepout,
+    KeepoutChange,
+    NewKeepout,
+    apply_keepouts,
+    read_keepouts,
+)
 from ..utils.new_board import Outline
 from ..utils.new_board import create_board as make_board
 from ..utils.routing import try_change
@@ -38,6 +47,16 @@ class ZoneInput(TypedDict, total=False):
     connection: Literal["thermal", "solid", "none"]
     thermal_gap: float
     spoke_width: float
+
+
+@with_config(ConfigDict(extra="forbid"))
+class KeepoutInput(TypedDict, total=False):
+    """A new keepout area. The outline is a list of the corners [x, y] in mm."""
+
+    outline: Required[list[list[float]]]
+    layers: list[str]
+    forbid: list[Literal["tracks", "vias", "pads", "zones", "footprints"]]
+    name: str
 
 
 @mcp.tool()
@@ -227,13 +246,39 @@ def _zone_table(zones: list[CopperZone]) -> str:
     return table(["ID", "Name", "Net", "Priority", "Clearance", "Box", "Fill"], rows)
 
 
+def _keepout_table(areas: list[Keepout]) -> str:
+    if not areas:
+        return "The board has no keepout areas."
+    rows = [
+        [
+            area.key + (" (locked)" if area.locked else ""),
+            area.name,
+            ", ".join(area.forbid) + (" (places footprints)" if area.places else ""),
+            ", ".join(area.layers),
+            ", ".join(number(value) for value in area.box),
+        ]
+        for area in areas
+    ]
+    return table(["ID", "Name", "Forbids", "Layers", "Box"], rows)
+
+
+def _zones_text(board: Any) -> str:
+    return "\n\n".join(
+        [
+            _zone_table(read_zones(board)),
+            "## Keepout areas",
+            _keepout_table(read_keepouts(board)),
+        ]
+    )
+
+
 @mcp.tool()
 async def list_zones(project: str) -> str:
-    """List the copper zones of a board with their fill.
+    """List the copper zones of a board with their fill, and the keepout areas.
 
     The tool reads the board through KiCad 11 and changes nothing (the source of the data: see
     get_board_info). The fill is the last fill of KiCad: it can be older than the last change of the
-    board. The list has no rule areas and no teardrops.
+    board. The list has no teardrops, and no zones and areas that are a part of a footprint.
 
     Args:
         project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
@@ -244,13 +289,15 @@ async def list_zones(project: str) -> str:
         clearance, the box of its outline [left, top, right, bottom] in mm, and for each layer the
         copper area and the number of separate parts. A plane with more than one part is cut: look
         at it (view_board), and connect the parts with vias or move the tracks that cut it.
+        Then a table with the ID of each keepout area (for change_keepouts), the items that it
+        forbids, its layers and its box.
     """
 
     def read() -> str:
         found = find_board(project)
         with open_board(found) as opened:
-            zones, source = read_zones(opened.api), opened.source.text()
-        return f"# {found.board.name}\n\n{source}\n\n{_zone_table(zones)}"
+            zones, source = _zones_text(opened.api), opened.source.text()
+        return f"# {found.board.name}\n\n{source}\n\n{zones}"
 
     try:
         return await asyncio.to_thread(read)
@@ -258,11 +305,14 @@ async def list_zones(project: str) -> str:
         return error_answer(error, "Error reading the zones")
 
 
-def _change(project: str, change: ZoneChange, test_only: bool) -> list[Image | str] | str:
+def _change(
+    project: str, apply: Callable[[Any], Any], noun: str, test_only: bool
+) -> list[Image | str] | str:
+    """Examine a change of the zones or of the keepout areas on a copy, then make it."""
     found = find_board(project)
     with edit_board(found) as opened:
-        trial = try_change(found, opened, lambda board: apply_zones(board, change))
-        done = f"{count_of(trial.applied.added, 'new zone')}, {trial.applied.removed} removed"
+        trial = try_change(found, opened, apply)
+        done = f"{count_of(trial.applied.added, noun)}, {trial.applied.removed} removed"
         if trial.errors:
             state = (
                 f"❌ Nothing changed: the change makes {count_of(len(trial.errors), 'new error')} in "
@@ -271,7 +321,7 @@ def _change(project: str, change: ZoneChange, test_only: bool) -> list[Image | s
         elif test_only:
             state = f"✅ The test is complete, with no new error: {done}. Nothing changed."
         else:
-            apply_zones(opened.api, change)
+            apply(opened.api)
             if save_board(found, opened):
                 state = f"✅ {done}. Saved: `{found.board}`"
             else:
@@ -279,7 +329,7 @@ def _change(project: str, change: ZoneChange, test_only: bool) -> list[Image | s
                     f"✅ {done}, in the open window of KiCad. The fill of the zones is a step of "
                     "Ctrl+Z of its own. The change is not saved: tell the user to save the board."
                 )
-        zones = read_zones(opened.api)
+        zones = _zones_text(opened.api)
     parts = [f"# {found.board.name}", state, ratsnest_text(trial.old_ratsnest, trial.new_ratsnest)]
     if cut := cut_nets(trial.old_ratsnest, trial.new_ratsnest):
         nets = ", ".join(f"{net} ({count} more)" for net, count in cut.items())
@@ -287,7 +337,7 @@ def _change(project: str, change: ZoneChange, test_only: bool) -> list[Image | s
     parts += [
         violations_text(trial.before, trial.after, trial.made),
         "## The zones of the board now",
-        _zone_table(zones),
+        zones,
     ]
     text = "\n\n".join(parts)
     if trial.picture:
@@ -316,8 +366,8 @@ async def change_zones(
     - A window that has the board open gets the change, and the user saves it. With no window, the
       tool saves the board. The tool fills all zones: in a window, one more step of Ctrl+Z.
 
-    The tool makes no rule areas (keepout). It refuses the removal of a locked zone, and a board in
-    the format of KiCad 10 or older.
+    change_keepouts makes the areas with no copper. The tool refuses the removal of a locked zone,
+    and a board in the format of KiCad 10 or older.
 
     Args:
         project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
@@ -351,6 +401,76 @@ async def change_zones(
         )
         if not change.zones and not change.removals:
             raise InputError("Give a zone to add or to remove. Nothing changed.")
-        return await asyncio.to_thread(_change, project, change, test_only)
+        return await asyncio.to_thread(
+            _change, project, lambda board: apply_zones(board, change), "new zone", test_only
+        )
     except Exception as error:
         return error_answer(error, "Error changing the zones")
+
+
+@mcp.tool(output_schema=None)
+async def change_keepouts(
+    project: str,
+    add: list[KeepoutInput] | None = None,
+    remove: list[str] | None = None,
+    test_only: bool = False,
+) -> list[Image | str] | str:
+    """Add keepout areas to a board, for example below an antenna, and remove them.
+
+    A keepout area (a rule area of KiCad) forbids items on its layers. The fill of the copper zones
+    stays out of it, and the DRC gives an error for each other item that it forbids. Take the size
+    of the area from the datasheet of the part, for example of the antenna.
+
+    KiCad examines the change first, as in change_zones: a copy of the board gets the areas, a
+    fill and the DRC. A change with a new error does not go to the board. The area must be free:
+
+    - Move or remove the tracks, the vias and the footprints in it first (route_tracks,
+      place_footprints). A ground via in the area has no plane after the fill: this is an error too.
+    - The pads of the antenna are usually in its area: do not forbid "pads" and "footprints" there.
+    - An area can cut a plane into parts, or cut the way of a return current: look at the parts of
+      the fill in the answer.
+    - To change an area, remove it and add it again in one call.
+    - A window that has the board open gets the change, and the user saves it. With no window, the
+      tool saves the board. The tool fills all zones: in a window, one more step of Ctrl+Z.
+
+    The tool refuses the removal of a locked area, and a board in the format of KiCad 10 or older.
+    It does not show the areas that are a part of a footprint.
+
+    Args:
+        project: The path of the board (.kicad_pcb), the project file (.kicad_pro), the schematic
+            or the project folder.
+        add: The new areas, for example {"outline": [[100, 50], [110, 50], [110, 58], [100, 58]],
+            "name": "antenna"}. "layers" are copper layers; with no layers, the area is on all
+            copper layers. "forbid" has one or more of tracks, vias, pads, zones and footprints;
+            the default is tracks, vias and zones.
+        remove: The IDs of the areas to remove (list_zones).
+        test_only: Examine the change, and do not change the board.
+
+    Returns:
+        The state of the change, the ratsnest before and after, the new violations of the DRC, the
+        zones with their copper area and their separate parts, and the keepout areas. For a
+        refused change also a PNG image of the errors.
+    """
+    try:
+        change = KeepoutChange(
+            tuple(
+                NewKeepout(
+                    outline=tuple(map(tuple, area["outline"])),
+                    **{key: tuple(area[key]) for key in ("layers", "forbid") if key in area},
+                    name=area.get("name", ""),
+                )
+                for area in add or []
+            ),
+            tuple(remove or ()),
+        )
+        if not change.areas and not change.removals:
+            raise InputError("Give a keepout area to add or to remove. Nothing changed.")
+        return await asyncio.to_thread(
+            _change,
+            project,
+            lambda board: apply_keepouts(board, change),
+            "new keepout area",
+            test_only,
+        )
+    except Exception as error:
+        return error_answer(error, "Error changing the keepout areas")

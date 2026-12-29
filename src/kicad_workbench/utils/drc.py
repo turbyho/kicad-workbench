@@ -141,7 +141,11 @@ def _item_texts(board: Any) -> Iterator[tuple[str, str]]:
         yield via.id.value, f"Via{net(via)}"
     for zone in board.get_zones():
         names = ", ".join(name for layer, name in layers.items() if layer in zone.layers)
-        yield zone.id.value, f"Zone{net(zone)} on {names}"
+        if zone.is_rule_area():
+            name = f" '{zone.name}'" if zone.name else ""
+            yield zone.id.value, f"Rule area{name} on {names}"
+        else:
+            yield zone.id.value, f"Zone{net(zone)} on {names}"
     for shape in board.get_shapes():
         yield shape.id.value, f"Graphic item on {layer_name(shape.layer)}"
     for text in board.get_text():

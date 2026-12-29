@@ -68,21 +68,16 @@ def read_zones(board: Any) -> list[CopperZone]:
     """The copper zones, with the fill that they have now. No rule areas and no zones of a
     footprint."""
     zones, result = copper_zones(board), []
-    # The IDs of an old board can start with the same zeros: then the full ID is necessary.
-    short = Counter(zone.id.value[:ID_LENGTH] for zone in zones)
-    for zone in zones:
-        key = zone.id.value
-        places = [node.point for node in zone.outline.outline.nodes]
-        xs, ys = [p.x / NM for p in places], [p.y / NM for p in places]
+    for key, zone in zip(short_keys(zones), zones, strict=True):
         filled = zone.filled_polygons
         result.append(
             CopperZone(
-                key=key[:ID_LENGTH] if short[key[:ID_LENGTH]] == 1 else key,
+                key=key,
                 name=zone.name,
                 net=shown_name(zone.net.name),
                 priority=zone.priority,
                 clearance=(zone.clearance or 0) / NM,
-                box=(min(xs), min(ys), max(xs), max(ys)),
+                box=box_of(zone),
                 fills=tuple(
                     ZoneFill(
                         board.get_layer_name(layer),
@@ -97,10 +92,25 @@ def read_zones(board: Any) -> list[CopperZone]:
     return result
 
 
+def short_keys(zones: list[Any]) -> list[str]:
+    """The first characters of the ID of each zone. The IDs of an old board can start with the same
+    zeros: then the full ID is necessary."""
+    keys = [zone.id.value for zone in zones]
+    short = Counter(key[:ID_LENGTH] for key in keys)
+    return [key[:ID_LENGTH] if short[key[:ID_LENGTH]] == 1 else key for key in keys]
+
+
+def box_of(zone: Any) -> tuple[float, float, float, float]:
+    """The box of the outline [left, top, right, bottom] in mm."""
+    places = [node.point for node in zone.outline.outline.nodes]
+    xs, ys = [p.x / NM for p in places], [p.y / NM for p in places]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
 def apply_zones(board: Any, change: ZoneChange) -> ZonesDone:
     """Remove and add zones in one commit, then fill all zones (a step of its own in the undo
     list)."""
-    old = _to_remove(board, change.removals)
+    old = zones_to_remove(copper_zones(board), change.removals, "zone")
     new = _new_zones(board, change.zones)
     with commit(board, "Change zones"):
         if old:
@@ -126,15 +136,19 @@ def _area(polygon: Any) -> float:
     return of(polygon.outline) - sum(of(hole) for hole in polygon.holes)
 
 
-def _to_remove(board: Any, keys: tuple[str, ...]) -> list[Any]:
-    zones = copper_zones(board)
+def zones_to_remove(zones: list[Any], keys: tuple[str, ...], noun: str) -> list[Any]:
+    """The zones with these IDs. The noun is for the messages.
+
+    Raises:
+        InputError: An ID is not there or not clear, or a zone is locked.
+    """
     result = {}
     for key in keys:
         found = [zone for zone in zones if key and zone.id.value.startswith(key)]
         if len(found) != 1:
-            raise InputError(f"The board has no zone {key!r} (list_zones). Nothing changed.")
+            raise InputError(f"The board has no {noun} {key!r} (list_zones). Nothing changed.")
         if found[0].locked:
-            raise InputError(f"The zone {key} is locked. Nothing changed. Ask the user first.")
+            raise InputError(f"The {noun} {key} is locked. Nothing changed. Ask the user first.")
         result[found[0].id.value] = found[0]
     return list(result.values())
 

@@ -11,6 +11,7 @@ from kicad_workbench.tools import component_models as tools
 from kicad_workbench.utils import component_models as models
 from kicad_workbench.utils.component_models import Body, Fit, Found, Land, Lands, Placing
 from kicad_workbench.utils.documents import Project
+from kicad_workbench.utils.tool_errors import error_answer
 
 FRONT = SimpleNamespace(layer=3)
 
@@ -152,6 +153,21 @@ def test_the_components_must_have_one_footprint(monkeypatch):
         tools._items(None, ["J1", "R1"])
     with pytest.raises(InputError, match="Give one reference"):
         tools._items(None, [])
+
+
+async def test_a_refusal_has_no_traceback(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "find_board", lambda path: Project(tmp_path, "demo"))
+    text = await tools.set_component_model("demo", ["J1"], "none.step")
+    assert text == f"❌ The 3D model does not exist: {tmp_path / 'none.step'}"
+
+
+def test_a_board_with_a_simple_body_gets_a_clear_message():
+    name = "type.googleapis.com/kiapi.board.types.Body3D"
+    error = NotImplementedError(f"Missing type mapping for {name}, can't unpack it")
+    text = error_answer(error, "Error reading the board")
+    assert "simple 3D body" in text and "Traceback" not in text
+    other = error_answer(NotImplementedError("other"), "Error reading the board")
+    assert other.startswith("❌ Error reading the board: other")
 
 
 def test_a_vector_has_three_numbers():

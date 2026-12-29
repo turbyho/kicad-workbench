@@ -191,4 +191,4 @@ async def set_component_model(
     try:
         return await asyncio.to_thread(_set, project, references, model, offset, rotation)
     except Exception as error:
-        return error_answer("setting the 3D model", error)
+        return error_answer(error, "Error setting the 3D model")

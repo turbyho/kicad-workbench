@@ -20,6 +20,8 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `place_symbols(project, symbols, sheet?)` | Place components, power symbols and flags from the libraries |
 | `connect_pins(project, wires?, labels?, no_connects?, sheet?)` | Draw wires, labels and no-connect flags, and give the nets that changed |
 | `remove_schematic_items(project, references?, places?, sheet?)` | Remove components, wires, labels and no-connect flags |
+| `list_schematic_texts(project, sheet?, start?)` | The free texts, the text boxes and the frames of a sheet with their places and their boxes |
+| `change_schematic_texts(project, frames?, texts?, change?, remove?, sheet?)` | Add frames with titles and texts, change them and remove them |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items and the minimum rules of the board |
@@ -153,7 +155,10 @@ The agent selects the positions: the tools have no automatic layout. The steps a
   pin. A new component gets the first free number.
 - KiCad keeps a straight wire as one item: `remove_schematic_items` removes all of it.
 - The tools refuse a sheet file that the design uses more than one time.
-- Not possible: frames and texts, sheets, buses, hierarchical labels, a new project, and a move that
+- `change_schematic_texts` puts a frame with a title around each function block, and adds notes. It
+  tells when a text is over an other text or over the line of a frame. A change of a frame does not move
+  the items in it.
+- Not possible: sheets, buses, hierarchical labels, a new project, and a move that
   takes the wires with it. Use the schematic editor.
 
 ## Libraries

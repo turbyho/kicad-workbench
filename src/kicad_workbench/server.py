@@ -9,7 +9,7 @@ mcp = FastMCP(
     name="kicad-workbench",
     instructions=f"""KiCad Workbench for KiCad 11. This version is in development: it reads a
     schematic (sheets, components, nets, ERC, BOM) and a board (footprints, nets, stackup,
-    DRC, ratsnest, picture), draws a schematic (symbols, wires, labels), writes the fields and the
+    DRC, ratsnest, picture), draws a schematic (symbols, wires, labels, frames, texts), writes the fields and the
     attributes of the components, adds variants, swaps the nets of two pins, makes a new board,
     changes its outline and its stackup, updates the board from the schematic, sets its design
     rules, places footprints and texts, adds copper zones and keepout areas, routes tracks,
@@ -72,6 +72,7 @@ from .tools import (  # noqa: F401, E402
     schematic,
     schematic_drawing,
     schematic_edit,
+    schematic_texts,
     stackup,
     via_grid,
 )

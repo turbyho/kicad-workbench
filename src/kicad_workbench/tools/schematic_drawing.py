@@ -67,7 +67,7 @@ def _change(
     return f"# {found.name}\n\n✅ {state}\n\n{text}"
 
 
-async def _answer(
+async def answer_change(
     project: str, sheet: str, change: Callable[[OpenDocument, Any], str], steps: str = "one step"
 ) -> str:
     try:
@@ -165,7 +165,7 @@ async def place_symbols(project: str, symbols: list[SymbolInput], sheet: str = "
         text = "".join(f"⚠️ {warning}\n\n" for warning in warnings)
         return f"{text}{_parts(parts)}\n\n{_pins(parts)}"
 
-    return await _answer(project, sheet, change, "two steps")
+    return await answer_change(project, sheet, change, "two steps")
 
 
 @mcp.tool()
@@ -239,7 +239,7 @@ async def connect_pins(
             text += f"\n\n⚠️ Only one pin is on {', '.join(single)}."
         return text
 
-    return await _answer(project, sheet, change)
+    return await answer_change(project, sheet, change)
 
 
 @mcp.tool()
@@ -282,7 +282,7 @@ async def remove_schematic_items(
             text += f"\n\nOther pins with a changed connection: {pins}{more}"
         return text
 
-    return await _answer(project, sheet, change)
+    return await answer_change(project, sheet, change)
 
 
 @mcp.tool()

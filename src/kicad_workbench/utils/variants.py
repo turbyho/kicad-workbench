@@ -15,6 +15,21 @@ def variants_of(schematic: Any) -> dict[str, str]:
     return {variant.name: variant.description for variant in schematic.get_variants()}
 
 
+def check_variant(document: Any, variant: str) -> None:
+    """KiCad gives the default variant for a name that it does not know, with no message.
+
+    Raises:
+        InputError: The schematic or the board has no variant with this name.
+    """
+    variants = list(variants_of(document))
+    if variant and variant not in variants:
+        raise InputError(
+            f"There is no variant {variant!r}. The variants: {', '.join(variants) or 'none'}. "
+            "A board has its own list of variants: update_board_from_schematic brings the "
+            "variants of the schematic."
+        )
+
+
 def add_variant(schematic: Any, name: str, description: str) -> dict[str, str]:
     """Add a variant that is equal to the default variant. The function does not save it.
 

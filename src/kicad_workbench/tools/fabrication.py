@@ -1,48 +1,24 @@
 """The tool that makes the files for the fabrication and the assembly of a board."""
 
 import asyncio
-import re
-from pathlib import Path
 
-from ..errors import InputError
 from ..server import mcp
 from ..utils.counts import count_of
 from ..utils.documents import Project, find_project
 from ..utils.fabrication import Fabrication, make_files
+from ..utils.output_files import file_stem, output_folder, write_files
 from ..utils.session import Source, open_board
 from ..utils.tool_errors import error_answer
 
 
-def _output_folder(output: str, project: Project) -> Path:
-    """The folder of the files. A relative path starts at the project folder."""
-    folder = (project.folder / Path(output).expanduser()).resolve()
-    if folder.exists() and not folder.is_dir():
-        raise InputError(f"The output is a file, not a folder: {folder}")
-    if not folder.parent.is_dir():
-        raise InputError(f"The folder of the output does not exist: {folder.parent}")
-    return folder
-
-
-def _export(
-    project: str, output: str, variant: str
-) -> tuple[Project, Source, Fabrication, list[tuple[str, Path]]]:
+def _export(project: str, output: str, variant: str) -> tuple[Project, Source, Fabrication, str]:
     found = find_project(project)
-    folder = _output_folder(output, found)
+    folder, name = output_folder(output, found), file_stem(found, variant)
     with open_board(found) as opened:
         source = opened.source
         made = make_files(found, opened, variant)
-    # A variant name can have characters that a file name cannot have.
-    name = found.name + (f"-{re.sub(r'[^\w.-]+', '_', variant)}" if variant else "")
-    folder.mkdir(exist_ok=True)
-    written = []
-    for file, data in (
-        (folder / f"{name}-gerber.zip", made.archive()),
-        (folder / f"{name}-positions.csv", made.positions),
-    ):
-        state = "replaced" if file.exists() else "written"
-        file.write_bytes(data)
-        written.append((state, file))
-    return found, source, made, written
+    files = {f"{name}-gerber.zip": made.archive(), f"{name}-positions.csv": made.positions}
+    return found, source, made, write_files(folder, files)
 
 
 def _state(made: Fabrication) -> str:
@@ -117,7 +93,7 @@ async def export_fabrication(
                 f"# {found.name}: {f'variant {variant!r}' if variant else 'default variant'}",
                 source.text(),
                 _state(made),
-                "\n".join(f"- File {state}: `{file}`" for state, file in written),
+                written,
                 f"Placed components: {placed}. Zero point: ({x:g}, {y:g}) mm.",
                 "\n".join([f"The ZIP file has {len(made.files)} files:", "", *names]),
             ]

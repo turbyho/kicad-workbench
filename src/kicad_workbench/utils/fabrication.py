@@ -14,12 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..errors import InputError
 from .documents import Project
 from .drc import UNCONNECTED, check_board
 from .routing import fill_zones
 from .session import KicadError, OpenDocument, copy_of
-from .variants import variants_of
+from .variants import check_variant
 from .violations import CheckResult
 
 # The copy of the board is in a different folder: a library with a relative path is not there.
@@ -64,14 +63,7 @@ def make_files(project: Project, opened: OpenDocument, variant: str) -> Fabricat
         InputError: The board has no variant with this name.
         KicadError: KiCad did not make a file.
     """
-    # KiCad gives the default variant for a name that it does not know, with no message.
-    variants = list(variants_of(opened.api))
-    if variant and variant not in variants:
-        raise InputError(
-            f"The board has no variant {variant!r}. Its variants: {', '.join(variants) or 'none'}. "
-            "The board has its own list of variants: update_board_from_schematic brings the "
-            "variants of the schematic."
-        )
+    check_variant(opened.api, variant)
     with (
         copy_of(project, opened, for_files=True) as board,
         tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder,

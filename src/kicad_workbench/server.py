@@ -13,7 +13,7 @@ mcp = FastMCP(
     attributes of the components, adds variants, swaps the nets of two pins, makes a new board,
     changes its outline and its stackup, updates the board from the schematic, sets its design
     rules and custom rules (differential pairs), places footprints and texts, adds copper zones and keepout areas, routes tracks,
-    connects the ground planes with vias, makes the fabrication files, searches the libraries,
+    connects the ground planes with vias, makes the fabrication files, a STEP file and a PDF file of the schematic, searches the libraries,
     copies and draws symbols and footprints for a library of the project, and converts a project
     of an older version. For KiCad 10, the user installs "kicad-workbench<1".
 
@@ -64,6 +64,7 @@ from .tools import (  # noqa: F401, E402
     conversion,
     custom_rules,
     design_rules,
+    exports,
     fabrication,
     field_check,
     jobs,

@@ -16,6 +16,7 @@ from kicad_workbench.errors import InputError
 from kicad_workbench.tools import fabrication as tools
 from kicad_workbench.utils import fabrication
 from kicad_workbench.utils.documents import Project
+from kicad_workbench.utils.output_files import output_folder
 from kicad_workbench.utils.session import KicadError, OpenDocument, Source
 from kicad_workbench.utils.violations import CheckResult, Violation
 
@@ -146,7 +147,7 @@ async def test_a_variant_is_in_the_names_and_in_the_settings(board, tmp_path):
 
 async def test_an_unknown_variant_writes_nothing(board, tmp_path):
     text = await tools.export_fabrication("demo", variant="Pro")
-    assert "❌ The board has no variant 'Pro'. Its variants: Lite 1/2." in text
+    assert "❌ There is no variant 'Pro'. The variants: Lite 1/2." in text
     assert not list(tmp_path.iterdir())
 
 
@@ -161,9 +162,9 @@ def test_the_output_must_be_a_folder(tmp_path):
     project = Project(tmp_path, "demo")
     (tmp_path / "file").write_text("")
     with pytest.raises(InputError, match="is a file"):
-        tools._output_folder("file", project)
+        output_folder("file", project)
     with pytest.raises(InputError, match="does not exist"):
-        tools._output_folder("no/out", project)
+        output_folder("no/out", project)
 
 
 def test_a_drill_file_that_is_not_there_is_an_error(board, tmp_path):

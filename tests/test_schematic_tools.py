@@ -87,6 +87,25 @@ async def test_a_match_is_for_the_full_text(read):
     assert "No match in 2 components." in await tools.list_components("x", match="060")
 
 
+def test_a_bracket_is_a_normal_character():
+    assert tables.matches("Symbol U3 [LM358]", "Symbol U3 [LM358]")
+    assert tables.matches("/d[?]", "/D[7]") and not tables.matches("/D[0-9]", "/D7")
+
+
+async def test_the_answer_tells_what_a_variant_changes_and_the_wrong_references(monkeypatch):
+    netlist = parse_netlist(NETLIST)
+    changed = {"Lite": ["Value: 77k", "dnp: yes"]}
+    netlist = replace(
+        netlist,
+        components=[replace(item, variants=changed) for item in netlist.components],
+        wrong_references="References with no number: R?.",
+    )
+    monkeypatch.setattr(tools, "_read", lambda project: ("demo", Source(False), netlist))
+    text = await tools.get_component("demo", netlist.components[0].reference)
+    assert "- Variant Lite: Value: 77k; dnp: yes" in text
+    assert "⚠️ The annotation is not complete. References with no number: R?." in text
+
+
 async def test_a_component_has_its_fields_and_nets(read):
     text = await tools.get_component("x", "r2")
     assert "| 1 |  | passive | GND |  |" in text

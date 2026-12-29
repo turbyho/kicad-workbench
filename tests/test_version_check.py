@@ -333,11 +333,11 @@ def server() -> FastMCP:
     mcp = FastMCP(name="test")
     mcp.add_middleware(vc.VersionNotes())
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     async def text_tool() -> str:
         return "✅ done"
 
-    @mcp.tool()
+    @mcp.tool(output_schema=None)
     async def image_tool() -> list[str | Image] | str:
         # The return type of render_library_item: no output schema.
         return ["picture", Image(data=PNG, format="png")]
@@ -351,13 +351,9 @@ async def test_middleware_adds_the_notes_one_time(monkeypatch):
     async with Client(server()) as client:
         first = await client.call_tool("text_tool", {})
         second = await client.call_tool("text_tool", {})
-    text = first.content[0].text
-    assert text.startswith("✅ done\n\nℹ️ kicad-workbench 0.2.0 is available on PyPI")
-    # The structured content and the content have the same text.
-    assert first.structured_content == {"result": text}
-    assert first.data == text
-    assert second.content[0].text == "✅ done"
-    assert second.structured_content == {"result": "✅ done"}
+    assert first.content[0].text == "✅ done"
+    assert first.content[1].text.startswith("ℹ️ kicad-workbench 0.2.0 is available on PyPI")
+    assert [item.text for item in second.content] == ["✅ done"]
 
 
 async def test_middleware_with_an_image(monkeypatch):
@@ -386,13 +382,13 @@ async def test_a_defect_of_one_check_keeps_the_other_notes(monkeypatch):
     async with Client(server()) as client:
         first = await client.call_tool("text_tool", {})
         second = await client.call_tool("text_tool", {})
-    lines = first.data.split("\n")
-    assert lines[0] == "✅ done"
-    assert lines[2].startswith("ℹ️ kicad-workbench 9.0 is available on PyPI")
-    assert lines[3].startswith(
+    assert first.content[0].text == "✅ done"
+    lines = first.content[1].text.split("\n")
+    assert lines[0].startswith("ℹ️ kicad-workbench 9.0 is available on PyPI")
+    assert lines[1].startswith(
         "⚠️ The version check of kicad-workbench failed (RuntimeError: defect 0)"
     )
-    assert second.data == "✅ done"
+    assert second.content[0].text == "✅ done"
 
 
 async def test_a_defect_of_the_middleware_keeps_the_result(monkeypatch, caplog):
@@ -404,7 +400,7 @@ async def test_a_defect_of_the_middleware_keeps_the_result(monkeypatch, caplog):
     monkeypatch.setattr(vc, "add_notes", add)
     async with Client(server()) as client:
         result = await client.call_tool("text_tool", {})
-    assert result.data == "✅ done"
+    assert result.content[0].text == "✅ done"
     assert [r.levelname for r in caplog.records] == ["WARNING"]
 
 

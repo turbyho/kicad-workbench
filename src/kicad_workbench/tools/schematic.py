@@ -1,10 +1,14 @@
 """The tools that read a schematic: its sheets, its components, its nets and its ERC."""
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import replace
 
 from ..errors import InputError
 from ..server import mcp
+from ..utils.component_attributes import variant_changes
+from ..utils.component_edit import placed_symbols, wrong_references
 from ..utils.counts import count_of
 from ..utils.documents import find_project
 from ..utils.erc import check_schematic
@@ -18,7 +22,20 @@ from ..utils.violations import CheckResult, report
 def _read(project: str) -> tuple[str, Source, Netlist]:
     found = find_project(project)
     with open_schematic(found) as opened:
-        return found.name, opened.source, read_netlist(opened.api)
+        netlist, placed = read_netlist(opened.api), placed_symbols(opened.api)
+    units = defaultdict(list)
+    for item in placed:
+        units[item.symbol.reference].append(item)
+    components = [
+        replace(item, variants=variant_changes(units[item.reference], netlist.variants))
+        for item in netlist.components
+    ]
+    wrong = wrong_references(placed)
+    return (
+        found.name,
+        opened.source,
+        replace(netlist, components=components, wrong_references=wrong),
+    )
 
 
 async def _answer(project: str, write: Callable[[Netlist], str]) -> str:
@@ -28,6 +45,13 @@ async def _answer(project: str, write: Callable[[Netlist], str]) -> str:
         lines = [f"# {name}", "", source.text()]
         if netlist.message:
             lines += ["", f"⚠️ KiCad tells about this schematic: {netlist.message}"]
+        if netlist.wrong_references:
+            lines += [
+                "",
+                f"⚠️ The annotation is not complete. {netlist.wrong_references} This answer shows "
+                "the symbols with one reference as one component. Tell the user to annotate the "
+                "schematic in KiCad (Tools, Annotate Schematic).",
+            ]
         return "\n".join([*lines, "", write(netlist)])
     except Exception as error:
         return error_answer(error, "Error reading the schematic")
@@ -111,7 +135,8 @@ async def list_components(project: str, match: str = "", start: int = 1) -> str:
 
 @mcp.tool(output_schema=None)
 async def get_component(project: str, reference: str) -> str:
-    """Give one component of a schematic: all its fields, and its pins with their nets.
+    """Give one component of a schematic: all its fields, what the variants change, and its pins
+    with their nets.
 
     Args:
         project: The project folder, or a file of the project.
@@ -136,6 +161,7 @@ async def get_component(project: str, reference: str) -> str:
             "Sheet": component.sheet,
             "Marks": _marks(component),
             **component.fields,
+            **{f"Variant {name}": "; ".join(v) for name, v in component.variants.items()},
         }
         rows = []
         for net in netlist.nets:

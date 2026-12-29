@@ -342,31 +342,12 @@ def version_notes() -> list[str]:
 
 
 def add_notes(result: ToolResult, notes: list[str]) -> ToolResult:
-    """The result with the notes after its text. A tool that returns a text has
-    the text two times: in the content and in the structured content
-    {"result": text} (FastMCP wraps a return value that is not an object). The
-    two get the same notes. A different result gets the notes as one more text
-    content item. model_copy keeps the other fields of the result."""
+    """The result with the notes as one more text after its content. No tool of the server has an
+    output schema, thus there is no structured content. model_copy keeps the other fields."""
     if not notes:
         return result
-    block = "\n\n" + "\n".join(notes)
-    structured = result.structured_content
-    text = structured.get("result") if isinstance(structured, dict) else None
-    content = list(result.content)
-    index = next(
-        (
-            i
-            for i, item in enumerate(content)
-            if isinstance(text, str) and isinstance(item, mt.TextContent) and item.text == text
-        ),
-        None,
-    )
-    if index is None:
-        content.append(mt.TextContent(type="text", text=block.lstrip("\n")))
-    else:
-        content[index] = content[index].model_copy(update={"text": text + block})
-        structured = {**structured, "result": text + block}
-    return result.model_copy(update={"content": content, "structured_content": structured})
+    note = mt.TextContent(type="text", text="\n".join(notes))
+    return result.model_copy(update={"content": [*result.content, note]})
 
 
 class VersionNotes(Middleware):

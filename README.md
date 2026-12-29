@@ -29,7 +29,8 @@ The documentation of version 0.3 is in the tag
 - The server reads and changes schematics and boards through the API of KiCad 11.
 - When a document is open in a window of KiCad, the change goes through that window. You
   do not close it.
-- kicad-cli does the checks (ERC and DRC), the fabrication outputs and the conversions.
+- When no window has the document open, the server starts kicad-cli for the call. KiCad does
+  the checks (ERC and DRC), the fabrication files and the conversions.
 - Version 1.0 does not support KiCad 10 and older versions.
 
 ## Development

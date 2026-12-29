@@ -1,9 +1,11 @@
 """The write of the attributes of components (DNP, not in the BOM) through the API of KiCad 11."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from .component_edit import Changes, Placed, find_units
+from .component_fields import fields_of, text_of
 from .counts import count_of
 from .session import KicadError
 
@@ -38,6 +40,26 @@ def value_of(unit: Placed, name: str, variant: str) -> bool:
     record = unit.variant(variant) if variant else None
     attributes = record.attributes if record else unit.symbol.proto.attributes
     return getattr(attributes, ATTRIBUTES[name])
+
+
+def variant_changes(units: list[Placed], variants: Iterable[str]) -> dict[str, list[str]]:
+    """What each variant changes about the fields and the attributes of a component."""
+    result = {}
+    for variant in variants:
+        lines = []
+        for name in dict.fromkeys(name for unit in units for name in fields_of(unit.symbol)):
+            for unit in units:
+                old, new = text_of(unit, name, ""), text_of(unit, name, variant)
+                if new != old:
+                    lines.append(f"{name}: {new or '(empty)'}")
+        for name in ATTRIBUTES:
+            for unit in units:
+                new = value_of(unit, name, variant)
+                if new != value_of(unit, name, ""):
+                    lines.append(f"{name}: {'yes' if new else 'no'}")
+        if lines:
+            result[variant] = list(dict.fromkeys(lines))
+    return result
 
 
 def set_attributes(

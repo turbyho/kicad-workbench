@@ -125,6 +125,14 @@ async def test_the_csv_file_is_in_the_project_folder(project):
     assert "is replaced" in await tools.export_bom(str(project.path), output_path="bom.csv")
 
 
+async def test_the_answer_is_short_when_the_file_has_all_rows(project):
+    project.bom.rows[:] = [[f"R{number}", ""] for number in range(1, 13)]
+    text = await tools.export_bom(str(project.path), output_path="bom.csv")
+    assert "12 rows. The file has all of them, this answer the first 10." in text
+    assert "| R10 |" in text and "| R11 |" not in text and "not complete" not in text
+    assert "| R12 |" in await tools.export_bom(str(project.path))
+
+
 async def test_an_output_that_is_no_csv_file_is_refused(project):
     text = await tools.export_bom(str(project.path), output_path="demo.kicad_sch")
     assert text.startswith("❌ The output must be a .csv file")

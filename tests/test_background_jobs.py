@@ -30,25 +30,25 @@ def server(monkeypatch):
     test.tool(name="job_status")(jobs.job_status)
     gate = asyncio.Event()
 
-    @test.tool()
+    @test.tool(output_schema=None)
     async def quick(text: str) -> str:
         runs["quick"] = runs.get("quick", 0) + 1
         return f"quick {text}"
 
-    @test.tool()
+    @test.tool(output_schema=None)
     async def slow(seconds: float, label: str = "x") -> str:
         runs["slow"] = runs.get("slow", 0) + 1
         await asyncio.sleep(seconds)
         return f"slept {seconds} {label}"
 
-    @test.tool()
+    @test.tool(output_schema=None)
     async def gated() -> str:
         """Ends when the test opens the gate."""
         runs["gated"] = runs.get("gated", 0) + 1
         await gate.wait()
         return "opened"
 
-    @test.tool()
+    @test.tool(output_schema=None)
     async def broken() -> str:
         await gate.wait()
         raise RuntimeError("the work failed")
@@ -97,15 +97,6 @@ async def test_a_slow_call_becomes_a_job(server):
         assert result.startswith("opened"), result
         assert f"_Result of job `{job_id}` (gated, " in result
         assert runs["gated"] == 1
-
-
-async def test_the_answer_of_a_job_agrees_with_the_output_schema(server):
-    # A tool with a text result has the output schema {"result": <text>}: the client
-    # refuses a result with no structured content.
-    test, runs, gate = server
-    async with Client(test) as client:
-        result = await client.call_tool("gated", {})
-        assert result.structured_content == {"result": _text(result)}
 
 
 async def test_the_same_call_waits_for_the_same_job(server):
@@ -212,15 +203,6 @@ def test_old_jobs_are_removed(monkeypatch):
         return [job.id for job in background_jobs.jobs()]
 
     assert asyncio.run(run()) == ["j2", "j3"]
-
-
-async def test_each_tool_of_the_server_has_a_known_output_schema():
-    # The answer of a job agrees only with a text result or with no schema.
-    from kicad_workbench.server import mcp
-
-    for tool in await mcp.list_tools():
-        schema = tool.output_schema
-        assert schema is None or background_jobs.wraps_result(schema), tool.name
 
 
 def test_the_texts_have_the_numbers_of_the_constants():

@@ -84,6 +84,8 @@ name of the old part can be wrong after the change.
 
 - KiCad gives a net with no label a name from one of its pins ("Net-(R1-Pad2)"), and an open pin a net
   "unconnected-(...)". A net on a sheet has the path of the sheet in its name ("/power/EN").
+- KiCad makes one component of all symbols with one reference ("R?"). The tools that read a schematic
+  give a warning, and the tools that change a component refuse the reference.
 - KiCad leaves a pin out of the netlist when the footprint has no pad for it. `get_component` then gives
   a warning.
 - `place_symbols` puts the reference and the value on a side with no pin. It refuses a pin that would

@@ -16,7 +16,7 @@ from typing import Any
 from ..errors import InputError
 from .board_edit import commit
 from .board_reader import Footprint, number, read_footprints, read_net_classes
-from .component_edit import placed_symbols
+from .component_edit import placed_symbols, wrong_references
 from .net_names import shown_name
 from .schematic_reader import Netlist, natural_key, read_netlist
 from .session import KicadError
@@ -126,25 +126,9 @@ def check_references(schematic: Any) -> None:
     The export of a netlist does not refuse them: a footprint gets the reference "R?", and of two
     components with one reference, only one comes to the board.
     """
-    units = Counter(
-        (item.symbol.reference, item.symbol.unit)
-        for item in placed_symbols(schematic)
-        if not item.symbol.reference.startswith("#")
-    )
-    names = {reference for reference, _ in units}
-    open_names = {name for name in names if not name[-1:].isdigit()}
-    double = {reference for (reference, _), count in units.items() if count > 1} - open_names
-    if open_names or double:
-        found = [
-            f"{title}: {', '.join(sorted(values, key=natural_key))}."
-            for title, values in (
-                ("References with no number", open_names),
-                ("References of more than one component", double),
-            )
-            if values
-        ]
+    if found := wrong_references(placed_symbols(schematic)):
         raise InputError(
-            f"The annotation of the schematic is not complete. {' '.join(found)} Nothing changed. "
+            f"The annotation of the schematic is not complete. {found} Nothing changed. "
             "Tell the user to annotate the schematic in KiCad (Tools, Annotate Schematic)."
         )
 

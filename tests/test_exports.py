@@ -122,6 +122,15 @@ async def test_the_components_that_are_not_in_the_file_are_told(opened):
     assert (folder / "export" / "demo.step").is_file()
 
 
+async def test_footprints_with_one_reference_are_counted_together(opened):
+    parts = [footprint("REF**", "logo.step"), footprint("REF**", "nut.step")]
+    opened(FakeDocument(parts, ["REF**"]))
+    answer = await tools.export_step("demo")
+    assert "- `logo.step`: REF**" in answer and "- `nut.step`: REF**" in answer
+    opened(FakeDocument(parts, ["REF**", "REF**"]))
+    assert "2 components with the 3D model." in await tools.export_step("demo")
+
+
 async def test_the_zero_point_is_the_lower_left_corner(opened):
     board = FakeDocument([footprint("R1", "r.step")], ["R1"])
     opened(board)

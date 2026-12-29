@@ -21,7 +21,7 @@ OWN_FIELDS = ("Footprint", "Datasheet", "Description")
 
 @dataclass(frozen=True)
 class Component:
-    """A component: all units of one reference."""
+    """A component: all units of one reference. The variants have only what they change."""
 
     reference: str
     value: str
@@ -35,6 +35,7 @@ class Component:
     in_bom: bool
     on_board: bool
     symbol_pins: list[str]
+    variants: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,8 @@ class Sheet:
 class Netlist:
     """The content of a schematic, and the message of KiCad about its export.
 
-    The variants are the names of all variants of the design with their descriptions.
+    The variants are the names of all variants of the design with their descriptions. The wrong
+    references are a text about the references that are not one component.
     """
 
     sheets: list[Sheet] = field(default_factory=list)
@@ -81,6 +83,7 @@ class Netlist:
     nets: list[Net] = field(default_factory=list)
     message: str = ""
     variants: dict[str, str] = field(default_factory=dict)
+    wrong_references: str = ""
 
 
 def natural_key(text: str) -> list[tuple[int, int, str]]:

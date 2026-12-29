@@ -21,8 +21,9 @@ def table(titles: list[str], rows: list[list[str]]) -> str:
 
 
 def matches(pattern: str, *texts: str) -> bool:
-    """True when the pattern (with the wildcards * and ?) is equal to one full text."""
-    folded = pattern.casefold()
+    """True when the pattern (with the wildcards * and ?) is equal to one full text. A bracket is
+    a normal character: names of nets and pins have it."""
+    folded = pattern.casefold().replace("[", "[[]")
     return not pattern or any(fnmatchcase(text.casefold(), folded) for text in texts)
 
 

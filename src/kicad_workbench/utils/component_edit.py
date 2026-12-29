@@ -5,11 +5,12 @@ makes a second copy of the definition in the file ("R_1"). An update with no def
 the definition, and in the file only the changed values are different.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
 
 from ..errors import InputError
+from .schematic_reader import natural_key
 from .session import KicadError
 from .variants import variants_of
 
@@ -74,6 +75,29 @@ def placed_symbols(schematic: Any) -> list[Placed]:
         for sheet in schematic.iter_sheets()
         for symbol in schematic.get_symbols(sheet_path=sheet)
     ]
+
+
+def wrong_references(placed: list[Placed]) -> str:
+    """The references with no number, and the ones of more than one component, or an empty text.
+
+    KiCad makes one component of all symbols with one reference, and the API tells nothing.
+    """
+    units = Counter(
+        (item.symbol.reference, item.symbol.unit)
+        for item in placed
+        if not item.symbol.reference.startswith("#")
+    )
+    names = {reference for reference, _ in units}
+    no_number = {name for name in names if not name[-1:].isdigit()}
+    double = {reference for (reference, _), count in units.items() if count > 1} - no_number
+    return " ".join(
+        f"{title}: {', '.join(sorted(values, key=natural_key))}."
+        for title, values in (
+            ("References with no number", no_number),
+            ("References of more than one component", double),
+        )
+        if values
+    )
 
 
 def find_units(

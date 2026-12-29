@@ -72,6 +72,7 @@ def make_step(
     complete = 0
     missing: dict[str, list[str]] = {}
     no_model, dnp = [], []
+    shown: list[tuple[str, list[str]]] = []
     for item in sorted(board.get_footprints(), key=_reference_key):
         reference = item.reference_field.text.value
         models = [model.filename for model in item.definition.models if model.visible]
@@ -80,7 +81,12 @@ def make_step(
             no_model.append(f"{reference} ({value})" if value else reference)
         elif not include_dnp and is_dnp(item, variant):
             dnp.append(reference)
-        elif found[reference] >= len(models):
+        else:
+            shown.append((reference, models))
+    # Footprints can have one reference ("REF**"): the file must have the models of all of them.
+    expected = Counter(reference for reference, models in shown for _ in models)
+    for reference, models in shown:
+        if found[reference] >= expected[reference]:
             complete += 1
         else:
             for model in models:

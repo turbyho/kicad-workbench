@@ -147,21 +147,9 @@ def find(job_id: str) -> Job | None:
     return _jobs.get(job_id)
 
 
-def wraps_result(output_schema: dict[str, Any] | None) -> bool:
-    """True when the output schema of a tool is the schema of FastMCP for a text result
-    ({"result": <text>}, x-fastmcp-wrap-result). The tools of the server have this
-    schema or none (test_background_jobs checks it)."""
-    return bool(output_schema and output_schema.get("x-fastmcp-wrap-result"))
-
-
-def text_result(text: str, wrap: bool) -> ToolResult:
-    """A text result. wrap: the tool has the output schema of a text result: the result
-    must have the structured content {"result": text} (MCP: a tool with an outputSchema
-    gives a structured result that agrees with it)."""
-    return ToolResult(
-        content=[mt.TextContent(type="text", text=text)],
-        structured_content={"result": text} if wrap else None,
-    )
+def text_result(text: str) -> ToolResult:
+    """A text as the result of a tool with no output schema: no tool of the server has one."""
+    return ToolResult(content=[mt.TextContent(type="text", text=text)])
 
 
 def cancelled_text(job: Job) -> str:
@@ -209,7 +197,6 @@ class BackgroundJobs(Middleware):
             return await call_next(context)
         arguments = dict(context.message.arguments or {})
         tool_item = await context.fastmcp_context.fastmcp.get_tool(tool)
-        wrap = wraps_result(tool_item.output_schema if tool_item else None)
         key = call_key(tool, arguments, tool_item.parameters if tool_item else None)
         job = next((j for j in _jobs.values() if j.key == key and not j.task.done()), None)
         if job is None:
@@ -228,11 +215,11 @@ class BackgroundJobs(Middleware):
         if not done:
             job.reported = True
             _prune()
-            return text_result(_job_answer(job), wrap)
+            return text_result(_job_answer(job))
         if job.task.cancelled():
             # job_status cancelled the task while this request waited: an answer, not
             # the CancelledError (the MCP SDK takes it for a cancel of the session).
             job.reported = True
-            return text_result(cancelled_text(job), wrap)
+            return text_result(cancelled_text(job))
         # The result, or the exception of the tool, as with no job.
         return job.task.result()

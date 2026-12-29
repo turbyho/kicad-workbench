@@ -1,14 +1,12 @@
 # Tools
 
-Version 1.0 is in development. It reads a schematic and a board, draws a schematic, changes the fields and the attributes of
-the components, adds variants, updates the board from the schematic, places the footprints and the texts of a board, routes its tracks,
-makes the files to order it, copies and draws library items, and converts a project of an older version.
+The tools of version 1.0, which is in development. A name with "?" is optional.
 
 | Tool | Content |
 |---|---|
 | `get_schematic_info(project)` | The sheets with their title blocks, the numbers of the components and the nets, and the variants |
 | `list_components(project, match?, start?)` | The components with their value, footprint, symbol and marks (DNP, not in BOM, not on board) |
-| `get_component(project, reference)` | All fields of one component, and its pins with their nets |
+| `get_component(project, reference)` | All fields of one component, what each variant changes, and its pins with their nets |
 | `list_nets(project, match?, start?)` | The nets with their net class and pins |
 | `run_erc(project, match?, start?)` | The electrical rules check of KiCad: the numbers for each rule, and the violations with their sheet, position and items |
 | `export_bom(project, output_path?, fields?, group_by?, exclude_dnp?, variant?, start?)` | The bill of materials that KiCad makes, as a table and as a CSV file |

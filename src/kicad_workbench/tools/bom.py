@@ -9,11 +9,12 @@ from ..utils.bom import Bom, empty_fields
 from ..utils.bom import export_bom as export
 from ..utils.documents import Project, find_project
 from ..utils.session import Source, open_schematic
-from ..utils.tables import page
+from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
 
 DEFAULT_FIELDS = ("Reference", "Value", "Footprint", "Datasheet", "QUANTITY", "DNP", "*")
 CONFLICT_LIMIT = 20
+FILE_ROWS = 10  # The rows in an answer when the file has all of them.
 
 
 def _output_file(output: str, project: Project) -> Path:
@@ -56,22 +57,22 @@ async def export_bom(
     variant: str = "",
     start: int = 1,
 ) -> str:
-    """Give the bill of materials (BOM) of a schematic. output_path also writes it as a CSV file.
+    """Give the bill of materials (BOM) of a schematic, or write it as a CSV file (output_path).
 
     For project_check of datasheet-lens: give output_path, no group_by and the default fields, one
     file for each variant.
 
     Args:
         project: The project folder, or a file of the project.
-        output_path: The CSV file; a relative path starts at the project folder. Default: no
-            file.
+        output_path: The CSV file; a relative path starts at the project folder. The answer then
+            has only the first 10 rows. Default: no file.
         fields: The fields in their order; "*" adds all others. Default: Reference, Value,
             Footprint, Datasheet, QUANTITY, DNP, "*".
         group_by: Fields whose equal values make one row, for example ["Value",
             "Footprint"].
         exclude_dnp: Leave out the components with DNP.
         variant: Default: the default variant.
-        start: The first row; one answer has up to 200, the file has all.
+        start: The first row; one answer has up to 200.
     """
     try:
         columns = list(fields or DEFAULT_FIELDS)
@@ -100,7 +101,12 @@ async def export_bom(
                 f"⚠️ No row has a value in {', '.join(empty)}. Make sure that the "
                 f"{'names are the names' if len(empty) > 1 else 'name is the name'} of a field."
             )
-        if bom.rows:
+        if output_path and len(bom.rows) > FILE_ROWS:
+            lines.append(
+                f"{len(bom.rows)} rows. The file has all of them, this answer the first {FILE_ROWS}."
+                f"\n\n{table(bom.header, bom.rows[:FILE_ROWS])}"
+            )
+        elif bom.rows:
             lines.append(page(bom.header, bom.rows, len(bom.rows), "row", start))
         else:
             lines.append("The BOM has no rows.")

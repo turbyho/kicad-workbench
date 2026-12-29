@@ -85,7 +85,24 @@ class SheetState:
                 for key, item in self.items.items()
                 if key in now.items and self.content[key] != now.content[key]
             ]:
-                update_items(editor, changed)
+                other = [
+                    item
+                    for item in changed
+                    if _definition(item) != _definition(now.items[item.id.value])
+                ]
+                if other:
+                    update_symbols(editor, other, with_definition=True)
+                if rest := [item for item in changed if item not in other]:
+                    update_items(editor, rest)
+
+
+def _definition(item: Any) -> bytes:
+    """The library symbol of a symbol. Empty for an other item."""
+    from kipy.schematic_types import SchematicSymbolInstance
+
+    if not isinstance(item, SchematicSymbolInstance):
+        return b""
+    return item.definition.proto.SerializeToString(deterministic=True)
 
 
 def items_of(schematic: Any, sheet: Any) -> list[Any]:

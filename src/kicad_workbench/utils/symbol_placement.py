@@ -82,8 +82,8 @@ def add_symbols(
     """
     check_one_use(schematic, sheet)
     placed = placed_symbols(schematic)
-    with _dropped_step(schematic):
-        trial = _from_libraries(schematic.for_sheet(sheet), new)
+    with dropped_step(schematic):
+        trial = from_libraries(schematic.for_sheet(sheet), new)
     used = [(item.symbol.reference, item.symbol.unit, _name_of(item.symbol)) for item in placed]
     names = []
     for item, symbol in zip(new, trial, strict=True):
@@ -96,7 +96,7 @@ def add_symbols(
     symbols: list[Any] = []
 
     def place(editor: Any) -> None:
-        symbols.extend(_from_libraries(editor, new))
+        symbols.extend(from_libraries(editor, new))
 
     def complete(editor: Any) -> None:
         for item, symbol in zip(new, symbols, strict=True):
@@ -105,7 +105,7 @@ def add_symbols(
                 symbol.value = item.value
             if item.footprint:
                 symbol.footprint_field.text.value = item.footprint
-            _arrange_texts(symbol)
+            arrange_texts(symbol)
             update_symbol(editor, symbol)
 
     references = set(names)
@@ -167,7 +167,7 @@ def _name_of(symbol: Any) -> str:
 
 
 @contextmanager
-def _dropped_step(schematic: Any) -> Iterator[None]:
+def dropped_step(schematic: Any) -> Iterator[None]:
     """A step that changes nothing in the schematic."""
     step = schematic.begin_commit()
     try:
@@ -176,7 +176,7 @@ def _dropped_step(schematic: Any) -> Iterator[None]:
         schematic.drop_commit(step)
 
 
-def _from_libraries(editor: Any, new: list[NewSymbol]) -> list[Any]:
+def from_libraries(editor: Any, new: list[NewSymbol]) -> list[Any]:
     """Let KiCad place the symbols."""
     from kipy.errors import ApiError
     from kipy.geometry import Vector2
@@ -270,7 +270,7 @@ def body_of(symbol: Any) -> Box:
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _arrange_texts(symbol: Any) -> None:
+def arrange_texts(symbol: Any) -> None:
     """Put the reference and the value next to the body, on a side with no pin.
 
     A power symbol, and a symbol with pins on all sides, keeps the places of its library.

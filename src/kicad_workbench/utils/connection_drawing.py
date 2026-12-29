@@ -167,7 +167,7 @@ class _Drawing:
                     "connects them. Go around, or end the wire there. Nothing changed."
                 )
         for line in lines:
-            item = _line(*line)
+            item = line_between(*line)
             self.new.append(item)
             self.items.wires.append((item, *line))
         self.corners |= set(points)
@@ -196,7 +196,7 @@ class _Drawing:
             if is_on(place, *line) and place not in ends | named:
                 refuse(f"the label {label.text.value}", place, "End the wire there, or go around.")
         for _, *other in self.items.wires:
-            if _overlap(line, other):
+            if overlap(line, other):
                 refuse("an other wire along a part of its way", line[0], "Start or end at it.")
             for place in other:
                 if is_on(place, *line) and place not in ends | named:
@@ -341,7 +341,7 @@ def meeting(place: Point, items: SheetItems) -> int:
     return count
 
 
-def _overlap(one: Ends, two: Ends) -> bool:
+def overlap(one: Ends, two: Ends) -> bool:
     """True when two straight wires have more than one place in common."""
     if not touch(one, two):
         return False
@@ -360,7 +360,7 @@ def _free_side(place: Point, wires: list[Ends]) -> str:
     return "right"
 
 
-def _line(start: Point, end: Point) -> Any:
+def line_between(start: Point, end: Point) -> Any:
     from kipy.geometry import Vector2
     from kipy.proto.schematic.schematic_types_pb2 import SchematicLineType
     from kipy.schematic_types import SchematicLine

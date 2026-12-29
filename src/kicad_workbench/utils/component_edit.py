@@ -150,9 +150,12 @@ def update_symbol(sheet: Any, symbol: Any) -> None:
     update_symbols(sheet, [symbol])
 
 
-def update_symbols(sheet: Any, symbols: list[Any]) -> None:
+def update_symbols(sheet: Any, symbols: list[Any], with_definition: bool = False) -> None:
     """Send symbols without the values that KiCad must keep: the definition of the symbol and
-    the descriptions of the variants."""
+    the descriptions of the variants.
+
+    with_definition: the symbols get an other library symbol.
+    """
     from kipy.proto.common.commands import editor_commands_pb2 as commands
     from kipy.proto.common.types.base_types_pb2 import ItemRequestStatus
 
@@ -161,7 +164,8 @@ def update_symbols(sheet: Any, symbols: list[Any]) -> None:
     for symbol in symbols:
         message = type(symbol.proto)()
         message.CopyFrom(symbol.proto)
-        message.ClearField("definition")
+        if not with_definition:
+            message.ClearField("definition")
         for variant in message.variants.variants:
             # KiCad removes a variant with an empty description from the list of the project file.
             variant.ClearField("description")

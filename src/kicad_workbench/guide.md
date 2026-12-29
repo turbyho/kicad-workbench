@@ -57,12 +57,14 @@ Steps 5 to 7 are a loop. A bad path is often a sign of a bad placement.
    AMS1117 has GND, OUT, IN. No check of KiCad finds a wrong order, because it compares only the
    numbers of the pins and the pads.
 3. When the pins are the same, `set_symbol_fields` with Value, Footprint and MPN is sufficient. When
-   they are different, replace the symbol: `remove_schematic_items`, `place_symbols` with the same
-   reference, `connect_pins`. Write the fields again, for example the MPN.
+   they are different, `replace_symbol` gives the component the new symbol: it keeps its wires, its nets
+   and its place on the board. It connects the pins by their names. When it asks for `pins`, take the
+   functions from the two datasheets. Then correct the other fields, for example the MPN. A component
+   with more than one unit needs `remove_schematic_items`, `place_symbols` and `connect_pins`.
 4. `run_erc`. "power_pin_not_driven" on a supply that comes from a connector or through a diode: place
    `power:PWR_FLAG` on that net.
-5. `update_board_from_schematic` with test_only. When a symbol is new, the footprint of the old symbol
-   stays: call it with `delete_extra_footprints`, after you looked at all footprints that go.
+5. `update_board_from_schematic` with test_only. When you removed and placed a symbol, the footprint of the
+   old symbol stays: call it with `delete_extra_footprints`, after you looked at all footprints that go.
 6. `place_footprints`, `route_tracks` with `remove` and `routes` in one call, `change_board_texts`,
    `fill_zones`, `run_drc`. Then compare with the numbers of step 1.
 

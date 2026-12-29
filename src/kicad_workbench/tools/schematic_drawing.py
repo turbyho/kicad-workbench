@@ -25,6 +25,8 @@ from ..utils.session import OpenDocument, open_schematic
 from ..utils.sheet_change import find_sheet, on_sheet
 from ..utils.sheet_page import page_of
 from ..utils.symbol_placement import NM, NewPart, NewSymbol, add_symbols, find_placed, part_of
+from ..utils.symbol_replacement import Replaced
+from ..utils.symbol_replacement import replace_symbol as replace_part
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
 
@@ -54,12 +56,15 @@ class LabelInput(TypedDict, total=False):
 
 
 def _change(
-    project: str, sheet: str, change: Callable[[OpenDocument, Any], str], steps: str = "one step"
+    project: str,
+    sheet: str | None,
+    change: Callable[[OpenDocument, Any], str],
+    steps: str = "one step",
 ) -> str:
     """Do a change on a sheet, save it when no window has the schematic open, and give the text."""
     found = find_project(project)
     with edit_schematic(found) as opened:
-        text = change(opened, find_sheet(opened.api, sheet))
+        text = change(opened, None if sheet is None else find_sheet(opened.api, sheet))
         if save_files(found, opened):
             state = f"Changed and saved: `{found.schematic}`"
         else:
@@ -72,7 +77,10 @@ def _change(
 
 
 async def answer_change(
-    project: str, sheet: str, change: Callable[[OpenDocument, Any], str], steps: str = "one step"
+    project: str,
+    sheet: str | None,
+    change: Callable[[OpenDocument, Any], str],
+    steps: str = "one step",
 ) -> str:
     try:
         return await asyncio.to_thread(_change, project, sheet, change, steps)
@@ -242,6 +250,80 @@ async def remove_schematic_items(
         return text
 
     return await answer_change(project, sheet, change)
+
+
+def _replaced_text(reference: str, lib_id: str, done: Replaced) -> str:
+    rows = [
+        [f"{old.number} {old.name}".strip(), f"{new.number} {new.name}".strip(), net]
+        for old, new, net in done.pins
+    ]
+    parts = [
+        f"{reference}: {done.old_symbol} → {lib_id}, with {count_of(done.wires, 'short wire')}.",
+        table(["Old pin", "New pin", "Net"], rows),
+        "The nets of all other pins are the same as before. Compare the pins with the datasheet of "
+        "the new part.",
+    ]
+    if done.open_pins:
+        pins = ", ".join(
+            f"{reference}.{pin.number} {pin.name} ({pin.type}) at {_place(pin.place)}"
+            for pin in done.open_pins
+        )
+        parts.append(f"⚠️ New pins with no connection: {pins}. Connect them with connect_pins.")
+    if done.no_pad:
+        parts.append(
+            f"⚠️ These pins are not in the netlist, because the footprint has no pad for them: "
+            f"{', '.join(done.no_pad)}."
+        )
+    if done.fields:
+        parts.append(table(["Field", "Before", "After"], [list(row) for row in done.fields]))
+    if done.kept:
+        fields = ", ".join(f"{name} = {text}" for name, text in done.kept.items())
+        parts.append(
+            f"⚠️ These fields are still those of the old part: {fields}. Correct them with "
+            "set_symbol_fields."
+        )
+    if done.variants:
+        parts.append(
+            f"⚠️ These variants have own fields for {reference}: {', '.join(done.variants)}. Look at "
+            "them with get_component."
+        )
+    return "\n\n".join(parts)
+
+
+@mcp.tool(output_schema=None)
+async def replace_symbol(
+    project: str,
+    reference: str,
+    symbol: str,
+    value: str = "",
+    footprint: str = "",
+    pins: dict[str, str] | None = None,
+) -> str:
+    """Give a component an other library symbol, for a part with other pins. The wires, the
+    reference and the place on the board stay.
+
+    The tool connects each new pin to the net of the old pin with the same name, and draws short
+    wires where the pins have an other place. When a name is not there, it asks for pins and
+    changes nothing. Then look at view_schematic, and call run_erc and update_board_from_schematic.
+
+    Args:
+        project: The project folder, or a file of the project.
+        reference: For example "U3".
+        symbol: library:name (search_library).
+        value: Default: the old value, or the value of the new symbol when the old value was that
+            of the old symbol.
+        footprint: library:name. Default: that of the new symbol, or the old one.
+        pins: The new pin for an old pin whose name is different, by their numbers from the two
+            datasheets, for example {"1": "3"}.
+    """
+
+    def change(opened: OpenDocument, _: Any) -> str:
+        if not opened.source.in_window:
+            load_libraries(opened.kicad, "symbol")
+        done = replace_part(opened.api, reference, symbol, value, footprint, pins)
+        return _replaced_text(reference, symbol, done)
+
+    return await answer_change(project, None, change)
 
 
 @mcp.tool(output_schema=None)

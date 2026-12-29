@@ -238,7 +238,7 @@ def opened(monkeypatch, tmp_path):
 
     results = iter(["before", "after"])
     monkeypatch.setattr(board_edit, "open_board", open_board)
-    monkeypatch.setattr(routing, "_copy_of", copy_of)
+    monkeypatch.setattr(routing, "copy_of", copy_of)
     monkeypatch.setattr(
         routing,
         "check_board",

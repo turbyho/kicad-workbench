@@ -5,11 +5,7 @@ commit. Thus a copy of the board gets the path first, with a new fill of the zon
 """
 
 import math
-import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
@@ -21,7 +17,7 @@ from .documents import Project
 from .drc import check_board
 from .net_names import shown_name
 from .ratsnest import Point, Ratsnest, read_ratsnest
-from .session import KicadError, OpenDocument, open_board
+from .session import KicadError, OpenDocument, copy_of
 from .violations import CheckResult, Violation
 
 FILL_SECONDS = 600
@@ -93,16 +89,6 @@ class Trial:
         return _errors(self.made)
 
 
-@contextmanager
-def _copy_of(project: Project, opened: OpenDocument) -> Iterator[Any]:
-    """A copy of the open board with its project and its rules, with no window."""
-    with tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder:
-        copy = Project(Path(folder).resolve(), project.name)
-        opened.api.save_as(str(copy.board), overwrite=True, include_project=True)
-        with open_board(copy) as other:
-            yield other.api
-
-
 def try_change(project: Project, opened: OpenDocument, change: Change) -> Trial:
     """Make the change on a copy of the board, and compare the DRC before and after it.
 
@@ -112,7 +98,7 @@ def try_change(project: Project, opened: OpenDocument, change: Change) -> Trial:
         InputError: A net, a pad, a layer or a point of the change is not correct.
         KicadError: KiCad refuses a request.
     """
-    with _copy_of(project, opened) as board:
+    with copy_of(project, opened) as board:
         fill_zones(board)
         before = check_board(board)
         old_ratsnest = read_ratsnest(board, before)

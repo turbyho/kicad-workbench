@@ -29,6 +29,7 @@ the components, adds variants, updates the board from the schematic, places the 
 | `move_footprints(project, references, dx?, dy?, rotation?, around?)` | Move and turn a group of footprints as one part |
 | `list_copper(project, region?, match?, start?)` | The pads, the tracks and the vias of a region with their exact places |
 | `route_tracks(project, routes?, remove?, test_only?)` | Add tracks and vias along the paths of the agent, and remove tracks. KiCad examines the change first |
+| `export_fabrication(project, output_folder?, variant?)` | The files to order a board: the Gerber and drill files as a ZIP file, and the positions of the components as a CSV file |
 | `job_status(job_id?, cancel?)` | The background jobs, the state or the result of one job, or the cancel of a job |
 
 A tool call that takes longer than 20 s becomes a background job. The answer starts with
@@ -93,6 +94,20 @@ The line "Source" of the answer of a tool that reads tells which one it is.
   datasheet and asks you. It refuses a pin with a wire to an other component, a power symbol or
   a sheet pin, and two pins whose wires go to two buses. Before and after the change, it compares the netlist of KiCad: only the two pins
   can change. Then `update_board_from_schematic` brings the new nets to the board.
+
+## Order a board
+
+`export_fabrication` lets KiCad make the files from a copy of the board: it fills the zones again and
+runs the DRC. Your window and your files do not change. When the board has DRC errors or missing
+connections, the answer has a warning in place of "✅".
+
+- The ZIP file has the copper layers, the solder mask, the solder paste, the silkscreen, the outline
+  and the drill files. The plot settings of the board have no effect: they can leave out the outline
+  or the solder mask. A layer with notes for the manufacturer is not in the ZIP file.
+- All files have the drill and place origin of the board as their zero point.
+- The CSV file leaves out the components with DNP. Some manufacturers want other names for the
+  columns, or an other rotation for some parts: look at the picture of the assembly in the order.
+- For the assembly you also need the BOM: `export_bom` with the same variant.
 
 ## Confirmed parts
 

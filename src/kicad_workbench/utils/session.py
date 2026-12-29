@@ -153,6 +153,16 @@ def open_board(project: Project, window: bool = True) -> Iterator[OpenDocument]:
 
 
 @contextmanager
+def copy_of(project: Project, opened: OpenDocument) -> Iterator[Any]:
+    """A copy of the open board with its project and its rules, with no window."""
+    with tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder:
+        copy = Project(Path(folder).resolve(), project.name)
+        opened.api.save_as(str(copy.board), overwrite=True, include_project=True)
+        with open_board(copy) as other:
+            yield other.api
+
+
+@contextmanager
 def _open(
     project: Project, file: Path, document: str, window: bool = True
 ) -> Iterator[OpenDocument]:

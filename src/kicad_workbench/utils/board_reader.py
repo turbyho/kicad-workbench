@@ -59,6 +59,17 @@ class Pad:
     layers: list[str]
 
 
+def touches(box: tuple[float, float, float, float], region: Any) -> bool:
+    """True when a box (left, top, right, bottom) has a part in the region."""
+    left, top, right, bottom = box
+    return (
+        left <= region.left + region.width
+        and right >= region.left
+        and top <= region.top + region.height
+        and bottom >= region.top
+    )
+
+
 @dataclass(frozen=True)
 class Copper:
     """A pad, a track or a via, with its box (left, top, right, bottom) in mm."""
@@ -72,13 +83,7 @@ class Copper:
     locked: bool = False
 
     def touches(self, region: Any) -> bool:
-        left, top, right, bottom = self.box
-        return (
-            left <= region.left + region.width
-            and right >= region.left
-            and top <= region.top + region.height
-            and bottom >= region.top
-        )
+        return touches(self.box, region)
 
 
 @dataclass

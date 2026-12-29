@@ -11,7 +11,7 @@ from ..errors import InputError
 from ..server import mcp
 from ..utils.board_comparison import cut_nets, ratsnest_text, violations_text
 from ..utils.board_edit import edit_board, save_board
-from ..utils.board_picture import Region
+from ..utils.board_picture import read_region
 from ..utils.board_reader import number, read_copper
 from ..utils.counts import count_of
 from ..utils.documents import find_board
@@ -41,14 +41,6 @@ class RemovalInput(TypedDict, total=False):
     region: list[float]
 
 
-def _region(values: list[float] | None) -> Region | None:
-    if values is None:
-        return None
-    if len(values) != 4 or values[2] <= 0 or values[3] <= 0:
-        raise InputError("The region has 4 numbers: left, top, width, height.")
-    return Region(*values)
-
-
 @mcp.tool()
 async def list_copper(
     project: str, region: list[float] | None = None, match: str = "", start: int = 1
@@ -76,7 +68,7 @@ async def list_copper(
 
     def read() -> str:
         found = find_board(project)
-        part = _region(region)
+        part = read_region(region)
         with open_board(found) as opened:
             items = read_copper(opened.api)
             source = opened.source.text()
@@ -229,7 +221,7 @@ async def route_tracks(
                 Route(**{**route, "points": tuple(map(_point, route["points"]))})
                 for route in routes or []
             ),
-            tuple(Removal(item["net"], _region(item.get("region"))) for item in remove or []),
+            tuple(Removal(item["net"], read_region(item.get("region"))) for item in remove or []),
         )
         if not change.routes and not change.removals:
             raise InputError("Give a path or the copper to remove. Nothing changed.")

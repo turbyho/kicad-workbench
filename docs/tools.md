@@ -1,7 +1,7 @@
 # Tools
 
 Version 1.0 is in development. It reads a schematic and a board, draws a schematic, changes the fields and the attributes of
-the components, adds variants, updates the board from the schematic, places the footprints of a board, routes its tracks,
+the components, adds variants, updates the board from the schematic, places the footprints and the texts of a board, routes its tracks,
 makes the files to order it, copies and draws library items, and converts a project of an older version.
 
 | Tool | Content |
@@ -33,6 +33,8 @@ makes the files to order it, copies and draws library items, and converts a proj
 | `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |
 | `move_footprints(project, references, dx?, dy?, rotation?, around?)` | Move and turn a group of footprints as one part |
+| `list_board_texts(project, region?, match?, hidden?, start?)` | The references, the values and the free texts of a board with their places and their boxes |
+| `change_board_texts(project, change?, add?, remove?)` | Place, turn, size and hide the references, and add, change or remove free texts |
 | `list_copper(project, region?, match?, start?)` | The pads, the tracks and the vias of a region with their exact places |
 | `route_tracks(project, routes?, remove?, test_only?)` | Add tracks and vias along the paths of the agent, and remove tracks. KiCad examines the change first |
 | `list_zones(project)` | The copper zones with their net, their copper area and their separate parts |
@@ -92,10 +94,12 @@ The line "Source" of the answer of a tool that reads tells which one it is.
    connector or on a part with equal pins can help.
 4. `change_zones` adds the ground plane.
 5. `route_tracks` adds the tracks, then the vias that connect the ground plane of the two sides.
-6. `run_drc` and `export_fabrication`.
+6. `change_board_texts` moves the references to free places, and adds the names of the signals at a
+   connector.
+7. `run_drc` and `export_fabrication`.
 
-Not possible: an outline of a different form, rule areas (keepout), texts on the board, and the place of
-the reference of a footprint. Use the board editor.
+Not possible: an outline of a different form, rule areas (keepout), and texts on copper. Use the board
+editor.
 
 ## Changes
 

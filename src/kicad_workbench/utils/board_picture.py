@@ -47,6 +47,15 @@ class Marks:
     errors: list[Point]
 
 
+def read_region(values: list[float] | None) -> Region | None:
+    """The region of a tool call. None: the full board."""
+    if values is None:
+        return None
+    if len(values) != 4 or values[2] <= 0 or values[3] <= 0:
+        raise InputError("The region has 4 numbers: left, top, width, height.")
+    return Region(*values)
+
+
 def default_layers(board: Any, side: str) -> list[str]:
     """The names of the layers that show the placement of a side. The user can rename a layer."""
     from kipy.board_types import BoardLayer as Layer

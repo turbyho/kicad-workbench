@@ -10,7 +10,13 @@ from fastmcp.utilities.types import Image
 
 from ..errors import InputError
 from ..server import mcp
-from ..utils.board_picture import Region, default_layers, draw_board, full_region, read_labels
+from ..utils.board_picture import (
+    default_layers,
+    draw_board,
+    full_region,
+    read_labels,
+    read_region,
+)
 from ..utils.board_reader import (
     BoardInfo,
     Footprint,
@@ -442,12 +448,10 @@ async def view_board(
 
     def draw() -> list[Image | str]:
         found = find_board(project)
-        if region is not None and len(region) != 4:
-            raise InputError("The region has 4 numbers: left, top, width, height.")
         with open_board(found) as opened:
             board = opened.api
             names = layers or default_layers(board, side)
-            part = Region(*region) if region else full_region(board)
+            part = read_region(region) or full_region(board)
             lines = read_ratsnest(board, check_board(board)) if ratsnest else None
             texts = read_labels(board, opened.kicad, names, part) if labels else None
             png = draw_board(board, names, part, lines, labels=texts)

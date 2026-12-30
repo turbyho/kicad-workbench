@@ -20,7 +20,7 @@ from ..utils.board_edit import (
 from ..utils.board_reader import Footprint, number
 from ..utils.counts import count_of
 from ..utils.documents import find_board
-from ..utils.drc import check_board
+from ..utils.drc import check_copy
 from ..utils.ratsnest import read_ratsnest
 from ..utils.tables import table
 from ..utils.tool_errors import error_answer
@@ -51,11 +51,11 @@ def _place(
     with edit_board(found) as opened:
         board = opened.api
         new = placements(find_footprints(board, references))
-        before = check_board(board)
+        before = check_copy(found, opened)
         old_ratsnest = read_ratsnest(board, before)
         changes = place_footprints(board, new, "Place footprints")
         saved = save_board(found, opened)
-        after = check_board(board)
+        after = check_copy(found, opened)
         ratsnest = ratsnest_text(old_ratsnest, read_ratsnest(board, after))
     made = new_violations(before, after, zones=False)  # A move does not fill the zones.
     placed = count_of(len(changes), "footprint")

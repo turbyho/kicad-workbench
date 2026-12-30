@@ -30,7 +30,7 @@ from ..utils.board_render import View, board_box, frame_of, render
 from ..utils.board_shape import shape_text
 from ..utils.counts import count_of
 from ..utils.documents import Project, find_board
-from ..utils.drc import check_board, limited_rules, load_footprint_libraries
+from ..utils.drc import check_board, check_copy, limited_rules, load_footprint_libraries
 from ..utils.exports import shown_names, without_body
 from ..utils.ratsnest import read_ratsnest
 from ..utils.schematic_reader import natural_key
@@ -299,8 +299,8 @@ async def run_drc(project: str, match: str = "", start: int = 1) -> str:
         return error_answer(error, "Error running the DRC")
 
 
-def _ratsnest_text(board: Any, match: str, start: int) -> str:
-    ratsnest = read_ratsnest(board, check_board(board))
+def _ratsnest_text(project: Project, opened: OpenDocument, match: str, start: int) -> str:
+    ratsnest = read_ratsnest(opened.api, check_copy(project, opened))
     crossed = defaultdict(set)
     crossings = ratsnest.crossings()
     for one, other in crossings:
@@ -337,7 +337,17 @@ async def get_ratsnest(project: str, match: str = "", start: int = 1) -> str:
             U1.*").
         start: The first row; one answer has up to 200.
     """
-    return await _answer(project, lambda board: _ratsnest_text(board, match, start))
+
+    def run() -> str:
+        found = find_board(project)
+        with open_board(found) as opened:
+            text = _ratsnest_text(found, opened, match, start)
+            return f"# {found.board.name}\n\n{opened.source.text()}\n\n{text}"
+
+    try:
+        return await asyncio.to_thread(run)
+    except Exception as error:
+        return error_answer(error, "Error reading the ratsnest")
 
 
 @mcp.tool(output_schema=None)
@@ -372,7 +382,7 @@ async def view_board(
             board = opened.api
             names = layers or default_layers(board, side)
             part = read_region(region) or full_region(board)
-            lines = read_ratsnest(board, check_board(board)) if ratsnest else None
+            lines = read_ratsnest(board, check_copy(found, opened)) if ratsnest else None
             texts = read_labels(board, opened.kicad, names, part) if labels else None
             png = draw_board(board, names, part, lines, labels=texts)
             source = opened.source.text()

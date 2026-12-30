@@ -274,7 +274,7 @@ def project(monkeypatch, tmp_path):
     monkeypatch.setattr(tools, "import_netlist", import_netlist)
     monkeypatch.setattr(tools, "save_board", save_board)
     monkeypatch.setattr(tools, "read_state", lambda board: states.pop(0))
-    monkeypatch.setattr(tools, "check_board", lambda board: CheckResult())
+    monkeypatch.setattr(tools, "check_copy", lambda project, opened: CheckResult())
     monkeypatch.setattr(tools, "read_ratsnest", lambda board, result: Ratsnest([]))
     monkeypatch.setattr(tools, "load_footprint_libraries", lambda kicad: None)
     return work

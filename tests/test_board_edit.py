@@ -175,7 +175,7 @@ def opened(monkeypatch, tmp_path):
         yield OpenDocument(state.board, Source(state.in_window, document="board"))
 
     monkeypatch.setattr(board_edit, "open_board", open_board)
-    monkeypatch.setattr(tools, "check_board", lambda board: state.results.pop(0))
+    monkeypatch.setattr(tools, "check_copy", lambda project, opened: state.results.pop(0))
     empty = SimpleNamespace(connections=[], length=0, crossings=list)
     monkeypatch.setattr(tools, "read_ratsnest", lambda board, result: empty)
     return state

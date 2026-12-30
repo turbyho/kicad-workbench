@@ -14,7 +14,7 @@ from ..utils.board_reader import number
 from ..utils.board_texts import BoardText, TextChange, TextStyle, apply_texts, read_texts
 from ..utils.counts import count_of
 from ..utils.documents import find_board
-from ..utils.drc import check_board
+from ..utils.drc import check_copy
 from ..utils.session import open_board
 from ..utils.tables import matches, page, table
 from ..utils.tool_errors import error_answer
@@ -130,10 +130,10 @@ def _change(project: str, change: TextChange) -> str:
     with edit_board(found) as opened:
         board = opened.api
         old = {text.key: text for text in read_texts(board) if text.key}
-        before = check_board(board)
+        before = check_copy(found, opened)
         made = apply_texts(board, change)
         saved = save_board(found, opened)
-        after = check_board(board)
+        after = check_copy(found, opened)
         new = {text.key: text for text in read_texts(board) if text.key}
     keys = [
         key if key in old else f"{key}.Reference" for key in (*change.changes, *change.removals)

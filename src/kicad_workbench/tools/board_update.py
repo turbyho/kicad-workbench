@@ -25,7 +25,7 @@ from ..utils.board_update import (
 )
 from ..utils.counts import count_of, some_of
 from ..utils.documents import Project, find_board, find_project
-from ..utils.drc import check_board, load_footprint_libraries
+from ..utils.drc import check_copy, load_footprint_libraries
 from ..utils.ratsnest import read_ratsnest
 from ..utils.schematic_edit import check_lock
 from ..utils.session import open_board, open_schematic
@@ -207,7 +207,7 @@ def _update(
         board = opened.api
         if not opened.source.in_window:
             load_footprint_libraries(opened.kicad)
-        old_check, old_state = check_board(board), read_state(board)
+        old_check, old_state = check_copy(found, opened), read_state(board)
         old_ratsnest = read_ratsnest(board, old_check)
         if reload_footprints and not update_footprints:
             _check_only_reload(differences(file.content, old_state).other_footprint)
@@ -219,7 +219,7 @@ def _update(
         else:
             result = run()
         saved = not test_only and save_board(found, opened)
-        check, state = check_board(board), read_state(board)
+        check, state = check_copy(found, opened), read_state(board)
         ratsnest = ratsnest_text(old_ratsnest, read_ratsnest(board, check))
         new_parts = ids_of_new(board, old_state)
     made = new_violations(old_check, check, zones=False)  # The update does not fill the zones.

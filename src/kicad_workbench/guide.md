@@ -30,7 +30,8 @@ when you start a larger task, or when the result of a tool is not clear.
   goes to the other side, and a tool that fills the zones (one step for the fill).
 - KiCad has no Ctrl+Z for the design rules, the custom rules, the title block and the page format.
 - `change_stackup` needs a closed board: the API of KiCad 11 has no function for the stackup.
-- `run_erc`, `run_drc` and `get_ratsnest` run in the open window, and it shows the new markers.
+- `run_erc` and `run_drc` run in the open window, and it shows the new markers. As in KiCad, an exclusion
+  that finds no violation is gone after them. The DRC of all other tools runs on a copy.
 
 ## The order of a new design
 

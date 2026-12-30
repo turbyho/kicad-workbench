@@ -117,6 +117,20 @@ def test_the_items_have_a_text_and_the_rule_has_the_name_of_the_project_file():
     assert result.ignored_count == 1 and result.ignored == ("silk_overlap",)
 
 
+def test_a_comparing_drc_runs_on_a_copy_and_knows_no_libraries(monkeypatch):
+    found = [violation("error", "clearance"), violation("warning", "lib_footprint_mismatch")]
+
+    @contextmanager
+    def copy_of(project, opened):
+        yield f"copy of {opened}"
+
+    monkeypatch.setattr(drc, "copy_of", copy_of)
+    monkeypatch.setattr(
+        drc, "check_board", lambda board: CheckResult(found if board == "copy of board" else [], 3)
+    )
+    assert drc.check_copy(None, "board") == CheckResult(found[:1], 3)
+
+
 def test_each_name_of_a_rule_is_a_rule_of_the_api():
     from kipy.proto.board.board_rules_pb2 import DrcErrorType
 

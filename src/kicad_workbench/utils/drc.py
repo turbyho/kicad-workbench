@@ -7,14 +7,18 @@ give their texts.
 
 from collections import Counter
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
+from .documents import Project
 from .net_names import shown_name
+from .session import OpenDocument, copy_of
 from .violations import CheckResult, Violation, run_task, severity_of
 
 # KiCad stops to count the violations of one rule at this number.
 RULE_LIMIT = 199
 UNCONNECTED = "unconnected_items"
+LIBRARY_RULES = "lib_footprint"
 RULE_LIMITS = {UNCONNECTED: 499}
 
 # The rules that have an other name in the API (DrcErrorType) than in the project file and in the
@@ -57,10 +61,28 @@ def load_footprint_libraries(kicad: Any) -> None:
     kicad.wait_for_libraries(LibraryType.LT_FOOTPRINT, interval_ms=100)
 
 
+def check_copy(project: Project, opened: OpenDocument) -> CheckResult:
+    """The DRC of an open board as it is now, on a copy.
+
+    The DRC of KiCad removes each exclusion of the user that finds no violation at its exact place,
+    and the next save writes this. Thus a tool that only compares or shows the board must not run
+    the DRC in the board itself. The IDs of the items are the same in the copy. The copy does not
+    find the libraries of the project, thus the result has no violations of the library rules.
+
+    Raises:
+        KicadError: The DRC did not complete.
+    """
+    with copy_of(project, opened) as board:
+        result = check_board(board)
+    found = [item for item in result.violations if not item.rule.startswith(LIBRARY_RULES)]
+    return replace(result, violations=found)
+
+
 def check_board(board: Any) -> CheckResult:
     """Let KiCad run the DRC of an open board.
 
-    A window shows the markers of this DRC, as after its own DRC.
+    A window shows the markers of this DRC, as after its own DRC. The exclusions that find no
+    violation are gone after it: check_copy keeps them.
 
     Args:
         board: The board of kicad-python.

@@ -347,10 +347,11 @@ async def update_symbols_from_library(
     """
 
     def change(opened: OpenDocument, _: Any) -> str:
-        items = library_items(find_project(project), list(dict.fromkeys(symbols)))
+        found = find_project(project)
+        items = library_items(found, list(dict.fromkeys(symbols)))
         if not opened.source.in_window:
             load_libraries(opened.kicad, "symbol")
-        done = update_from_library(opened.api, items)
+        done = update_from_library(found, opened.api, items)
         text = _updated_text(done)
         if not done.symbols:
             raise InputError(f"Nothing changed. {text}")

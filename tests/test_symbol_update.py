@@ -1,8 +1,11 @@
 """Tests of the update of placed symbols from their library: the comparison of the connections."""
 
+from types import SimpleNamespace
+
 import pytest
 
-from kicad_workbench.utils.symbol_update import pin_changes, wrong_groups
+from kicad_workbench.utils import symbol_origin
+from kicad_workbench.utils.symbol_update import _as_unit, _pins, pin_changes, wrong_groups
 
 A, B, C = (0, 0), (10, 0), (20, 0)
 OLD = {A: ["1"], B: ["2"]}
@@ -59,3 +62,40 @@ KEPT = {("U1", "1"): ("U1", "1"), ("U1", "2"): ("U1", "2")}
 def test_the_connections_of_the_pins_at_their_old_places(after, numbers, new, problem):
     before = nets("U1.1 R1.1", "U1.2 R1.2")
     assert wrong_groups(before, nets(*after), numbers, new) == problem
+
+
+def test_a_unit_shows_no_pin_of_an_other_unit_with_the_same_number():
+    from kipy.proto.schematic.schematic_types_pb2 import SchematicPin, SchematicSymbol
+
+    definition = SchematicSymbol()
+    for unit, number in ((1, "1"), (1, "8"), (2, "2"), (2, "8"), (0, "9"), (2, "9")):
+        child = definition.items.add()
+        child.unit.unit = unit
+        child.item.Pack(SchematicPin(number=number))
+    shown = {unit: [key[::2] for _, _, key in _pins(_as_unit(definition, unit))] for unit in (1, 2)}
+    assert shown[1] == [(1, "1"), (1, "8"), (2, "2"), (0, "9")]
+    assert shown[2] == [(1, "1"), (2, "2"), (2, "8"), (0, "9"), (2, "9")]
+
+
+def test_the_file_tells_the_library_of_a_copy(tmp_path, monkeypatch):
+    file = tmp_path / "a.kicad_sch"
+    file.write_text(
+        """(kicad_sch (version 1)
+    (lib_symbols (symbol "R_1" (lib_name "no") (lib_id "no:no") (uuid "d")))
+    (symbol (lib_name "R_1") (lib_id "own:R") (at 1 2 0) (uuid "a") (pin "1" (uuid "x")))
+    (symbol (lib_name "R_2") (lib_id "own:R") (uuid "b"))
+    (symbol (lib_id "own:C") (uuid "c")))""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(symbol_origin, "schematic_files", lambda *_, **__: {file})
+
+    def symbol(key, library, name):
+        lib_id = SimpleNamespace(library_nickname=library, entry_name=name)
+        proto = SimpleNamespace(lib_id=lib_id)
+        return SimpleNamespace(symbol=SimpleNamespace(id=SimpleNamespace(value=key), proto=proto))
+
+    # A window has a new name for "b", and it did not save "e".
+    placed = [symbol("a", "", "R_1"), symbol("b", "", "R_3"), symbol("c", "own", "C")]
+    placed.append(symbol("e", "", "R_1"))
+    names = symbol_origin.library_ids(None, None, placed)
+    assert names == {"a": "own:R", "b": ":R_3", "c": "own:C", "e": ":R_1"}

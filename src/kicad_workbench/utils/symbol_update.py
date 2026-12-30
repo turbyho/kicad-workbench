@@ -11,7 +11,7 @@ of the pins of the own unit (number_display). The module takes it from the libra
 import re
 import uuid
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +24,7 @@ from .schematic_reader import Netlist, natural_key, read_netlist
 from .session import KicadError
 from .sheet_change import PinKey, check_one_use, groups, net_names
 from .sheet_items import path_of
+from .symbol_origin import library_ids
 from .symbol_placement import NewSymbol, Point, dropped_step, from_libraries, is_from, part_of
 
 _UUID = re.compile(rb"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -65,10 +66,11 @@ def library_items(project: Project, lib_ids: list[str]) -> dict[str, Any]:
         return {lib_id: read_item(kicad, "symbol", lib_id) for lib_id in lib_ids}
 
 
-def update_from_library(schematic: Any, library: dict[str, Any]) -> Updated:
+def update_from_library(project: Project, schematic: Any, library: dict[str, Any]) -> Updated:
     """Give all placed symbols of some library symbols their definition of the library.
 
     Args:
+        project: The project.
         schematic: The schematic of kicad-python.
         library: The library symbols by their library ID (library_items).
 
@@ -78,8 +80,11 @@ def update_from_library(schematic: Any, library: dict[str, Any]) -> Updated:
         KicadError: KiCad refuses a request.
     """
     placed = defaultdict(list)
-    for item in placed_symbols(schematic):
-        placed[_lib_id(item.symbol)].append(item)
+    symbols = placed_symbols(schematic)
+    origins = library_ids(project, schematic, symbols)
+    numbers = {item.symbol.unit for item in symbols}
+    for item in symbols:
+        placed[origins[item.symbol.id.value]].append(item)
     if missing := [lib_id for lib_id in library if lib_id not in placed]:
         raise InputError(f"The schematic has no symbol {', '.join(missing)}. Nothing changed.")
     result = Updated()
@@ -91,17 +96,18 @@ def update_from_library(schematic: Any, library: dict[str, Any]) -> Updated:
             source = from_libraries(schematic.for_sheet(units[0].sheet), [NewSymbol(lib_id, 0, 0)])[
                 0
             ]
-        definition = _complete(source.proto.definition, item)
+        definition = _with_all_pins(source, item)
+        shown = {number: _content(_as_unit(definition, number)) for number in numbers}
         copies |= {
             copy.symbol.reference
             for name, items in placed.items()
             if name.startswith(":") and is_from(name[1:], lib_id)
             for copy in items
             if _content(_renamed(copy.symbol.proto.definition, definition), item)
-            != _content(definition)
+            != shown[copy.symbol.unit]
         }
         result.fields.extend(_other_fields(source, units))
-        if all(_content(u.symbol.proto.definition, item) == _content(definition) for u in units):
+        if all(_content(u.symbol.proto.definition, item) == shown[u.symbol.unit] for u in units):
             result.same.append(lib_id)
             continue
         if wrong := {u.symbol.reference for u in units if u.symbol.unit > (item.unit_count or 1)}:
@@ -110,6 +116,9 @@ def update_from_library(schematic: Any, library: dict[str, Any]) -> Updated:
                 "Nothing changed."
             )
         _complete_units(units)
+        for unit in units:  # When a copy must come back, KiCad needs its library.
+            unit.symbol.proto.definition.id.CopyFrom(definition.id)
+            unit.symbol.proto.ClearField("lib_id")
         changed += [(unit, _new_symbol(unit.symbol, definition)) for unit in units]
         names = {unit.symbol.reference for unit in units}
         result.symbols[lib_id] = sorted(names, key=natural_key)
@@ -119,18 +128,20 @@ def update_from_library(schematic: Any, library: dict[str, Any]) -> Updated:
     return result
 
 
-def _lib_id(symbol: Any) -> str:
-    lib_id = symbol.proto.lib_id
-    if not lib_id.entry_name:
-        lib_id = symbol.proto.definition.id
-    return f"{lib_id.library_nickname}:{lib_id.entry_name}"
+def _key(child: Any) -> tuple[int, int, str] | None:
+    """The unit, the body style and the number of a pin, or None for an other item."""
+    return next((key for _, _, key in _pins_of([child])), None)
 
 
 def _pins(definition: Any) -> Iterator[tuple[Any, Any, tuple[int, int, str]]]:
     """The pins of a definition: the child, the pin, and its unit, body style and number."""
+    return _pins_of(definition.items)
+
+
+def _pins_of(children: Iterable[Any]) -> Iterator[tuple[Any, Any, tuple[int, int, str]]]:
     from kipy.proto.schematic.schematic_types_pb2 import SchematicPin
 
-    for child in definition.items:
+    for child in children:
         pin = SchematicPin()
         if child.item.Unpack(pin):
             yield child, pin, (child.unit.unit, child.body_style.style, pin.number)
@@ -148,21 +159,47 @@ def _complete(definition: Any, item: Any) -> Any:
     return result
 
 
+def _shared_pins(definition: Any, unit: int) -> set[tuple[int, int, str]]:
+    """The pins of other units whose number is also in this unit (the supply of a dual driver). The
+    API leaves them out of the definition of a placed unit."""
+    keys = [key for _, _, key in _pins(definition)]
+    own = {number for one, _, number in keys if one in (0, unit)}
+    return {key for key in keys if key[0] not in (0, unit) and key[2] in own}
+
+
+def _with_all_pins(symbol: Any, item: Any) -> Any:
+    """The complete definition of a new symbol: KiCad gives all units of a component this one."""
+    result = _complete(symbol.proto.definition, item)
+    shared = _shared_pins(item, symbol.unit or 1)
+    result.items.extend(child for child, _, key in _pins(item) if key in shared)
+    return result
+
+
+def _as_unit(definition: Any, unit: int) -> Any:
+    """A complete definition as the API gives it for a placed unit."""
+    shared = _shared_pins(definition, unit)
+    result = type(definition)()
+    result.CopyFrom(definition)
+    del result.items[:]
+    result.items.extend(child for child in definition.items if _key(child) not in shared)
+    return result
+
+
 def _complete_units(units: list[Placed]) -> None:
     """Give the old definitions the values that the API leaves out for the own unit: an other unit
     of the same library symbol has them. Then the definitions are equal, when they must come back."""
     from kipy.proto.schematic.schematic_types_pb2 import SchematicPinNumberDisplay
 
     found = {
-        key: pin.number_display
+        (unit.symbol.definition.id.name, key): pin.number_display
         for unit in units
         for _, pin, key in _pins(unit.symbol.proto.definition)
         if pin.number_display != SchematicPinNumberDisplay.SPND_UNKNOWN
     }
     for unit in units:
         for child, pin, key in _pins(unit.symbol.proto.definition):
-            if key in found:
-                pin.number_display = found[key]
+            if (name := (unit.symbol.definition.id.name, key)) in found:
+                pin.number_display = found[name]
                 child.item.Pack(pin)
 
 
@@ -224,31 +261,69 @@ def _change(schematic: Any, changed: list[tuple[Placed, Any]], result: Updated) 
         sheets.setdefault(path_of(unit.sheet), (unit.sheet, []))[1].append((unit.symbol, symbol))
     for sheet, _ in sheets.values():
         check_one_use(schematic, sheet)
-    old = [(sheet, [_with_own_pins(one) for one, _ in pairs]) for sheet, pairs in sheets.values()]
-    new = [(sheet, [two for _, two in pairs]) for sheet, pairs in sheets.values()]
+    drawings = [Drawing(schematic, sheet) for sheet, _ in sheets.values()]
+    old = [[_with_own_pins(one) for one, _ in pairs] for _, pairs in sheets.values()]
+    new = [[two for _, two in pairs] for _, pairs in sheets.values()]
     before = read_netlist(schematic)
     try:
-        _put(schematic, new, "Update symbols from the library")
+        _put(schematic, drawings, new, "Update symbols from the library")
         after = read_netlist(schematic)
         _compare(before, after, [pair for _, pairs in sheets.values() for pair in pairs], result)
     except Exception:
-        _put(schematic, old, "Bring back the old symbols")
+        _put(schematic, drawings, old, "Bring back the old symbols")
         raise
 
 
-def _put(schematic: Any, sheets: list[tuple[Any, list[Any]]], title: str) -> None:
-    """Put symbols in the place of the symbols with the same UUIDs, in two steps of Ctrl+Z."""
+class Drawing:
+    """The wires, the dots and the groups of a sheet. KiCad joins wires and removes dots when a symbol
+    goes, and it takes the symbol out of its group."""
+
+    def __init__(self, schematic: Any, sheet: Any) -> None:
+        self.sheet = sheet
+        self._schematic = schematic
+        self._items = self._read()
+
+    def _read(self) -> dict[str, Any]:
+        readers = (
+            self._schematic.get_lines,
+            self._schematic.get_junctions,
+            self._schematic.get_groups,
+        )
+        return {item.id.value: item for read in readers for item in read(sheet_path=self.sheet)}
+
+    def bring_back(self, editor: Any) -> None:
+        """Give the sheet its old wires, dots and groups, when its symbols are there again."""
+        now = self._read()
+        if gone := [item for key, item in self._items.items() if key not in now]:
+            editor.create_items(gone)
+        if changed := [
+            item for key, item in self._items.items() if key in now and item.proto != now[key].proto
+        ]:
+            editor.update_items(changed)
+
+
+def _put(schematic: Any, drawings: list[Drawing], symbols: list[list[Any]], title: str) -> None:
+    """Put symbols in the place of the symbols with the same UUIDs, in two steps of Ctrl+Z.
+
+    Args:
+        schematic: The schematic of kicad-python.
+        drawings: The sheets with their old wires.
+        symbols: The symbols of each sheet.
+        title: The name of the steps.
+    """
     with commit(schematic, f"{title} (1 of 2)"):
-        for sheet, symbols in sheets:
-            ids = {symbol.id.value for symbol in symbols}
-            there = schematic.get_symbols(sheet_path=sheet)
+        for drawing, new in zip(drawings, symbols, strict=True):
+            ids = {symbol.id.value for symbol in new}
+            there = schematic.get_symbols(sheet_path=drawing.sheet)
             if now := [symbol for symbol in there if symbol.id.value in ids]:
-                schematic.for_sheet(sheet).remove_items(now)
+                schematic.for_sheet(drawing.sheet).remove_items(now)
     with commit(schematic, f"{title} (2 of 2)"):
-        for sheet, symbols in sheets:
-            made = schematic.for_sheet(sheet).create_items(symbols)
-            if {item.id.value for item in made} != {symbol.id.value for symbol in symbols}:
+        for drawing, new in zip(drawings, symbols, strict=True):
+            editor = schematic.for_sheet(drawing.sheet)
+            made = editor.create_items(new)
+            if {item.id.value for item in made} != {symbol.id.value for symbol in new}:
                 raise KicadError("KiCad did not bring back each symbol.")
+            drawing.bring_back(editor)
 
 
 def _compare(

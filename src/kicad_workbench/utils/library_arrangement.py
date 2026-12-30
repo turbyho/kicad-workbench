@@ -44,7 +44,7 @@ from .library_reader import (
 )
 from .schematic_reader import natural_key
 from .session import KicadError, open_board, open_schematic, open_server
-from .symbol_placement import name_of
+from .symbol_origin import library_ids
 
 RESULT = "kicad_workbench_result"
 
@@ -188,9 +188,10 @@ def users_of(project: Project, kind: Kind, library: str) -> dict[str, list[str]]
     pairs = []
     if project.schematic.is_file():
         with open_schematic(project) as opened:
-            for item in placed_symbols(opened.api):
-                symbol = item.symbol
-                text = name_of(symbol) if kind == "symbol" else symbol.footprint_field.text.value
+            placed = placed_symbols(opened.api)
+            names = library_ids(project, opened.api, placed) if kind == "symbol" else {}
+            for symbol in (item.symbol for item in placed):
+                text = names.get(symbol.id.value) or symbol.footprint_field.text.value
                 pairs.append((text, symbol.reference))
     if kind == "footprint" and project.board.is_file():
         with open_board(project) as opened:

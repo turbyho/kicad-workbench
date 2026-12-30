@@ -567,6 +567,11 @@ def test_the_removal_gives_the_pins_that_lost_a_connection(parts):
     assert done.pins == ["R1.1", "R3.1"]
 
 
+def test_a_new_symbol_has_its_first_body_style(schematic):
+    add_symbols(schematic, schematic.sheet, [NewSymbol("Device:R", 10 * G, 10 * G)])
+    assert [item.proto.body_style.style for item in schematic.items] == [1]
+
+
 # The tools
 
 

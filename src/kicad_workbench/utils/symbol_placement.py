@@ -235,6 +235,8 @@ def from_libraries(editor: Any, new: list[NewSymbol]) -> list[Any]:
                 f"{item.lib_id} has {count_of(units, 'unit')}, not a unit {item.unit}. Nothing "
                 "changed."
             )
+        # KiCad gives the style 0, and then it draws all body styles of a gate over each other.
+        symbol.proto.body_style.style = symbol.proto.body_style.style or 1
         symbols.append(symbol)
     return symbols
 

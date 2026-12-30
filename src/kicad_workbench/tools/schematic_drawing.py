@@ -320,7 +320,15 @@ def _updated_text(done: Updated) -> str:
     if done.copies:
         parts.append(
             f"⚠️ {some_of(done.copies, 20)}: these components have an own, different copy of a symbol "
-            "in the schematic. The tool did not change them. replace_symbol gives them the library symbol."
+            "in the schematic. The tool did not change them: only the file tells the library of a copy. "
+            "Ask the user to save the schematic, then call the tool again."
+        )
+    if done.inexact:
+        parts.append(
+            f"⚠️ {', '.join(done.inexact)}: the API of KiCad loses a detail of the drawing (a double "
+            "point of a line, or the mark of the De Morgan shape). The pins are correct, but run_erc "
+            'can show "lib_symbol_mismatch". The user can remove it in the schematic editor with '
+            '"Update Symbols from Library".'
         )
     if done.fields:
         rows = [[name, text, some_of(items, 10)] for name, text, items in done.fields]

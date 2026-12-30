@@ -43,7 +43,9 @@ class Updated:
     numbers: the pins that have a new number at the same place.
     fields: the name of a field, its text in the library, and the components with an other text.
     copies: the components with an own copy of a symbol of that name ("R_1") that is not equal to
-        the library. The API does not tell the library of a copy, thus they stay.
+        the library, and that a window did not save yet. Only the file tells the library of a copy,
+        thus they stay.
+    inexact: the library symbols of the changed components that are not fully equal to the library.
     """
 
     symbols: dict[str, list[str]] = field(default_factory=dict)
@@ -54,6 +56,7 @@ class Updated:
     numbers: list[tuple[str, str]] = field(default_factory=list)
     fields: list[tuple[str, str, list[str]]] = field(default_factory=list)
     copies: list[str] = field(default_factory=list)
+    inexact: list[str] = field(default_factory=list)
 
 
 def library_items(project: Project, lib_ids: list[str]) -> dict[str, Any]:
@@ -90,6 +93,7 @@ def update_from_library(project: Project, schematic: Any, library: dict[str, Any
     result = Updated()
     copies: set[str] = set()
     changed: list[tuple[Placed, Any]] = []
+    wanted: dict[str, tuple[str, list[bytes]]] = {}
     for lib_id, item in library.items():
         units = placed[lib_id]
         with dropped_step(schematic):
@@ -120,11 +124,19 @@ def update_from_library(project: Project, schematic: Any, library: dict[str, Any
             unit.symbol.proto.definition.id.CopyFrom(definition.id)
             unit.symbol.proto.ClearField("lib_id")
         changed += [(unit, _new_symbol(unit.symbol, definition)) for unit in units]
+        wanted |= {unit.symbol.id.value: (lib_id, shown[unit.symbol.unit]) for unit in units}
         names = {unit.symbol.reference for unit in units}
         result.symbols[lib_id] = sorted(names, key=natural_key)
     result.copies.extend(sorted(copies, key=natural_key))
     if changed:
         _change(schematic, changed, result)
+        inexact = {
+            lib_id
+            for symbol in (unit.symbol for unit in placed_symbols(schematic))
+            for lib_id, content in [wanted.get(symbol.id.value, ("", []))]
+            if lib_id and _content(symbol.proto.definition, library[lib_id]) != content
+        }
+        result.inexact.extend(sorted(inexact))
     return result
 
 

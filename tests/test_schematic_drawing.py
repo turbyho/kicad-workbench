@@ -212,6 +212,31 @@ def parts(schematic):
 # The symbols
 
 
+def test_a_later_unit_has_the_values_of_its_component(schematic):
+    first = symbol("U1", 10, 10, LIBRARY["Device:D"][0], value="LM358", lib="Device:D", units=2)
+    first.proto.attributes.do_not_populate = True
+    first.proto.variants.variants.add(name="Lite")
+    field = first.proto.user_fields.add(name="MPN")
+    field.text.text, field.text.position.x_nm = "LM358ADR", nm(12 * G)
+    schematic.items = [first]
+    new = [
+        NewSymbol("Device:D", *at(30, 10), unit=2, reference="U1"),
+        NewSymbol("Device:D", *at(10, 30), unit=1, reference="U2", value="OPA2340"),
+        NewSymbol("Device:D", *at(30, 30), unit=2, reference="U2"),
+    ]
+    parts, _ = add_symbols(schematic, schematic.sheet, new)
+    assert [part.value for part in parts] == ["LM358", "OPA2340", "OPA2340"]
+    later = schematic.get_symbols()[1].proto
+    assert (later.unit.unit, later.attributes.do_not_populate) == (2, True)
+    assert [variant.name for variant in later.variants.variants] == ["Lite"]
+    (field,) = later.user_fields
+    assert (field.name, field.text.text, field.text.position.x_nm) == (
+        "MPN",
+        "LM358ADR",
+        nm(32 * G),
+    )
+
+
 def test_a_new_symbol_gets_the_next_reference_and_its_values(schematic):
     schematic.items = [symbol("R1", 10, 10, TWO)]
     new = [

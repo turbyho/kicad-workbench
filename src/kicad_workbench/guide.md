@@ -121,7 +121,8 @@ name of the old part can be wrong after the change.
   `check_symbol_fields` compares them: changed, not confirmed, no MPN, confirmed. When only the Value
   changed, the MPN can be the number of the old part: tell the user.
 - `set_symbol_fields` writes all units of a component. It refuses a name that is different from a field
-  only in upper case and lower case ("mpn" for "MPN").
+  only in upper case and lower case ("mpn" for "MPN"). A unit that `place_symbols` adds later gets the
+  fields, the attributes and the variants of the units that are there.
 - A variant keeps its own values when the default variant changes. The answer names these variants. To
   remove the own text of a variant, write the text of the default variant.
 - A variant with an own record for a component has its own value for all five attributes.

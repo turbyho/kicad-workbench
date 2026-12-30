@@ -100,14 +100,18 @@ def add_symbols(
         symbols.extend(from_libraries(editor, new))
 
     def complete(editor: Any) -> None:
+        units = {item.symbol.reference: item.symbol for item in placed}
         for item, symbol in zip(new, symbols, strict=True):
             symbol.reference = item.reference
+            if other := units.get(item.reference):
+                _take_values(symbol, other)
             if item.value:
                 symbol.value = item.value
             if item.footprint:
                 symbol.footprint_field.text.value = item.footprint
             arrange_texts(symbol)
             update_symbol(editor, symbol)
+            units[item.reference] = symbol
 
     references = set(names)
 
@@ -142,6 +146,21 @@ def add_symbols(
         for lib_id, references in copies.items()
     ]
     return parts, warnings + _overlaps(on_sheet(placed, sheet), symbols)
+
+
+def _take_values(symbol: Any, other: Any) -> None:
+    """Give a new unit the fields, the attributes and the variants of an other unit of its component."""
+    new, old = symbol.proto, other.proto
+    for name in ("value_field", "footprint_field", "datasheet_field", "description_field"):
+        getattr(new, name).text.text = getattr(old, name).text.text
+    new.attributes.CopyFrom(old.attributes)
+    new.variants.CopyFrom(old.variants)
+    del new.user_fields[:]
+    for field in old.user_fields:
+        copy = new.user_fields.add()
+        copy.CopyFrom(field)
+        copy.text.position.x_nm += new.position.x_nm - old.position.x_nm
+        copy.text.position.y_nm += new.position.y_nm - old.position.y_nm
 
 
 def part_of(symbol: Any) -> NewPart:

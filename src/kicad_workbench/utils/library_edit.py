@@ -97,16 +97,22 @@ def convert(kind: Kind, lib_id: str, message: Any) -> Item:
 
 
 @one_at_a_time
-def copy_item(project: Project, kind: Kind, lib_id: str, library: str) -> Written:
+def copy_item(
+    project: Project, kind: Kind, lib_id: str, library: str, new_name: str = ""
+) -> Written:
     """Copy an item of a library into a library of the project, with the parents of a symbol.
+
+    new_name: the name of the copy. Only with it, the two libraries can be the same.
 
     Raises:
         InputError: The library cannot get the item, or it has a different item of that name.
         KicadError: KiCad did not copy the item, or the copy is not equal to its source.
     """
-    source_library, name = split_id(lib_id)
-    if source_library == library:
-        raise InputError("The source and the target are the same library.")
+    source_library, old_name = split_id(lib_id)
+    name = new_name or old_name
+    check_name(name, f"name of a {kind}")
+    if source_library == library and name == old_name:
+        raise InputError("The source and the target are the same: give the copy a new name.")
     file = project_file(project)
     with open_libraries(file, kind) as kicad:
         target, rows = target_of(project, kicad, kind, library)
@@ -132,8 +138,9 @@ def copy_item(project: Project, kind: Kind, lib_id: str, library: str) -> Writte
             )
 
     def copy(kicad: Any) -> None:
-        for item in (*needed, lib_id):
+        for item in needed:
             save_copy(kicad, kind, item, f"{library}:{split_id(item)[1]}")
+        save_copy(kicad, kind, lib_id, f"{library}:{name}")
 
     written = write_library(project, target, rows, copy, lambda item: same(item, source), name)
     return replace(written, parents=[split_id(parent)[1] for parent in needed])

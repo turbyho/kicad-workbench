@@ -69,7 +69,7 @@ The tools of version 1.0, which is in development. A name with "?" is optional.
 | `search_library(project, query, kind?, library?, start?)` | The symbols or the footprints of all libraries whose name, description or keywords have all words |
 | `get_library_symbol(project, lib_id, picture?)` | One symbol: its fields, its pins, a picture, and its pins against the pads of its footprint |
 | `get_library_footprint(project, lib_id, picture?)` | One footprint: its pads, its 3D models and a picture |
-| `copy_to_project_library(project, lib_id, library, kind?)` | Copy a symbol (with its parents) or a footprint into a library of the project |
+| `copy_to_project_library(project, lib_id, library, kind?, name?)` | Copy a symbol (with its parents) or a footprint into a library of the project |
 | `change_library_items(project, library, kind?, remove?, rename?)` | Remove items from a library of the project, or give them a new name |
 | `create_symbol(project, library, name, reference, pins, description, …)` | Draw a new symbol from the datasheet of a part |
 | `change_library_symbol(project, lib_id, pins?, remove_pins?, fields?, keywords?, footprint_filters?)` | Change the pins or the fields of a symbol in a library of the project |

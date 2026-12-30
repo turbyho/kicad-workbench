@@ -69,8 +69,9 @@ async def search_library(
     Args:
         project: The project folder, or a file of the project.
         query: Words that must all be in the name, the description or the keywords ("QFN 32
-            5x5mm 0.5mm"). Use the terms of KiCad: TerminalBlock, PinHeader, 0603. "" with a
-            library: all its items.
+            5x5mm 0.5mm"). Use the terms of KiCad: TerminalBlock, PinHeader, 0603. For a
+            footprint, also try the package code of the manufacturer ("DRL"): one JEDEC name can
+            have different pads. "" with a library: all its items.
         kind: "symbol" or "footprint".
         library: Only this library.
         start: The first row; one answer has up to 50.
@@ -311,7 +312,11 @@ def written_text(written: Written, action: str) -> str:
 
 @mcp.tool(output_schema=None)
 async def copy_to_project_library(
-    project: str, lib_id: str, library: str, kind: Literal["symbol", "footprint"] = "symbol"
+    project: str,
+    lib_id: str,
+    library: str,
+    kind: Literal["symbol", "footprint"] = "symbol",
+    name: str = "",
 ) -> str:
     """Copy a symbol or a footprint of a library into a library of the project, for a change or to
     keep it.
@@ -323,13 +328,16 @@ async def copy_to_project_library(
         lib_id: The source, for example "Regulator_Linear:AMS1117-3.3".
         library: The library of the project. The tool makes a new one.
         kind: "symbol" or "footprint".
+        name: A new name for the copy, for example for a variant in the same library.
     """
 
     def copy() -> str:
-        written = copy_item(find_any_project(project), kind, lib_id, library)
+        written = copy_item(find_any_project(project), kind, lib_id, library, name)
         text = written_text(written, f"Copied {lib_id}")
         if isinstance(written.item, Symbol) and (footprint := written.item.fields["Footprint"]):
             text += f"\n- Its default footprint stays {footprint}."
+        if isinstance(written.item, Symbol) and name:
+            text += f"\n- Its Value stays {written.item.fields['Value']} (change_library_symbol)."
         return text
 
     try:

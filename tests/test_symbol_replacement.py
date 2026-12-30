@@ -56,8 +56,17 @@ def test_a_similar_name_is_no_guess_and_the_error_gives_the_pins():
     assert "these pins: 1, 3" in str(error.value)
     assert "Old pins in use: 1 = VI, 2 = GND, 3 = VO" in str(error.value)
     assert "New pins: 1 = VIN, 2 = OUT, 3 = GND" in str(error.value)
+    assert "each number has the same function" not in str(error.value)  # 3 is GND already.
     given = {"1": "1", "3": "2"}
     assert pair_pins(REGULATOR, new, given, {"1", "2", "3"}) == {"1": "1", "2": "3", "3": "2"}
+
+
+def test_the_error_offers_equal_numbers():
+    new = pins(n1="VIN", n2="GND", n3="OUT")
+    with pytest.raises(
+        InputError, match='each number has the same function .*{"1": "1", "3": "3"}'
+    ):
+        pair_pins(REGULATOR, new, {}, {"1", "2", "3"})
 
 
 def test_a_pin_that_is_not_in_use_needs_no_partner():

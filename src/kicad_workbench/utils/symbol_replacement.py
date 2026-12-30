@@ -142,8 +142,9 @@ def replace_symbol(
     if fit is None:
         raise InputError(
             f"There is no place for {lib_id} where short wires can connect its pins with the old "
-            "wires. Nothing changed. Move the items around it (move_schematic_blocks), or use "
-            "remove_schematic_items, place_symbols and connect_pins."
+            "wires. Nothing changed. Move the items around it (move_schematic_blocks). Or make a "
+            "copy of the old symbol with a new name (copy_to_project_library) and give it the pins "
+            "of the new part (change_library_symbol): its pins have the places of the old ones."
         )
     moved = [items.wires[index][0] for index in fit.shorter] + [i for i in flags.values() if i]
     if any(item.locked for item in moved):
@@ -243,10 +244,17 @@ def pair_pins(
         if name and len(numbers) == len(others) == 1:
             pairs[numbers[0]] = others[0]
     if missing := sorted(in_use - set(pairs), key=natural_key):
+        free = new.keys() - set(pairs.values())
+        same = ", ".join(f'"{number}": "{number}"' for number in missing if number in free)
+        numbers = (
+            f" When each number has the same function in the two datasheets: {{{same}}}."
+            if all(number in free for number in missing)
+            else ""
+        )
         raise InputError(
             f"The new symbol has no pin with the name of these pins: {', '.join(missing)}. Nothing "
             "changed. Read the datasheets of the two parts, and give pins: the old number and the "
-            f"new number.\n\n{_pin_lists(old, new, in_use)}"
+            f"new number.{numbers}\n\n{_pin_lists(old, new, in_use)}"
         )
     return dict(sorted(pairs.items(), key=lambda pair: natural_key(pair[0])))
 

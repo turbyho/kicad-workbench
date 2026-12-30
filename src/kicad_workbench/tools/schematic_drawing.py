@@ -350,7 +350,11 @@ async def update_symbols_from_library(
         items = library_items(find_project(project), list(dict.fromkeys(symbols)))
         if not opened.source.in_window:
             load_libraries(opened.kicad, "symbol")
-        return _updated_text(update_from_library(opened.api, items))
+        done = update_from_library(opened.api, items)
+        text = _updated_text(done)
+        if not done.symbols:
+            raise InputError(f"Nothing changed. {text}")
+        return text
 
     return await answer_change(project, None, change, "two steps")
 

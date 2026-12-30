@@ -19,6 +19,7 @@ from kicad_workbench.utils.schematic_reader import Net, Netlist, Pin
 from kicad_workbench.utils.session import OpenDocument, Source
 from kicad_workbench.utils.sheet_change import joined_nets, lost_connections
 from kicad_workbench.utils.symbol_placement import NewSymbol, add_symbols, is_from
+from kicad_workbench.utils.symbol_update import Updated
 
 G = 1.27  # The grid in mm.
 IN, POWER = base.EPT_INPUT, base.EPT_POWER_INPUT
@@ -595,3 +596,20 @@ async def test_the_answers_of_the_tools(schematic, monkeypatch, tmp_path, in_win
     assert schematic.saves == (0 if in_window else 3)
     assert (await tools.connect_pins("demo")).startswith("❌")
     assert (await tools.place_symbols("demo", [])).startswith("❌")
+
+
+async def test_an_update_with_no_difference_does_not_save(schematic, monkeypatch, tmp_path):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def edit(_):
+        yield OpenDocument(schematic, Source(in_window=False))
+
+    monkeypatch.setattr(tools, "find_project", lambda path: Project(tmp_path, "demo"))
+    monkeypatch.setattr(tools, "edit_schematic", edit)
+    monkeypatch.setattr(tools, "load_libraries", lambda *_: None)
+    monkeypatch.setattr(tools, "library_items", lambda *_: {})
+    monkeypatch.setattr(tools, "update_from_library", lambda *_: Updated(same=["own:A"]))
+    text = await tools.update_symbols_from_library("demo", ["own:A"])
+    assert text == "❌ Nothing changed. No difference to the library: own:A."
+    assert not schematic.saves

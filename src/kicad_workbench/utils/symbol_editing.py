@@ -16,7 +16,7 @@ from typing import Any
 
 from ..errors import InputError
 from .documents import Project
-from .file_text import child, children, parts
+from .file_text import child, children, parts, tokens
 from .library_edit import (
     DRAFT,
     Written,
@@ -84,7 +84,8 @@ def edit_symbol(project: Project, lib_id: str, change: SymbolChange) -> Edited:
     text = target.path.read_text(encoding="utf-8")
     old = symbols_of(text)
     wanted = changed_symbol(old[name], change)
-    if parts(wanted) == parts(old[name]):
+    # With the sequence: a swap of two pins has the same parts.
+    if tokens(wanted) == tokens(old[name]):
         raise InputError(f"{lib_id} has these values already. Nothing changed.")
     needed, parent = [wanted], before.parent
     while parent:
@@ -164,6 +165,12 @@ def check_change(symbol: Symbol, change: SymbolChange) -> None:
         raise InputError(f"The pins {', '.join(both)} cannot change and go. Nothing changed.")
     if any(new.number == "" for new in change.pins.values()):
         raise InputError("A pin needs a number. Nothing changed.")
+    texts = [text for new in change.pins.values() for text in (new.number, new.name) if text]
+    if spaces := [text for text in texts if re.search(r"\s", text)]:
+        raise InputError(
+            f"KiCad has no pin name and no number with a space: write {spaces[0]!r} with an "
+            '"_". Nothing changed.'
+        )
     if any(name.startswith("ki_") or not name.strip() for name in change.fields):
         raise InputError("A field has no name, or a name that KiCad uses itself. Nothing changed.")
     if any(not text.strip() or re.search(r"\s", text) for text in change.filters or ()):

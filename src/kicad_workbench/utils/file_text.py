@@ -41,7 +41,11 @@ def child(text: str, start: int, name: str) -> tuple[int, int] | None:
     return None
 
 
+def tokens(text: str) -> list[str]:
+    """The words, the texts and the parentheses, to compare two texts with a different layout."""
+    return _TOKEN.findall(text)
+
+
 def parts(text: str) -> Counter[str]:
-    """The words, the texts and the parentheses with their numbers, to compare two texts with a
-    different layout or sequence."""
-    return Counter(_TOKEN.findall(text))
+    """The tokens with their numbers, to compare two texts with a different sequence."""
+    return Counter(tokens(text))

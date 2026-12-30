@@ -15,7 +15,7 @@ from kicad_workbench.tools import library as tools
 from kicad_workbench.tools import library_drawing
 from kicad_workbench.utils import library_edit, library_reader
 from kicad_workbench.utils.documents import Project
-from kicad_workbench.utils.file_text import parts
+from kicad_workbench.utils.file_text import parts, tokens
 from kicad_workbench.utils.footprint_drawing import (
     NewFootprint,
     NewPad,
@@ -448,6 +448,7 @@ PINS = [Pin("1", "A", "input"), Pin("2", "B", "input"), Pin("[3-4]", "C", "input
         ("", SymbolChange(pins={"1": PinChange()}, removed=("1",)), "cannot change and go"),
         ("", SymbolChange(pins={"1": PinChange(number="")}), "needs a number"),
         ("", SymbolChange(pins={"1": PinChange(number="4")}), "the number 4"),
+        ("", SymbolChange(pins={"1": PinChange(name="EN SYNC")}), "'EN SYNC' with an \"_\""),
         ("", SymbolChange(fields={"ki_keywords": "x"}), "KiCad uses itself"),
         ("", SymbolChange(fields={"Reference": " "}), "needs a letter"),
         ("", SymbolChange(filters=("a b",)), "one word"),
@@ -464,3 +465,10 @@ def test_two_pins_can_change_their_numbers():
     symbol = Symbol("l:X", "", "", {}, [], 1, "", PINS)
     check_change(symbol, change)
     assert [pin.number for pin in expected(symbol, change).pins] == ["2", "1", "[3-4]"]
+
+
+def test_a_swap_of_two_pins_is_a_change():
+    change = SymbolChange(pins={"1": PinChange(number="2"), "2": PinChange(number="1")})
+    new = changed_symbol(SYMBOL, change)
+    assert parts(new) == parts(SYMBOL)
+    assert tokens(new) != tokens(SYMBOL)

@@ -15,9 +15,11 @@ API in KiCad.
 
 ## KiCad 11
 
-KiCad 11 is a release candidate at this time (December 2026). The
-[announcement of KiCad](https://www.kicad.org/blog/2026/12/KiCad-Version-11.0.0-Release-Candidate-1-Available/)
-has the downloads for Windows and macOS, and the package sources for Linux.
+KiCad 11 is a release candidate at this time (December 2026). The release candidate 1 is too old for the
+server: its API has no functions for the library tables, thus the library tools and the conversion of a
+project give an error. Install a nightly build from 27 December 2026 or later, or the next release
+candidate. We use the build 11.0.0-rc1-545. The [download page of KiCad](https://www.kicad.org/download/)
+has the nightly builds for each system.
 
 CAUTION: KiCad 10 cannot open a file that KiCad 11 saved. Keep a copy of a project, or keep it in git,
 before you open it in KiCad 11.
@@ -31,7 +33,7 @@ one of version 11:
 4. Windows: the newest version in `C:\Program Files\KiCad`
 
 Thus KiCad 10 can stay on the computer. For a KiCad 11 in a different folder, set `KICAD_CLI` (see
-[Settings](#settings)). We did not try the AppImage and the Flatpak package.
+[Settings](#settings)). We do not use the AppImage or the Flatpak package.
 
 The libraries of the 3D models can be a separate package (for example on Linux). Without them, the 3D
 pictures and the STEP files have no components.
@@ -81,7 +83,7 @@ claude mcp add --scope user kicad -- kicad-workbench
 ```
 
 Give the full path of the command, because such a client does not always have the `PATH` of your shell.
-`which kicad-workbench` shows the path (Windows: `where kicad-workbench`). Claude Desktop has the file
+`which kicad-workbench` shows the path (Windows: `where.exe kicad-workbench`). Claude Desktop has the file
 here:
 
 - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
@@ -132,8 +134,9 @@ None of them is necessary.
 | `KICAD_API_SOCKET` | The address of the API of a running KiCad, when it is not the default one |
 | `KICAD_WORKBENCH_NO_UPDATE_CHECK` | `1` stops the question to PyPI for a newer release |
 
-When the server starts, it asks PyPI for a newer release of version 1. It does not do this more than one
-time each day after an answer. The request has no data about you or your projects. The server does not
+When the server starts, it asks PyPI for a newer release of version 1. When PyPI has one, the next question
+goes out after 24 hours or later. Until the first release of version 1, each start asks. The request has no
+data about you or your projects. The server does not
 tell about new commits in the repository.
 
 ## Upgrade and removal
@@ -155,6 +158,7 @@ folder of the server:
 
 | Message or problem | Solution |
 |---|---|
+| "no handler available for request" | KiCad is too old, for example the release candidate 1. Install a [newer build](#kicad-11) |
 | "KiCad 11 is not installed" | The message lists the programs that the server found. Install KiCad 11, or set `KICAD_CLI` |
 | "The Python package kicad-python for KiCad 11 is not installed" | Install the server with the commands above. Version 0.9 from PyPI is for KiCad 10 |
 | The agent does not see the changes that you did not save | Turn on the [API of KiCad](#the-api-of-kicad) |

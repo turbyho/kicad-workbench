@@ -98,6 +98,20 @@ def window_sockets() -> list[str]:
     return list(dict.fromkeys(addresses))
 
 
+def _refused(file: Path | str, error: Exception) -> KicadError:
+    """The error for a request that KiCad refused, with a hint when KiCad does not know it."""
+    from kipy.errors import ApiError
+    from kipy.proto.common import ApiStatusCode
+
+    text = f"KiCad refused a request for {file}: {error}"
+    if isinstance(error, ApiError) and error.code == ApiStatusCode.AS_UNHANDLED:
+        text += (
+            "\n\nA possible reason is a KiCad 11 that is too old: the release candidate 1 has no API "
+            "for the library tables. Tell the user to install a newer build of KiCad 11."
+        )
+    return KicadError(text)
+
+
 def _has_open(kicad: Any, project: Project, document_type: Any) -> bool:
     return any(
         document.project.name == project.name
@@ -201,9 +215,7 @@ def open_server(file: Path | None, for_files: bool = False) -> Iterator[Any]:
         kicad = _start_server(file, for_files)
         yield kicad
     except (KiCadError, TimeoutError) as error:
-        raise KicadError(
-            f"KiCad refused a request for {file or 'a new project'}: {error}"
-        ) from error
+        raise _refused(file or "a new project", error) from error
     finally:
         if kicad is not None:
             kicad.close()
@@ -274,7 +286,7 @@ def _open(
             source = Source(False, locked=is_locked(file), document=document)
         yield OpenDocument(api, source, kicad)
     except (KiCadError, TimeoutError) as error:
-        raise KicadError(f"KiCad refused a request for {file}: {error}") from error
+        raise _refused(file, error) from error
     finally:
         if kicad is not None:
             kicad.close()

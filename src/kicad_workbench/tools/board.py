@@ -371,7 +371,7 @@ async def view_board(
         layers: Layers in place of those of the side, the last one on top, for example
             ["B.Cu", "F.Cu", "Edge.Cuts"].
         region: [left, top, width, height] in mm. Default: the full board.
-        ratsnest: Draw the missing connections as white lines.
+        ratsnest: Draw the missing connections as white lines (not those to a zone).
         labels: Draw the grid and the names. False: to examine the silkscreen, or to show the
             picture to a person.
     """

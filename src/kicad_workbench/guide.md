@@ -26,12 +26,16 @@ when you start a larger task, or when the result of a tool is not clear.
 - With no window, the server starts `kicad-cli api-server` for the call. It reads the files, and a
   tool that makes a change saves them.
 - When a window has a schematic open and its API does not answer, the tools refuse a change.
-- A change is one step of Ctrl+Z in the window. These have more steps: `place_symbols`, a footprint that
-  goes to the other side, and a tool that fills the zones (one step for the fill).
+- A change is one step of Ctrl+Z in the window. These have more steps: `place_symbols`,
+  `update_symbols_from_library`, `update_board_from_schematic` with reload_footprints, a footprint that goes to
+  the other side, and a tool that fills the zones (one step for the fill). The answer tells the number.
 - KiCad has no Ctrl+Z for the design rules, the custom rules, the title block and the page format.
+- `change_custom_rules` writes the rules file (.kicad_dru) at once, also when a window has the board open. To
+  close the window with no save does not take the rules back.
 - `change_stackup` needs a closed board: the API of KiCad 11 has no function for the stackup.
-- `run_erc` and `run_drc` run in the open window, and it shows the new markers. As in KiCad, an exclusion
-  that finds no violation is gone after them. The DRC of all other tools runs on a copy.
+- `run_erc` and `run_drc` run in the open window, and it shows the new markers. As in KiCad, a DRC
+  exclusion that finds no violation is gone after `run_drc` and the next save. The ERC keeps such an
+  exclusion. The DRC of all other tools runs on a copy.
 
 ## The order of a new design
 
@@ -86,24 +90,27 @@ name of the old part can be wrong after the change.
 
 - KiCad gives a net with no label a name from one of its pins ("Net-(R1-Pad2)"), and an open pin a net
   "unconnected-(...)". A net on a sheet has the path of the sheet in its name ("/power/EN").
-- KiCad makes one component of all symbols with one reference ("R?"). The tools that read a schematic
-  give a warning, and the tools that change a component refuse the reference.
+- KiCad makes one component of all symbols with one reference ("R?"). `get_schematic_info`,
+  `list_components`, `get_component` and `list_nets` give a warning, and the tools that change a component
+  refuse the reference.
 - KiCad leaves a pin out of the netlist when the footprint has no pad for it. `get_component` then gives
   a warning.
-- `place_symbols` puts the reference and the value on a side with no pin. It refuses a pin that would
-  touch an other pin, a wire or a label, because that would connect them.
+- `place_symbols` puts the reference and the value on a side with no pin. When each side has pins, and for a
+  power symbol, they keep the places of the library. The tool refuses a pin that would touch an other pin,
+  a wire or a label, because that would connect them.
 - `connect_pins` compares the netlist of KiCad before and after the change. When a connection is not as
   you named it, it brings back the old state. It refuses to connect two nets that have different names:
   remove the wrong label or symbol first.
 - KiCad keeps a straight wire as one item, also where other wires branch from it. Thus
   `remove_schematic_items` removes the full wire. When two wires cross at the place, the two go.
-- `swap_pins` moves the labels with their wires, or the no-connect flags. It refuses a pin with a wire
+- `swap_pins` swaps the labels of the two pins. When a pin has no label, it moves all that is
+  at the two pins: the label with its wires, or the no-connect flag. It refuses a pin with a wire
   to an other component, a power symbol or a sheet pin, and pins on two sheets. Then the user swaps
   the pins in the schematic editor. A pin of an MCU can have a function that an other pin does not
   have: ADC, a clock, a boot pin, a voltage domain.
 - `move_schematic_blocks` moves an item when all its points are in the block: the pins of a symbol, the
   ends of a wire, the anchor of a text.
-- `change_schematic_texts` warns when a text is over an other text or a frame. It does not examine
+- `change_schematic_texts` warns when a text is over an other text or the line of a frame. It does not examine
   symbols, wires and labels: look at the picture.
 - Sheets: outside, wires or labels connect to the sheet pin. Inside, a hierarchical label with the same
   name continues the net. `run_erc` finds a pin with no label, and a label with no pin. With an open
@@ -149,7 +156,9 @@ name of the old part can be wrong after the change.
 
 ## Rules and stackup
 
-- The minimum rules are the limits of the manufacturer: the DRC gives an error for each smaller value.
+- The minimum rules are the limits of the manufacturer: the DRC finds each smaller value. In a new
+  project, some of them give only a warning, and the tools do not refuse the change: hole_to_hole,
+  connection_width, silk_clearance, silk_text_height and silk_line_width. Read the new warnings too.
   0 is no limit. A net class gives the sizes for the nets of one kind. An empty size comes from the
   class Default.
 - The stackup and the width of a track give its impedance. The tools do not calculate it.
@@ -164,7 +173,7 @@ name of the old part can be wrong after the change.
 - `change_custom_rules` warns when a rule finds nothing on the board: KiCad accepts a name that is not
   there.
 - KiCad cannot write some custom rules again, for example a rule with a comment outside of it. The tool
-  then refuses the change, and gives the text of the rule for the user.
+  then refuses the change, and gives the text of a new rule for the user.
 - The tools do not remove a net class. The user removes it in the board setup.
 
 ## Routing
@@ -189,7 +198,8 @@ name of the old part can be wrong after the change.
 - KiCad cuts the fill at the outline. A part of the fill with no pad of the net goes away. A small zone
   in a larger one of a different net needs a higher priority.
 - A keepout area can cut a plane into parts, or cut the way of a return current: look at the parts of
-  the fill in the answer. A ground via in the area has no plane after the fill: this is an error too.
+  the fill in the answer. A ground via in the area has no plane after the fill. The default area
+  forbids the via (an error). An area that forbids only zones gives the warning via_dangling.
 - Ground vias: a gap that is large against the wavelength lets the planes act as a cavity or a slot
   antenna. Thus the pitch comes from the highest frequency. A call for 5 GHz on a small board can add
   hundreds of vias.
@@ -211,8 +221,8 @@ name of the old part can be wrong after the change.
 - `view_board`: a pad with only a number has no connection, or there is no room for the name.
   `list_copper` gives the full names and the exact positions.
 - `view_board_3d` shows the layers of the plot settings of the board (File, Plot). When the silkscreen or
-  the solder mask is not there, look at them. It has no perspective. A part that is higher than 15 mm
-  can be cut in the full picture: give a larger region.
+  the solder mask is not there, look at them. It has no perspective. A high part can be cut in the
+  picture (higher than 15 mm, or than a quarter of the long side of a small region): give a larger region.
 
 ## DRC and ERC
 

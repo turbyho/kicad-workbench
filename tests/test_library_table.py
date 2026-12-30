@@ -92,3 +92,10 @@ def test_an_error_leaves_no_new_file(project):
     with pytest.raises(InputError):
         change_table(project.files, "symbol", {"a": "a.kicad_sym", "b": "b.kicad_sym"}, [])
     assert project.log == [] and not list(project.files.folder.glob("*.kicad_sym"))
+
+
+def test_a_project_of_kicad_10_does_not_change(project):
+    (project.files.folder / "p.kicad_sch").write_text("(kicad_sch (version 20260101))")
+    with pytest.raises(InputError, match="has the format of KiCad 10 or older"):
+        change_table(project.files, "symbol", {"a": "a.kicad_sym"}, ["own"])
+    assert project.log == [] and not list(project.files.folder.glob("*.kicad_sym"))

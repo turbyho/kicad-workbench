@@ -9,24 +9,29 @@ changes. With version 1.0, it can do the full way from an empty folder to the fi
 
 ### What you must know before you change from 0.3
 
-- **Version 1.0 needs KiCad 11.** It does not work with an installed KiCad 10 or older. With these
+- **Version 1.0 needs KiCad 11,** a build from 27 December 2026 or later. The API of the release candidate 1
+  has no functions for the libraries. The server does not work with an installed KiCad 10 or older. With these
   versions, stay with 0.3: `"kicad-workbench<1"`.
 - **It needs Python 3.12 or later.** It does not need the Python of KiCad (`pcbnew`). Install it into an
   environment of its own.
-- **It reads an older project, but it does not change it.** `convert_project` converts the project to KiCad
-  11 when you ask for it, and keeps the old files in a ZIP file. KiCad 10 cannot open the project after that.
+- **It reads a project of KiCad 6 to 10, but it does not change it.** `convert_project` converts the project
+  to KiCad 11 when you ask for it, and keeps the old files in a ZIP file. KiCad 10 cannot open the project
+  after that.
 - **The tools are different.** The server has 75 tools, and only some of them have the name of a tool of
   0.3. An instruction for your agent that names the tools must change. See `docs/tools.md`.
-- **These functions are gone:** the search in the parts registry (PartReel), the separate `ipc_*` tools,
-  and the environment variables `KICAD_PYTHON` and `PARTS_REGISTRY_*`.
+- **These functions are gone:** the search in the parts registry (PartReel), the selection of items in a
+  window, the analysis of the power and the signal integrity, the derived symbols, and the files with the
+  netlist, the ERC report, the DRC report and the SVG picture. The environment variables `KICAD_PYTHON` and
+  `PARTS_REGISTRY_*` have no effect.
+- **There are no separate `ipc_*` tools.** Each tool uses the open window when there is one.
 
 ### New
 
 - **The windows of KiCad stay open.** The agent reads and changes an open schematic or board in its window,
-  also with changes that are not saved. You see the change at once, and you can undo it.
+  also with changes that are not saved. You see the change at once, and you can undo most changes with Ctrl+Z.
 - **KiCad does the work.** The server uses the API of KiCad 11 and `kicad-cli`. It does not write the
-  schematic and the board files itself. The stackup and the new symbols and footprints are exceptions,
-  because the API cannot do them: the server writes a copy, and KiCad reads and saves it.
+  schematic and the board files itself. The stackup, the new or changed symbols and the new footprints are
+  exceptions, because the API cannot do them: the server writes a copy, and KiCad reads and saves it.
 - **Schematic:** the agent draws a schematic, arranges its texts and blocks, makes sheets, replaces a
   symbol, swaps pins, and updates the symbols from their library. The server compares the netlist before
   and after the change.

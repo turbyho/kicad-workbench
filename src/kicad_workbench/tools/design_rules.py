@@ -176,7 +176,7 @@ async def change_design_rules(
             0.3, "copper_to_edge": 0.3}.
         net_classes: For example {"RF": {"track_width": 0.37, "clearance": 0.25}}.
         nets: The class of each net or pattern, for example {"/ANT-RF": "RF", "/USB_*":
-            "USB"}. An empty class removes the row.
+            "USB"}. An empty class removes the row of a pattern.
         test_only: Examine the board with the rules, and do not save them.
     """
     try:

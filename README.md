@@ -33,10 +33,12 @@ All 75 tools are in [docs/tools.md](https://github.com/turbyho/kicad-workbench/b
 - **KiCad does the work.** The server uses the official API of KiCad 11 and `kicad-cli`. KiCad reads,
   changes and saves the files, and KiCad runs the ERC and the DRC.
 - **Your windows can stay open.** When the document is open in KiCad, the agent changes it in that
-  window. You see the change at once, you can undo it with Ctrl+Z, and you save it. When no window has
-  the document open, the server changes the file.
+  window. You see the change at once, and you save it. You can undo it with Ctrl+Z, but not a change of
+  the rules, the title block or the page format. Custom rules for the DRC go into their file at once. When
+  no window has the document open, the server changes the file.
 - **A change of the routing gets a test first.** KiCad examines new tracks, vias and zones on a copy of
-  the board. A change that makes a new error does not go into your board.
+  the board. A change that makes a new error does not go into your board. A connection that the change cuts
+  gives a warning.
 - **The agent makes the decisions.** The server has no autorouter and no automatic placement. It gives
   the agent the exact data, the pictures and the errors.
 
@@ -45,7 +47,8 @@ answers of the tools to the model that you use, as each other text of the conver
 
 ## Requirements
 
-- KiCad 11 (the release candidate 1 or later)
+- KiCad 11, a build from 27 December 2026 or later. The release candidate 1 is too old: its API has no
+  functions for the libraries
 - Python 3.12 or later, and git
 - An MCP client, for example Claude Code or Claude Desktop
 
@@ -99,7 +102,8 @@ shows the way from an empty folder to the order of a board.
 
 ## KiCad 10 and older
 
-Version 1.0 can read an older project, and it can convert the project to KiCad 11 when you ask for it.
+Version 1.0 can read a project of KiCad 6 to 10, and it can convert the project to KiCad 11 when you ask for
+it.
 It does not work with an installed KiCad 10. For KiCad 10, use
 [version 0.3](https://github.com/turbyho/kicad-workbench/tree/v0.3.0), which has its own documentation.
 It gets only repairs of serious defects.

@@ -204,6 +204,12 @@ def same(one: Item, two: Item) -> bool:
     return replace(one, lib_id="") == replace(two, lib_id="")
 
 
+def check_project_format(project: Project) -> None:
+    """Refuse a project with a schematic or a board of KiCad 10 or older."""
+    documents = (project.schematic, project.board)
+    check_format([file for file in documents if file.is_file()], "project")
+
+
 def target_of(
     project: Project, kicad: Any, kind: Kind, library: str, is_there: bool = False
 ) -> tuple[Target, list[Any]]:
@@ -242,8 +248,7 @@ def target_of(
         if not path.exists():
             raise InputError(f"The files of the library {library} are not there: {path}")
         check_format(path.glob("*.kicad_mod") if path.is_dir() else [path], "library")
-    documents = (project.schematic, project.board)
-    check_format([file for file in documents if file.is_file()], "project")
+    check_project_format(project)
     editor = "SYMBOL" if kind == "symbol" else "FOOTPRINT"
     for document in edited_library_items(DocumentType.Value(f"DOCTYPE_{editor}")):
         if document.lib_id.library_nickname == library:

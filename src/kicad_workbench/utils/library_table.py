@@ -12,7 +12,15 @@ from typing import Any
 
 from ..errors import InputError
 from .documents import Project
-from .library_edit import Target, add_row, check_name, create, one_at_a_time, publish
+from .library_edit import (
+    Target,
+    add_row,
+    check_name,
+    check_project_format,
+    create,
+    one_at_a_time,
+    publish,
+)
 from .library_reader import (
     SUFFIX,
     Kind,
@@ -120,10 +128,12 @@ def change_table(
         The paths of the new empty libraries, and the notes for the answer.
 
     Raises:
-        InputError: A name or a path is not possible, or the table has the name already.
+        InputError: A name or a path is not possible, the table has the name already, or the
+            project has the format of KiCad 10 or older.
     """
     if not add and not remove:
         raise InputError("Give libraries to add or to remove.")
+    check_project_format(project)
     with open_libraries(project_file(project), kind) as kicad:
         own = {row.nickname for row in table_rows(kicad, kind, project_only=True)}
         every = {row.nickname for row in table_rows(kicad, kind)}

@@ -67,8 +67,8 @@ These modules are the base of all others. Read them first:
    [kicad-python](https://gitlab.com/kicad/code/kicad-python), the
    [API pages of KiCad](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/index.html) and the help of
    `kicad-cli`. Do not use a call that they mark as internal or unstable.
-3. Do not write KiCad files yourself. Two modules do it, because the API cannot do their work at this time:
-   the stackup, and the new or changed symbols and footprints. KiCad reads and saves their result.
+3. Do not write KiCad files yourself. There are two exceptions, because the API cannot do this work at this
+   time: the stackup, the new or changed symbols, and the new footprints. KiCad reads and saves their result.
 4. A tool must not guess. It gives the facts, and the agent or the user decides.
 
 ### Clean room

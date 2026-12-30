@@ -10,7 +10,7 @@ Start a project, bring an older one to KiCad 11, or compare two states.
 | Tool | What it does |
 |---|---|
 | `create_project` | Make a new project with an empty schematic, with the default settings of KiCad |
-| `convert_project` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
+| `convert_project` | Convert a project of KiCad 6 to 10 to the format of KiCad 11 |
 | `compare_designs` | Show what changed since an earlier state (a revision of git, a folder, a ZIP file): the components, the pins with an other net, the footprints, the tracks, the zones, the rules |
 | `set_title_block` | Fill in the title block of the schematic or of the board |
 | `set_page_format` | Give a sheet an other page format. A page that is too small for the drawing is refused |
@@ -27,7 +27,7 @@ These tools do not change the design. `run_erc` shows its markers in an open win
 | `list_nets` | Show the nets with their net class and pins |
 | `view_schematic` | Show a picture (PNG) of a sheet or of a part of it, with the positions of the symbols and of the pins |
 | `run_erc` | Do the electrical rules check of KiCad: the numbers for each rule, and the violations with their sheet, position and items |
-| `export_bom` | Make the bill of materials that KiCad makes, as a table and as a CSV file |
+| `export_bom` | Make the bill of materials that KiCad makes, as a table or as a CSV file |
 | `check_symbol_fields` | Show the components whose Value or MPN changed after the last confirmation of the user |
 
 ## Schematic: change
@@ -63,7 +63,8 @@ For a schematic that a person can read.
 
 ## Board: read and check
 
-These tools do not change the design. `run_drc` shows its markers in an open window.
+These tools do not change the design. `run_drc` shows its markers in an open window. As the DRC of the
+editor, it then also removes an exclusion that finds no violation.
 
 | Tool | What it does |
 |---|---|
@@ -72,7 +73,7 @@ These tools do not change the design. `run_drc` shows its markers in an open win
 | `get_footprint` | Show the fields of one footprint, and its pads with their nets and positions |
 | `list_board_nets` | Show the nets with their net class, pads, tracks, length, widths, layers, vias and zones |
 | `list_copper` | Show the pads, the tracks and the vias of a region with their exact places |
-| `list_zones` | Show the copper zones with their net, their copper area and their separate parts |
+| `list_zones` | Show the copper zones with their net, their copper area and their separate parts, and the keepout areas |
 | `get_ratsnest` | Show the connections that have no copper, with their ends, their length and the nets that they cross |
 | `get_design_rules` | Show the minimum rules of the board, the net classes with their sizes and nets, and the custom rules |
 | `view_board` | Show a picture (PNG) of the board or of a part of it, with the ratsnest, a grid in mm, the numbers of the pads and the names of the nets |
@@ -106,7 +107,7 @@ The outline, the layers and the rules.
 ## Board: routing
 
 KiCad examines new tracks, vias, zones and areas on a copy of the board first. A change that makes a new
-error does not go into the board.
+error does not go into the board. A connection that the change cuts gives a warning.
 
 | Tool | What it does |
 |---|---|
@@ -120,7 +121,8 @@ error does not go into the board.
 
 ## Libraries
 
-A change goes only into a library of the project. The libraries of KiCad do not change.
+A change goes only into a library that the library table of the project has. This library can be in a
+different folder, and other projects can use it too. The libraries of KiCad do not change.
 
 | Tool | What it does |
 |---|---|
@@ -145,7 +147,7 @@ For the manufacturer, the enclosure and the documentation. `export_bom` is in th
 | `export_fabrication` | Make the files to order a board: the Gerber and drill files as a ZIP file, and the positions of the components as a CSV file |
 | `export_step` | Make a STEP file of the board with its components, for the design of an enclosure. The answer lists the components that are not in the file because their 3D model is missing |
 | `export_schematic_pdf` | Make a PDF file of the full schematic, one page for each sheet |
-| `export_board_pdf` | Make PDF files of the board: an assembly drawing for each side, and the copper and the silkscreen layers |
+| `export_board_pdf` | Make PDF files of the board: an assembly drawing for each side with components, and the copper and the silkscreen layers |
 
 ## Long work
 
@@ -165,7 +167,8 @@ jobs.
 - Positions are in mm from the top left corner of the page, and Y goes downwards.
 - Many tools that change a board have the argument `test_only`: KiCad examines the change, and the board
   stays as it is.
-- A long table has 200 rows in one answer. The agent can get the next rows.
+- One answer has up to 200 rows of a table, and the library search up to 50. The agent can get the next
+  rows. The answer about a change or a comparison has only the first rows and the number of the others.
 
 The [guide for the agent](../src/kicad_workbench/guide.md) has the details and the limits. The agent can
 read it as the resource `kicad-workbench://guide`.

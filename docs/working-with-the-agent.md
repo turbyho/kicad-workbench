@@ -36,8 +36,13 @@ You can keep KiCad open during the work. For this, [turn on its API](installatio
 | Not open | The server changes the file and saves it |
 
 - An open document also gives the agent your changes that you did not save.
-- Some changes have more than one step of Ctrl+Z. KiCad has no Ctrl+Z for the design rules and the title
-  block.
+- Some changes have more than one step of Ctrl+Z. KiCad has no Ctrl+Z for the design rules, the custom
+  rules, the title block and the page format.
+- Custom rules for the DRC go into their file at once, not at your save.
+- The DRC of KiCad removes an exclusion that finds no violation. When the agent runs the DRC in your open
+  window, your next save writes this, as after a DRC that you start yourself.
+- The design rules are in the project file. When only the schematic is open, the agent asks you to open
+  the board too, or to close the schematic.
 - A change of the stackup needs a closed board.
 - When KiCad shows a dialog, it does not answer the server. Close the dialog.
 
@@ -82,8 +87,9 @@ At the end, ask for the check:
 - Two parts in the same package can have their pins in a different order. No check of KiCad finds this
   error, thus the comparison of the datasheets is important.
 - At the end, ask for a comparison with the state before the change. The agent can compare with a commit
-  of git, a folder or a ZIP file. The answer has each component, connection, footprint, track and rule
-  that changed.
+  of git, a folder or a ZIP file. The answer has the components, the connections, the footprints and the
+  rules that changed, and for each net the numbers of its new and removed tracks. Of a large change, it
+  shows only the first rows and the number of the others.
 
 ## A review of a design
 
@@ -117,11 +123,13 @@ datasheets of the project.
 KiCad 10 cannot open a file that KiCad 11 saved. Thus the agent does not convert a project that you did
 not tell it to convert:
 
-- The agent can read a project of KiCad 10 or older. Nothing changes.
+- The agent can read a project of KiCad 6 to 10. Nothing changes. Save a project of KiCad 5 with one of these
+  versions first.
 - When you ask for a change, the agent asks first if it can convert the project.
 - The conversion does the schematic, the board and the libraries in the project folder, or nothing. It
   keeps the old files in a ZIP file in the project folder. To go back, unpack this file.
-- A library in a git submodule does not change, because other projects can use it.
+- A library in a git submodule or outside of the project folder does not change, because other projects can
+  use it. The agent converts the library of a submodule only when you ask for it.
 
 To continue in KiCad 10, use [version 0.3](https://github.com/turbyho/kicad-workbench/tree/v0.3.0) of the
 server.

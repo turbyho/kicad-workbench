@@ -332,8 +332,8 @@ async def create_footprint(
         body: [width, height] in mm.
         description: The package, its dimensions, and the source (document and page).
         keywords: Words for the search.
-        courtyard: The distance to the pads and the body in mm. Default 0.25; 0.5 for a
-            connector or a crystal, 1 for a BGA.
+        courtyard: The distance to the pads and the body in mm. Default 0.25, or 0.15
+            for a body below 1.5 mm. Give 0.5 for a connector or a crystal, 1 for a BGA.
         mask_margin: The mask opening beyond the pad on each side in mm, when the datasheet
             gives it.
         model: The path of a 3D model, for example "${KIPRJMOD}/lib/part.step".

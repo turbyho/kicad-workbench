@@ -3,7 +3,7 @@
 import asyncio
 from typing import Any
 
-from mcp.server.fastmcp import Image
+from fastmcp.utilities.types import Image
 
 from ..errors import InputError
 from ..server import mcp

@@ -2,16 +2,19 @@
 
 import asyncio
 import re
+import sys
 from pathlib import Path
 
 import pytest
 from fastmcp import Client
+from fastmcp.utilities.types import Image
 
 from kicad_workbench import __version__
 from kicad_workbench.server import GUIDE, GUIDE_URI, mcp
 
 CUT = 2048  # Some clients cut the instructions and the description of a tool here.
 ROOT = Path(__file__).parents[1]
+TOOLS = "kicad_workbench.tools."
 # Names in the texts that look like tools, and are not tools of this server.
 OTHER = {"project_check", "diff_pair_gap", "within_pairs"}
 
@@ -61,6 +64,13 @@ def test_a_wrong_key_and_a_list_with_a_wrong_length_are_refused(tools):
 def test_no_answer_goes_two_times(tools):
     """With an output schema, FastMCP sends the text again as structured content."""
     assert [name for name, tool in tools.items() if tool.output_schema is not None] == []
+
+
+def test_the_pictures_have_the_class_that_fastmcp_sends():
+    """FastMCP gives the agent only the name of an object of the class of the package mcp."""
+    modules = [module for name, module in sys.modules.items() if name.startswith(TOOLS)]
+    images = {module.__name__: module.Image for module in modules if hasattr(module, "Image")}
+    assert len(images) > 5 and set(images.values()) == {Image}
 
 
 def test_the_texts_name_only_tools_that_are_there(tools):

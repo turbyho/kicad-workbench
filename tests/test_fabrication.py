@@ -92,7 +92,7 @@ def board(monkeypatch, tmp_path):
         fabrication, "check_board", lambda board: CheckResult(found.violations, ignored_count=2)
     )
     monkeypatch.setattr(tools, "open_board", open_board)
-    monkeypatch.setattr(tools, "find_project", lambda path: Project(tmp_path, "demo"))
+    monkeypatch.setattr(tools, "find_board", lambda path: Project(tmp_path, "demo"))
     return found
 
 

@@ -4,7 +4,7 @@ import asyncio
 
 from ..server import mcp
 from ..utils.counts import count_of
-from ..utils.documents import Project, find_project
+from ..utils.documents import Project, find_board
 from ..utils.fabrication import Fabrication, make_files
 from ..utils.output_files import file_stem, output_folder, write_files
 from ..utils.session import Source, open_board
@@ -12,7 +12,7 @@ from ..utils.tool_errors import error_answer
 
 
 def _export(project: str, output: str, variant: str) -> tuple[Project, Source, Fabrication, str]:
-    found = find_project(project)
+    found = find_board(project)
     folder, name = output_folder(output, found), file_stem(found, variant)
     with open_board(found) as opened:
         source = opened.source

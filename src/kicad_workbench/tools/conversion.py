@@ -6,7 +6,7 @@ from collections import Counter
 from ..server import mcp
 from ..utils import project_conversion
 from ..utils.counts import count_of
-from ..utils.documents import Project, find_project, one_change
+from ..utils.documents import Project, find_any_project, one_change
 from ..utils.project_conversion import Conversion
 from ..utils.tool_errors import error_answer
 
@@ -19,7 +19,7 @@ NAMES = {
 
 
 def _convert(path: str, shared: list[str]) -> tuple[Project, Conversion]:
-    project = find_project(path)
+    project = find_any_project(path)
     with one_change(project):
         return project, project_conversion.convert_project(project, tuple(shared))
 
@@ -37,10 +37,12 @@ def _answer(project: Project, result: Conversion) -> str:
         for end, name in NAMES.items()
         if counts[end]
     )
+    same = ""
+    if project.schematic.is_file():
+        same = "The components and the nets of the schematic are the same as before. "
     text = (
-        f"✅ The project has the format of KiCad 11: {numbers}. The components and the nets of "
-        "the schematic are the same as before. KiCad 10 cannot open the project now.\n\n"
-        f"The files from before: `{result.backup}`"
+        f"✅ The project has the format of KiCad 11: {numbers}. {same}KiCad 10 cannot open the "
+        f"project now.\n\nThe files from before: `{result.backup}`"
     )
     if counts[".kicad_pcb"]:
         text += (

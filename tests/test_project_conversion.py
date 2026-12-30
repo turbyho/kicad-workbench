@@ -74,7 +74,12 @@ def kicad(tmp_path, monkeypatch):
         api = SimpleNamespace(get_hierarchy=lambda: hierarchy, save=save)
         yield OpenDocument(api, Source(fake.in_window))
 
+    @contextmanager
+    def open_board(project):
+        yield OpenDocument(SimpleNamespace(), Source(fake.in_window))
+
     monkeypatch.setattr(project_conversion, "open_schematic", open_schematic)
+    monkeypatch.setattr(project_conversion, "open_board", open_board)
     monkeypatch.setattr(project_conversion, "read_netlist", lambda api: fake.netlists.pop(0))
     monkeypatch.setattr(project_conversion, "_library_rows", lambda api: fake.rows)
     monkeypatch.setattr(project_conversion, "find_kicad_cli", lambda: "kicad-cli")
@@ -100,6 +105,25 @@ async def test_all_files_are_converted_and_saved_in_a_zip_file(kicad):
     (backup,) = kicad.folder.glob("demo-before-kicad-11-*.zip")
     with zipfile.ZipFile(backup) as archive:
         assert {name: archive.read(name) for name in archive.namelist()} == before
+
+
+async def test_a_project_with_only_a_board_is_converted(kicad):
+    for name in FILES[:2]:
+        (kicad.folder / name).unlink()
+    before = state(kicad.folder)
+    text = await tool(str(kicad.folder))
+    assert "KiCad 11: 1 board, 1 symbol library, 1 footprint. KiCad 10 cannot open" in text
+    assert kicad.log == ["pcb", "sym", "fp"] and "schematic" not in text
+    with zipfile.ZipFile(next(kicad.folder.glob("*.zip"))) as archive:
+        assert {name: archive.read(name) for name in archive.namelist()} == before
+
+
+async def test_a_board_in_a_window_is_refused_with_no_schematic(kicad):
+    for name in FILES[:2]:
+        (kicad.folder / name).unlink()
+    before, kicad.in_window = state(kicad.folder), True
+    assert "KiCad has the project open: demo.kicad_pcb" in await tool(str(kicad.folder))
+    assert state(kicad.folder) == before
 
 
 async def test_a_converted_project_does_not_change(kicad):

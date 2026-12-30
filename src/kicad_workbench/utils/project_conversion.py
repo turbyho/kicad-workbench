@@ -17,7 +17,7 @@ from .documents import Project, is_locked
 from .kicad_cli import find_kicad_cli
 from .schematic_edit import KICAD_10_FORMAT, format_of, save_schematic, schematic_files
 from .schematic_reader import Netlist, read_netlist
-from .session import KicadError, open_schematic
+from .session import KicadError, open_board, open_schematic
 
 # The last formats of KiCad 10 for each type of file.
 KICAD_10_FORMATS = {
@@ -55,7 +55,7 @@ class Content:
     boards: list[Path]
     libraries: list[Library]
     left: list[str]
-    netlist: Netlist
+    netlist: Netlist | None  # None: a project with only a board.
 
     def files(self) -> list[Path]:
         """All files that a conversion can change, without the settings of the project."""
@@ -129,12 +129,19 @@ def _open_error(files: list[Path]) -> InputError:
 
 
 def _read(project: Project, shared: tuple[str, ...]) -> Content:
-    with open_schematic(project) as opened:
-        if opened.source.in_window:
-            raise _open_error([project.schematic])
-        sheets = sorted(schematic_files(project, opened.api))
-        tables = _library_rows(opened.api)
-        netlist = read_netlist(opened.api)
+    sheets, netlist = [], None
+    if project.schematic.is_file():
+        with open_schematic(project) as opened:
+            if opened.source.in_window:
+                raise _open_error([project.schematic])
+            sheets = sorted(schematic_files(project, opened.api))
+            tables = _library_rows(opened.api)
+            netlist = read_netlist(opened.api)
+    else:
+        with open_board(project) as opened:
+            if opened.source.in_window:
+                raise _open_error([project.board])
+            tables = _library_rows(opened.api)
     folder = project.folder.resolve()
     outside = [str(sheet) for sheet in sheets if _is_shared(sheet, folder)]
     if outside:
@@ -179,12 +186,12 @@ def _is_shared(path: Path, folder: Path) -> bool:
     return any((place / ".git").exists() for place in between if place != folder)
 
 
-def _library_rows(schematic: Any) -> list[Any]:
+def _library_rows(document: Any) -> list[Any]:
     """The rows of the library tables of the project, with the full paths."""
     from kipy.kicad import KiCad
     from kipy.proto.common.types.library_types_pb2 import LibraryTableScope, LibraryType
 
-    kicad = KiCad.from_client(schematic.client)
+    kicad = KiCad.from_client(document.client)
     rows = []
     for kind in (LibraryType.LT_SYMBOL, LibraryType.LT_FOOTPRINT, LibraryType.LT_DESIGN_BLOCK):
         table = kicad.get_library_table(kind, LibraryTableScope.LTS_PROJECT, substituted=True)
@@ -232,6 +239,8 @@ def _check(project: Project, content: Content, old: list[Path]) -> None:
     wrong = [file.name for file in old if is_old(file)]
     if wrong:
         raise KicadError(f"KiCad did not convert: {', '.join(wrong[:10])}.")
+    if content.netlist is None:
+        return
     with open_schematic(project) as opened:
         netlist = read_netlist(opened.api)
     different = [

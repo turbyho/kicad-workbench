@@ -62,10 +62,7 @@ def drawing_sheet_of(schematic: Any, sheet: Any) -> DrawingSheet:
 
 def read_drawing_sheet(svg: str, without: str) -> DrawingSheet:
     """The places of the drawing sheet from the plots of a sheet with it and without it."""
-    root = _parse(svg)
-    view = [float(value) for value in root.get("viewBox", "").split()]
-    if len(view) != 4:
-        raise KicadError("The SVG file of KiCad has no size.")
+    root, view = _parse(svg), view_of(svg)
     drawn = Counter(_outlines(root)) - Counter(_outlines(_parse(without)))
     boxes, frames = [], []
     for points in drawn:
@@ -81,6 +78,14 @@ def read_drawing_sheet(svg: str, without: str) -> DrawingSheet:
     inside = [_common(box, frame) for box in boxes if box not in frames and _in(box, frame)]
     areas = [box for box in _joined(inside) if min(box[2] - box[0], box[3] - box[1]) > _THIN]
     return DrawingSheet(frame, tuple(sorted(areas, key=_area, reverse=True)))
+
+
+def view_of(svg: str) -> tuple[float, float, float, float]:
+    """The left and the top edge, the width and the height of a plot."""
+    view = [float(value) for value in _parse(svg).get("viewBox", "").split()]
+    if len(view) != 4:
+        raise KicadError("The SVG file of KiCad has no size.")
+    return view[0], view[1], view[2], view[3]
 
 
 def _parse(svg: str) -> ET.Element:

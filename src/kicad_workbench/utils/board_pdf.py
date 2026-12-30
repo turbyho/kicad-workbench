@@ -3,6 +3,7 @@
 KiCad makes them from a copy of the board with a new fill of the zones, as the files for the
 fabrication. An assembly drawing has the fabrication layer of one side: the bodies, the references
 and the pads of the components. A footprint can have no reference there, thus the copy gets it.
+KiCad puts a drawing into the middle of its page. The scale keeps it away from the title block.
 """
 
 import tempfile
@@ -12,6 +13,7 @@ from typing import Any
 
 from .board_edit import commit
 from .documents import Project
+from .drawing_sheet import Box, read_drawing_sheet, view_of
 from .exports import is_dnp, pages_of
 from .routing import fill_zones
 from .schematic_reader import natural_key
@@ -19,6 +21,8 @@ from .session import KicadError, OpenDocument, copy_of
 from .variants import check_variant
 
 LARGEST = 1_000_000  # The largest size of an added reference, in nanometers.
+PART_OF_PAGE = 0.8  # The largest part of the page for a drawing: the value of KiCad.
+MARGIN = 2  # Between a drawing and the title block, in mm.
 
 
 @dataclass(frozen=True)
@@ -42,11 +46,47 @@ class Drawing:
 @dataclass(frozen=True)
 class BoardPdf:
     """The drawings of the sides that have components, and the PDF file with one page for each
-    layer of "layers"."""
+    layer of "layers". covered: the title block hides a part of the board in this file."""
 
     drawings: dict[str, Drawing]
     data: bytes
     layers: list[str]
+    covered: bool
+
+
+@dataclass(frozen=True)
+class Page:
+    """The size of the page, the areas of its title block, and the box of the board on it, in mm."""
+
+    width: float
+    height: float
+    taken: tuple[Box, ...]
+    board: Box
+
+    def covered(self) -> bool:
+        left, top, right, bottom = self.board
+        return any(
+            left < area[2] and right > area[0] and top < area[3] and bottom > area[1]
+            for area in self.taken
+        )
+
+    def scale(self) -> float:
+        """The largest scale of a drawing in the middle of the page that is not below the title
+        block."""
+        left, top, right, bottom = self.board
+        width, height = max(right - left, 0.1) / 2, max(bottom - top, 0.1) / 2
+        x, y = self.width / 2, self.height / 2
+        scale = PART_OF_PAGE * min(x / width, y / height)
+        for area in self.taken:
+            # The drawing needs a free side of the area: on its left, its right, above or below it.
+            sides = max(
+                (max(area[0] - x, x - area[2]) - MARGIN) / width,
+                (max(area[1] - y, y - area[3]) - MARGIN) / height,
+            )
+            if sides > 0:  # An area in the middle of the page has no free side.
+                scale = min(scale, sides)
+        # With exactly 1, KiCad does not put the drawing into the middle.
+        return 0.999 if abs(scale - 1) < 0.001 else scale
 
 
 def make_board_pdf(project: Project, opened: OpenDocument, variant: str) -> BoardPdf:
@@ -62,7 +102,7 @@ def make_board_pdf(project: Project, opened: OpenDocument, variant: str) -> Boar
         tempfile.TemporaryDirectory(prefix="kicad-workbench-") as folder,
     ):
         fill_zones(board)
-        layers = layers_to_show(board)
+        layers, page = layers_to_show(board), read_page(board, Path(folder))
         data = _plot(board, Path(folder), variant, layers)
         # After the layers: a reference that goes to the fabrication layer leaves the silkscreen.
         added = _add_references(board)
@@ -75,13 +115,40 @@ def make_board_pdf(project: Project, opened: OpenDocument, variant: str) -> Boar
             parts = [item for item in placed if _is_component(item)]
             if parts:
                 drawings[side] = Drawing(
-                    data=_plot(board, Path(folder), variant, [fab], drawing=side),
+                    data=_plot(board, Path(folder), variant, [fab], side, page.scale()),
                     components=len(parts),
                     added=[_name(item) for item in parts if item.id.value in added],
                     dnp=[_name(item) for item in placed if is_dnp(item, variant)],
                 )
         names = [board.get_layer_name(layer) for layer in layers]
-    return BoardPdf(drawings, data, names)
+    return BoardPdf(drawings, data, names, page.covered())
+
+
+def read_page(board: Any, folder: Path) -> Page:
+    """The page of a board from three plots of KiCad: with the drawing sheet, without it, and with
+    a page that has the size of the board.
+
+    Raises:
+        KicadError: KiCad did not plot the board.
+    """
+    from kipy.board_jobs import PlotSettings
+    from kipy.proto.board.board_types_pb2 import BoardLayer
+
+    def plot(sheet: bool, fit: bool = False) -> str:
+        settings, file = PlotSettings(), folder / "page.svg"
+        settings.layers = [BoardLayer.BL_Edge_Cuts]
+        settings.proto.scale, settings.proto.plot_drawing_sheet = 1, sheet
+        file.unlink(missing_ok=True)
+        result = board.export_svg(str(file), settings, fit_page_to_board=fit)
+        if not result.succeeded or not file.is_file():
+            raise KicadError(f"KiCad did not plot the board: {result.message.strip()}")
+        return file.read_text(encoding="utf-8")
+
+    with_sheet = plot(True)
+    _, _, width, height = view_of(with_sheet)
+    left, top, board_width, board_height = view_of(plot(False, fit=True))
+    taken = read_drawing_sheet(with_sheet, plot(False)).taken
+    return Page(width, height, taken, (left, top, left + board_width, top + board_height))
 
 
 def _sides() -> tuple[tuple[str, Any, Any], ...]:
@@ -148,9 +215,16 @@ def _place_reference(footprint: Any, layer: Any) -> None:
     style.mirrored = footprint.layer != _sides()[0][1]
 
 
-def _plot(board: Any, folder: Path, variant: str, layers: list[Any], drawing: str = "") -> bytes:
-    """One page for each layer, with the outline. A drawing fills its page, and the drawing of the
-    back is the view on the back. The layers have the scale 1:1 and the view from the front."""
+def _plot(
+    board: Any,
+    folder: Path,
+    variant: str,
+    layers: list[Any],
+    drawing: str = "",
+    scale: float = 1,
+) -> bytes:
+    """One page for each layer, with the outline. The drawing of the back is the view on the back. The
+    layers have the view from the front."""
     from kipy.board_jobs import PlotSettings
     from kipy.proto.board.board_jobs_pb2 import (
         BJPM_EACH_LAYER_OWN_PAGE,
@@ -164,7 +238,7 @@ def _plot(board: Any, folder: Path, variant: str, layers: list[Any], drawing: st
     settings.common_layers = [BoardLayer.BL_Edge_Cuts]
     job = settings.proto
     job.variant = variant
-    job.scale = 0 if drawing else 1  # 0: KiCad selects the scale for the page.
+    job.scale = scale
     job.mirror = drawing == "back"
     job.black_and_white = bool(drawing)
     job.sketch_pads_on_fab_layers = bool(drawing)

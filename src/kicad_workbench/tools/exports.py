@@ -166,6 +166,12 @@ def _board_pdf(project: str, folder: str, variant: str) -> str:
     parts.append(
         f"Layers in the scale 1:1, seen from the front, one page for each: {', '.join(made.layers)}."
     )
+    if made.covered:
+        parts.append(
+            "⚠️ In the file of the layers, the title block hides a part of the board, because the board is there "
+            "on its page. The assembly drawings and the board are correct. When the user needs the file, the user "
+            "can move the board on the page or select a larger page in KiCad."
+        )
     return "\n\n".join(parts)
 
 

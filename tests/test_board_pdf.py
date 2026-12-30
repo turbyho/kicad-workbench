@@ -10,6 +10,7 @@ from kipy.board_types import BoardText, FootprintInstance, Pad  # noqa: E402
 from kipy.proto.board.board_types_pb2 import BoardLayer as Layer  # noqa: E402
 
 from kicad_workbench.utils.board_pdf import (  # noqa: E402
+    Page,
     _add_references,
     has_reference,
     layers_to_show,
@@ -94,3 +95,36 @@ def test_only_a_component_with_no_reference_gets_one():
     )
     assert second.text.attributes.angle == 90 and second.text.attributes.mirrored
     assert second.text.attributes.size.x == 0.35 * MM
+
+
+TITLE = (179, 165, 287, 200)  # The title block of KiCad on a page A4.
+
+
+@pytest.mark.parametrize(
+    ("size", "scale"),
+    [
+        ((50, 70), 58 / 35),  # Above the title block: it starts 60 mm below the middle.
+        ((20, 90), 0.8 * 210 / 90),  # On its left side: the full size of KiCad.
+        ((100, 40), 0.8 * 297 / 100),  # A low board does not come down to the title block.
+        ((400, 300), 58 / 150),
+        ((10, 116), 0.8 * 210 / 116),
+    ],
+)
+def test_a_drawing_does_not_come_to_the_title_block(size, scale):
+    page = Page(297, 210, (TITLE,), (0, 0, *size))
+    assert page.scale() == pytest.approx(scale)
+    width, height = (value * page.scale() / 2 for value in size)
+    assert 148.5 + width <= TITLE[0] or 105 + height <= TITLE[1]
+
+
+def test_the_scale_with_other_drawing_sheets():
+    board = (0, 0, 50, 70)
+    assert Page(297, 210, (), board).scale() == pytest.approx(2.4)
+    assert Page(297, 210, ((100, 80, 200, 130),), board).scale() == pytest.approx(2.4)
+    assert Page(297, 210, ((10, 10, 287, 40),), board).scale() == pytest.approx(63 / 35)
+    assert Page(297, 210, (TITLE,), (0, 0, 60, 116)).scale() == 0.999  # Not 1: see Page.scale.
+
+
+def test_the_title_block_hides_a_part_of_the_board():
+    assert Page(297, 210, (TITLE,), (100, 100, 180, 170)).covered()
+    assert not Page(297, 210, (TITLE,), (100, 100, 178, 170)).covered()

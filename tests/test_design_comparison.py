@@ -85,8 +85,35 @@ def test_new_ids_and_an_other_order_are_no_change():
 
 
 def test_the_net_of_a_pad_is_a_change():
-    found = compare_states(state(a=part()), state(a=part(pads=("GND", "+5V"))))
-    assert found.components == {"R1": ["other pads"]}
+    stays = track("VCC")
+    found = compare_states(state(a=part(), b=stays), state(a=part(pads=("GND", "+5V")), b=stays))
+    assert found.components == {"R1": ["net of pad 2: VCC → +5V"]}
+    assert found.renamed == []
+
+
+def test_a_net_with_only_an_other_name_changes_no_item():
+    old = state(a=part(), b=track("VCC"), c=track("GND"))
+    new = state(a=part(pads=("GND", "+3V3")), b=track("+3V3"), c=track("GND"), d=track("+3V3", 9))
+    found = compare_states(old, new)
+    assert found.renamed == [("VCC", "+3V3")]
+    assert not found.components
+    (change,) = found.copper
+    assert (change.net, change.gone, change.new) == ("+3V3", {}, {"track": 1})
+
+
+def test_two_nets_that_become_one_are_not_renamed():
+    old = state(a=track("A"), b=track("B"))
+    assert compare_states(old, state(a=track("C"), b=track("C"))).renamed == []
+
+
+def test_the_data_of_the_symbols_are_one_entry():
+    one, two = part(), part()
+    two[1]["symbol_sheet_name"] = "/"
+    two[1]["definition"]["items"][0]["symbol_pin"] = {"name": "A_1"}
+    found = compare_states(state(a=one), state(a=two))
+    assert not found.components
+    (text,) = found.others
+    assert text.startswith("data of the symbols on 1 footprint (sheet name, pin names): the update")
 
 
 def test_a_moved_footprint_has_one_text():

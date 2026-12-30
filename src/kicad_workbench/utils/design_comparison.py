@@ -16,18 +16,20 @@ import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
 from .board_reader import number, title_values
+from .counts import count_of
 from .custom_rules import rules_text
 from .design_rules import DesignRules, read_rules
 from .documents import Project, find_any_project
 from .net_names import shown_name
 from .schematic_reader import Netlist, natural_key, read_netlist
 from .session import OpenDocument, open_board, open_schematic, open_server
+from .variants import variants_of
 
 LIMIT = 120  # Seconds for one run of git.
 NM = 1_000_000
@@ -41,6 +43,16 @@ BLOBS = {
     "symbol_path": "symbol of the schematic",
     "symbol_units": "units of the symbol",
 }
+# What a footprint knows about its symbol. The board itself does not use it.
+SYMBOL_DATA = {
+    "symbol_sheet_name": "sheet name",
+    "symbol_sheet_filename": "sheet file",
+    "symbol_footprint_filters": "footprint filters",
+    "units of the symbol": "units",
+    "pins of the symbol": "pin names",
+}
+PAD_NET = "net of pad "
+NET_PATHS = ("net.name", "copper_settings.net.name")
 PinKey = tuple[str, str]
 Values = dict[str, Any]
 
@@ -259,6 +271,12 @@ def read_item(type_name: str, message: dict[str, Any], sheet: str = "") -> Item:
                     add_field(inner)
                     continue
                 kind = inner.get("@type", "").rpartition(".")[2]
+                if kind == "Pad":
+                    pad = inner.get("number", "")
+                    if pin := inner.pop("symbol_pin", None):
+                        parts["pins of the symbol"].append(_dump([pad, pin]))
+                    if net := inner.pop("net", {}).get("name"):
+                        values[f"{PAD_NET}{pad}"] = net
                 # The order of the parts is not stable.
                 parts[PARTS.get(kind, "graphics or texts")].append(_dump(part))
         elif path == "items" and type_name == "Group":
@@ -266,7 +284,8 @@ def read_item(type_name: str, message: dict[str, Any], sheet: str = "") -> Item:
         elif isinstance(data, list) and all(isinstance(part, dict) for part in data):
             for index, part in enumerate(data):
                 if path.rpartition(".")[2] == "variants" and "name" in part:
-                    rest = {key: value for key, value in part.items() if key != "name"}
+                    # The description is a setting of the design, and each item repeats it.
+                    rest = {k: v for k, v in part.items() if k not in ("name", "description")}
                     walk(rest, f"variant {part['name']},")
                 else:
                     walk(part, f"{path} {part.get('name') or index + 1}")
@@ -291,6 +310,10 @@ def _settings(**messages: Any) -> dict[str, Values]:
     }
 
 
+def _variants(document: Any) -> Values:
+    return {name: text or "no description" for name, text in variants_of(document).items()}
+
+
 def read_schematic(opened: OpenDocument) -> State:
     """The state of an open schematic."""
     schematic = opened.api
@@ -303,6 +326,7 @@ def read_schematic(opened: OpenDocument) -> State:
             items[f"{place} {item.id.value}"] = read_item(type(item).__name__, message, name)
     settings = _settings(page=schematic.get_page_settings().proto)
     settings["title block"] = title_values(schematic.get_title_block())
+    settings["variants"] = _variants(schematic)
     return State(items, settings, netlist=read_netlist(schematic))
 
 
@@ -326,6 +350,7 @@ def read_board(opened: OpenDocument, project: Project) -> State:
         severities[check.get("rule_type", "other checks")].append(check.get("severity", ""))
     settings["design rules"] = read_item("", rules | {"severity": dict(severities)}).values
     settings["title block"] = title_values(board.get_title_block_info())
+    settings["variants"] = _variants(board)
     settings["custom rules"] = {"": rules_text(project)}
     layers = {BoardLayer.Name(x): board.get_layer_name(x) for x in board.get_enabled_layers()}
     settings["name of the layer"] = layers
@@ -427,18 +452,94 @@ def compare_states(old: State, new: State) -> Comparison:
             result.general.append("Custom rules: other text")
         else:
             result.general += [f"{title.capitalize()}, {text}" for text in texts]
-    gone = {key: item for key, item in old.items.items() if key not in new.items}
-    made = {key: item for key, item in new.items.items() if key not in old.items}
+    olds, news, about_symbols = _without_symbol_data(old.items, new.items)
+    names = _renamed_nets(olds, news)
+    olds = {key: _with_nets(item, names) for key, item in olds.items()}
+    gone = {key: item for key, item in olds.items() if key not in news}
+    made = {key: item for key, item in news.items() if key not in olds}
     _drop_equal(gone, made)
     pairs = [
-        (item, new.items[key])
-        for key, item in old.items.items()
-        if key in new.items and not item.same_as(new.items[key])
+        (item, news[key])
+        for key, item in olds.items()
+        if key in news and not item.same_as(news[key])
     ]
+    result.renamed = [(shown_name(one), shown_name(two)) for one, two in names.items()]
     _components(result, gone, made, pairs, layers)
     _copper(result, gone, made, pairs, layers)
     _others(result, gone, made, pairs, layers)
+    result.others += about_symbols
     return result
+
+
+def _without_symbol_data(
+    old: dict[str, Item], new: dict[str, Item]
+) -> tuple[dict[str, Item], dict[str, Item], list[str]]:
+    """The items with no data about the symbols of footprints, and one text about these data.
+
+    The update of a board from its schematic writes them for all footprints: they would hide the
+    changes of the board.
+    """
+
+    def plain(item: Item) -> Item:
+        if item.type != "FootprintInstance":
+            return item
+        values, blobs = (
+            {key: value for key, value in part.items() if key not in SYMBOL_DATA}
+            for part in (item.values, item.blobs)
+        )
+        return replace(item, values=values, blobs=blobs)
+
+    count, kinds = 0, set()
+    for key, one in old.items():
+        two = new.get(key)
+        if two is None or one.type != "FootprintInstance":
+            continue
+        data = [item.values | item.blobs for item in (one, two)]
+        found = {
+            name for path, name in SYMBOL_DATA.items() if data[0].get(path) != data[1].get(path)
+        }
+        count += bool(found)
+        kinds |= found
+    texts = []
+    if count:
+        names = ", ".join(name for name in SYMBOL_DATA.values() if name in kinds)
+        texts.append(
+            f"data of the symbols on {count_of(count, 'footprint')} ({names}): the update from the "
+            "schematic writes them, and they change nothing on the board"
+        )
+    return *({key: plain(item) for key, item in side.items()} for side in (old, new)), texts
+
+
+def _nets(item: Item) -> Iterator[tuple[str, str]]:
+    """The paths and the names of the nets of an item."""
+    for path, value in item.values.items():
+        if value and (path in NET_PATHS or path.startswith(PAD_NET)):
+            yield path, value
+
+
+def _renamed_nets(old: dict[str, Item], new: dict[str, Item]) -> dict[str, str]:
+    """The new names of the nets that have only an other name: all items of the net have it."""
+    before, after = (
+        {net for item in side.values() for _, net in _nets(item)} for side in (old, new)
+    )
+    found = defaultdict(set)
+    for key, item in old.items():
+        if key in new:
+            for path, net in _nets(item):
+                if other := new[key].values.get(path):
+                    found[net].add(other)
+    names = {net: min(others) for net, others in found.items() if len(others) == 1}
+    counts = Counter(names.values())
+    return {
+        one: two
+        for one, two in sorted(names.items(), key=lambda pair: natural_key(pair[0]))
+        if one not in after and two not in before and counts[two] == 1
+    }
+
+
+def _with_nets(item: Item, names: dict[str, str]) -> Item:
+    changed = {path: names[net] for path, net in _nets(item) if net in names}
+    return replace(item, values=item.values | changed) if changed else item
 
 
 def _drop_equal(gone: dict[str, Item], made: dict[str, Item]) -> None:
@@ -558,6 +659,8 @@ def _label(path: str) -> str:
     ]
     if path.startswith("field "):
         return path.removeprefix("field ")
+    if path.startswith(PAD_NET):
+        return path
     return " ".join(words[-3:])
 
 
@@ -572,7 +675,7 @@ def _value(path: str, value: Any, other: Any, layers: dict[str, str]) -> str:
     if isinstance(value, float):
         return f"{value:g}"
     text = str(value)
-    if path.startswith("field "):
+    if path.startswith(("field ", PAD_NET)):
         return text
     # The words of an enumeration ("ZCS_FULL") and the layers ("BL_F_Cu, BL_B_Cu").
     words = [layers.get(word, word) for word in text.split(", ")]

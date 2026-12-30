@@ -197,3 +197,17 @@ async def test_the_answer_names_the_libraries_and_projects_that_stay(kicad):
 
 def project(kicad):
     return project_conversion.Project(kicad.folder, "demo")
+
+
+async def test_a_library_of_an_other_git_repository_keeps_its_format(kicad):
+    (kicad.folder / ".git").mkdir()
+    (kicad.folder / "libs/.git").write_text("gitdir: ../.git/modules/libs")
+    text = await tool(str(kicad.folder))
+    assert kicad.log == ["save", "pcb"]
+    assert "✅" in text and text.count("in an other git repository") == 2
+    kicad.netlists[:] = [Netlist(), Netlist()]
+    assert "no library no" in await tool(str(kicad.folder), ["no"])
+    kicad.netlists[:] = [Netlist(), Netlist()]
+    next(kicad.folder.glob("*.zip")).unlink()  # The name has the time in seconds.
+    assert "✅" in await tool(str(kicad.folder), ["lib"])
+    assert kicad.log == ["save", "pcb", "sym", "fp"]

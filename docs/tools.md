@@ -31,7 +31,7 @@ The tools of version 1.0, which is in development. A name with "?" is optional.
 | `set_page_format(project, page_format, orientation?, width?, height?, sheet?)` | Give a sheet an other page format. A page that is too small for the drawing is refused |
 | `check_symbol_fields(project, start?)` | The components whose Value or MPN changed after the last confirmation of the user |
 | `create_project(folder, name)` | Make a new project with an empty schematic, with the default settings of KiCad |
-| `convert_project(project)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
+| `convert_project(project, shared_libraries?)` | Convert a project of KiCad 10 or older to the format of KiCad 11 |
 | `get_board_info(project)` | The size, the layers, the stackup, the numbers of the items, the minimum rules and the title block of the board |
 | `list_footprints(project, match?, start?)` | The footprints with their side, position, rotation and marks (locked, DNP, not in BOM and others) |
 | `get_footprint(project, reference)` | The fields of one footprint, and its pads with their nets and positions |
@@ -69,6 +69,8 @@ The tools of version 1.0, which is in development. A name with "?" is optional.
 | `search_library(project, query, kind?, library?, start?)` | The symbols or the footprints of all libraries whose name, description or keywords have all words |
 | `get_library_symbol(project, lib_id, picture?)` | One symbol: its fields, its pins, a picture, and its pins against the pads of its footprint |
 | `get_library_footprint(project, lib_id, picture?)` | One footprint: its pads, its 3D models and a picture |
+| `list_libraries(project, kind?)` | The libraries of a project with their paths, the number of their items, and their state |
+| `change_library_table(project, kind?, add?, remove?)` | Add a library to the table of a project, make a new empty library, or remove a library from the table |
 | `copy_to_project_library(project, lib_id, library, kind?, name?)` | Copy a symbol (with its parents) or a footprint into a library of the project |
 | `change_library_items(project, library, kind?, remove?, rename?)` | Remove items from a library of the project, or give them a new name |
 | `create_symbol(project, library, name, reference, pins, description, …)` | Draw a new symbol from the datasheet of a part |

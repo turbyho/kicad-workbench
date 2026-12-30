@@ -30,6 +30,7 @@ from ..utils.library_reader import (
     symbol_of,
     table_rows,
 )
+from ..utils.library_table import change_table, read_table
 from ..utils.schematic_reader import natural_key
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
@@ -395,3 +396,72 @@ async def change_library_items(
         return await asyncio.to_thread(change)
     except Exception as error:
         return error_answer(error, "Error changing the library")
+
+
+def _table_text(project: Project, kind: Kind) -> str:
+    rows, others = read_table(project, kind)
+    lines = [[row.nickname, row.uri, str(row.items), row.state] for row in rows]
+    text = f"{count_of(len(rows), f'{kind} library', f'{kind} libraries')} of the project."
+    if rows:
+        text += f"\n\n{table(['Name', 'Path', 'Items', 'State'], lines)}"
+    return f"{text}\n\nLibraries of the global table: {len(others)}."
+
+
+@mcp.tool(output_schema=None)
+async def list_libraries(project: str, kind: Literal["symbol", "footprint"] = "symbol") -> str:
+    """List the libraries in the library table of a project, with their paths and their state.
+
+    Args:
+        project: The project folder, or a file of the project.
+        kind: "symbol" or "footprint".
+    """
+
+    def read() -> str:
+        found = find_any_project(project)
+        return f"# {found.name}\n\n{_table_text(found, kind)}"
+
+    try:
+        return await asyncio.to_thread(read)
+    except Exception as error:
+        return error_answer(error, "Error reading the library table")
+
+
+@mcp.tool(output_schema=None)
+async def change_library_table(
+    project: str,
+    kind: Literal["symbol", "footprint"] = "symbol",
+    add: dict[str, str] | None = None,
+    remove: list[str] | None = None,
+) -> str:
+    """Add a library to the library table of a project, make a new empty library, or remove a
+    library from the table.
+
+    Args:
+        project: The project folder, or a file of the project.
+        kind: "symbol" or "footprint".
+        add: The paths by the names, for example {"parts": "lib/parts.kicad_sym"} or, for
+            footprints, {"parts": "lib/parts.pretty"}. A relative path starts at the project
+            folder. A path that does not exist gives a new library.
+        remove: The names. The files stay on the disk.
+    """
+
+    def change() -> str:
+        found, new, gone = find_any_project(project), dict(add or {}), list(remove or ())
+        used = {name: users_of(found, kind, name) for name in gone if name not in new}
+        made, notes = change_table(found, kind, new, gone)
+        parts = ["✅ Changed the library table."]
+        if made:
+            parts.append(f"New empty libraries: {', '.join(f'`{path}`' for path in made)}")
+        parts += notes
+        for name, items in used.items():
+            if references := sorted({x for one in items.values() for x in one}, key=natural_key):
+                parts.append(
+                    f"⚠️ These components have an item of the library {name}, which KiCad cannot "
+                    f"find now: {some_of(references, 20)}."
+                )
+        return "\n\n".join([f"# {found.name}", *parts, _table_text(found, kind)])
+
+    try:
+        return await asyncio.to_thread(change)
+    except Exception as error:
+        return error_answer(error, "Error changing the library table")

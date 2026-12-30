@@ -18,10 +18,10 @@ NAMES = {
 }
 
 
-def _convert(path: str) -> tuple[Project, Conversion]:
+def _convert(path: str, shared: list[str]) -> tuple[Project, Conversion]:
     project = find_project(path)
     with one_change(project):
-        return project, project_conversion.convert_project(project)
+        return project, project_conversion.convert_project(project, tuple(shared))
 
 
 def _answer(project: Project, result: Conversion) -> str:
@@ -60,7 +60,7 @@ def _answer(project: Project, result: Conversion) -> str:
 
 
 @mcp.tool(output_schema=None)
-async def convert_project(project: str) -> str:
+async def convert_project(project: str, shared_libraries: list[str] | None = None) -> str:
     """Convert a full project of KiCad 10 or older to KiCad 11. KiCad 10 cannot open it after that.
 
     Call it only when the user said that the project moves to KiCad 11. Who needs the two versions
@@ -70,9 +70,11 @@ async def convert_project(project: str) -> str:
 
     Args:
         project: The project folder, or a file of the project.
+        shared_libraries: The names of libraries in a git submodule that move to KiCad 11 too.
+            Ask the user: other projects can use them. Default: they keep their format.
     """
     try:
-        found, result = await asyncio.to_thread(_convert, project)
+        found, result = await asyncio.to_thread(_convert, project, shared_libraries or [])
         return f"# {found.name}\n\n{_answer(found, result)}"
     except Exception as error:
         return error_answer(error, "Error converting the project")

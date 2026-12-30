@@ -78,8 +78,11 @@ def is_old(file: Path) -> bool:
     return format_of(file) <= KICAD_10_FORMATS[file.suffix]
 
 
-def convert_project(project: Project) -> Conversion:
+def convert_project(project: Project, shared: tuple[str, ...] = ()) -> Conversion:
     """Convert the schematic, the board and the project libraries, all or nothing.
+
+    shared: the names of the libraries to convert although they are in an other git repository (a
+    submodule). An other project can use them with KiCad 10. KiCad 11 can read the old format.
 
     Raises:
         InputError: A window has the project open, or a sheet file is outside the project.
@@ -87,7 +90,7 @@ def convert_project(project: Project) -> Conversion:
             nets after the conversion. The project has its files from before again.
     """
     _check_closed(project)
-    content = _read(project)
+    content = _read(project, shared)
     old = [file for file in content.files() if is_old(file)]
     if not old:
         return Conversion(left=content.left)
@@ -125,7 +128,7 @@ def _open_error(files: list[Path]) -> InputError:
     )
 
 
-def _read(project: Project) -> Content:
+def _read(project: Project, shared: tuple[str, ...]) -> Content:
     with open_schematic(project) as opened:
         if opened.source.in_window:
             raise _open_error([project.schematic])
@@ -134,12 +137,17 @@ def _read(project: Project) -> Content:
         tables = _library_rows(opened.api)
         netlist = read_netlist(opened.api)
     folder = project.folder.resolve()
-    outside = [str(sheet) for sheet in sheets if not sheet.is_relative_to(folder)]
+    outside = [str(sheet) for sheet in sheets if _is_shared(sheet, folder)]
     if outside:
         raise InputError(
-            f"The project uses sheet files outside its folder: {', '.join(outside)}. An other "
+            f"The project uses sheet files outside its folder or its git repository: "
+            f"{', '.join(outside)}. An other "
             "project can use them too, thus the tool does not convert them. The user opens the "
             "schematic in KiCad 11 and saves it. The tool changed nothing."
+        )
+    if unknown := set(shared) - {row.nickname for row in tables}:
+        raise InputError(
+            f"The project tables have no library {', '.join(sorted(unknown))}. Nothing changed."
         )
     libraries, left = [], []
     for row in tables:
@@ -150,10 +158,26 @@ def _read(project: Project) -> Content:
             left.append(f"{row.nickname}: outside the project folder ({row.uri})")
         elif not path.exists():
             left.append(f"{row.nickname}: the library is not there ({row.uri})")
+        elif _is_shared(path, folder) and row.nickname not in shared:
+            found = Library(row.nickname, path)
+            if any(is_old(file) for file in found.files()):
+                left.append(
+                    f"{row.nickname}: in an other git repository, thus other projects can use it "
+                    f"({row.uri}). KiCad 11 reads the old format, but the tools cannot change the "
+                    "library"
+                )
         else:
             libraries.append(Library(row.nickname, path))
     board = project.folder / f"{project.name}.kicad_pcb"
     return Content(sheets, [board] if board.is_file() else [], libraries, left, netlist)
+
+
+def _is_shared(path: Path, folder: Path) -> bool:
+    """True for a path outside the project folder, or in an other git repository below it."""
+    if not path.is_relative_to(folder):
+        return True
+    between = [place for place in (path, *path.parents) if place.is_relative_to(folder)]
+    return any((place / ".git").exists() for place in between if place != folder)
 
 
 def _library_rows(schematic: Any) -> list[Any]:

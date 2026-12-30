@@ -230,8 +230,8 @@ def target_of(
         path = project.folder / f"{library}{SUFFIX[kind]}"
         if path.exists():
             raise InputError(
-                f"{path} is there, but the library table of the project does not have it. Ask the "
-                "user to add it (Preferences, Manage Libraries), or give an other name."
+                f"{path} is there, but the library table of the project does not have it. "
+                "change_library_table adds it. Or give an other name."
             )
     else:
         path = Path(row.uri)
@@ -351,16 +351,17 @@ def save_copy(kicad: Any, kind: Kind, source: str, new: str, overwrite: bool = F
     kicad.close_document(item.document)
 
 
-def publish(project: Project, target: Target) -> list[str]:
+def publish(project: Project, target: Target, uri: str = "") -> list[str]:
     """Give a new library its row in the project table, and let an open window read the library.
 
     A window keeps the tables in its memory. Thus the row goes through a window that is open.
+    uri: the path for the row. Default: the library is in the project folder.
     """
     from kipy.errors import KiCadError
     from kipy.proto.common.types.library_types_pb2 import LibraryTableScope
 
     own, other = ("schematic", "board") if target.kind == "symbol" else ("board", "schematic")
-    uri = "${KIPRJMOD}/" + target.path.name
+    uri = uri or "${KIPRJMOD}/" + target.path.name
     with open_window(project, own) as window, open_window(project, other) as second:
         if target.is_new:
             if table := window or second:

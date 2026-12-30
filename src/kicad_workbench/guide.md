@@ -240,6 +240,9 @@ name of the old part can be wrong after the change.
 
 ## Libraries
 
+- `list_libraries` shows the library table of the project. `change_library_table` adds a library that is on
+  the disk (also in a git submodule), makes a new empty library in any folder of the project, and removes a
+  row. A removed row does not delete files.
 - A derived symbol is copied with its parents: KiCad cannot load the library without them.
 - The tools refuse a library that has an item open in the symbol editor or the footprint editor.
 - `create_symbol` draws a rectangle with the pins on its sides, on the grid of 2.54 mm. A part with many
@@ -262,4 +265,7 @@ name of the old part can be wrong after the change.
   all or nothing. To go back, the user unpacks the ZIP file into the project folder.
 - It does not convert libraries outside of the project folder, old libraries (.lib, .mod) and design
   blocks. KiCad 11 reads the old libraries.
+- A library in an other git repository below the project (a submodule) keeps its format, because other
+  projects can use it. KiCad 11 reads it, but the tools cannot change it. When the user wants the library in
+  KiCad 11 too, give its name in shared_libraries, then make a commit in the submodule.
 - After the conversion, the zones need a new fill (`fill_zones`).

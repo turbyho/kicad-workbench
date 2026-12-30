@@ -12,7 +12,6 @@ an error leaves the tables of the user as they were. The path of each change:
 import functools
 import re
 import tempfile
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -39,19 +38,20 @@ from .library_reader import (
 )
 from .schematic_edit import check_format
 from .session import KicadError, edited_library_items, open_server, open_window
+from .shared_lock import SharedLock
 
 DRAFT = "kicad_workbench_draft"
 # The characters that a file name or a library ID cannot have.
 _BAD = re.compile(r'[\\/:*?"<>|{}$\x00-\x1f]|^\s|\s$|^$')
 
-_one_change = threading.Lock()
+_one_change = SharedLock("libraries")
 
 Item = Symbol | LibraryFootprint
 
 
 def one_at_a_time[**P, R](function: Callable[P, R]) -> Callable[P, R]:
-    """An agent can call two tools at the same time, and a library is one file: the second change
-    waits for the first one."""
+    """An agent can call two tools at the same time, also from two sessions, and a library is one
+    file: the second change waits for the first one."""
 
     @functools.wraps(function)
     def wait(*args: P.args, **kwargs: P.kwargs) -> R:

@@ -2,13 +2,13 @@
 
 import os
 import threading
-from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import InputError
+from .shared_lock import SharedLock
 
 if os.name == "posix":
     import fcntl
@@ -32,7 +32,7 @@ class Project:
         return self.folder / f"{self.name}.kicad_pcb"
 
 
-_changes: defaultdict[Project, threading.RLock] = defaultdict(threading.RLock)
+_changes: dict[Project, SharedLock] = {}
 _changes_guard = threading.Lock()
 
 
@@ -40,12 +40,13 @@ _changes_guard = threading.Lock()
 def one_change(project: Project) -> Iterator[None]:
     """Let one change of a project wait for the end of the other one.
 
-    An agent can call two tools at the same time. With no window, each call has its own KiCad: it
-    reads the files, changes them in its memory and saves them, thus the second save would remove the
-    first change. The schematic and the board have one lock, because the two write the project file.
+    An agent can call two tools at the same time, and two sessions have a server each. With no
+    window, each call has its own KiCad: it reads the files, changes them in its memory and saves
+    them, thus the second save would remove the first change. The schematic and the board have one
+    lock, because the two write the project file.
     """
     with _changes_guard:
-        lock = _changes[project]
+        lock = _changes.setdefault(project, SharedLock(f"project {project.folder / project.name}"))
     with lock:
         yield
 

@@ -10,3 +10,6 @@ fastmcp>=3.2,<4
 pydantic>=2.0.0
 packaging>=22
 resvg-py>=0.5.0,<0.6
+# The API of KiCad 11: the development build of the KiCad team. An exact version, because its API
+# can change with each build.
+kicad-python-nightly==0.10.1.dev20261229175000407

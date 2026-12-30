@@ -100,7 +100,7 @@ async def test_the_files_have_the_layers_of_a_manufacturer_and_one_zero_point(bo
     text = await tools.export_fabrication("demo")
     archive = tmp_path / "fabrication/demo-gerber.zip"
     with zipfile.ZipFile(io.BytesIO(archive.read_bytes())) as file:
-        assert file.namelist() == [
+        assert sorted(file.namelist()) == [
             "demo-BL_B_Cu.gbr",
             "demo-BL_Edge_Cuts.gbr",
             "demo-BL_F_Cu.gbr",

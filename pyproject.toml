@@ -8,7 +8,7 @@ name = "kicad-workbench"
 # The version is __version__ of the package: one source for the metadata and the
 # release check (version_check.py).
 dynamic = ["version"]
-description = "MCP server that lets an AI agent work with KiCad 11 projects through the API of KiCad"
+description = "MCP server that lets an AI agent design schematics and boards in KiCad 11"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
@@ -39,6 +39,10 @@ dependencies = [
     "packaging>=22",
     # Draws the SVG of KiCad as PNG (view_board). 0.x: the API can change.
     "resvg-py>=0.5.0,<0.6",
+    # The API of KiCad 11. kicad-python has no release for it (0.9.x is for KiCad 10), thus this is the
+    # development build of the KiCad team. One exact version, because its API can change with each
+    # build. Keep requirements.txt the same.
+    "kicad-python-nightly==0.10.1.dev20261229175000407",
 ]
 
 [project.optional-dependencies]
@@ -61,7 +65,8 @@ kicad-workbench = "kicad_workbench.__main__:main"
 
 [project.urls]
 Homepage = "https://github.com/turbyho/kicad-workbench"
-Documentation = "https://github.com/turbyho/kicad-workbench#readme"
+Documentation = "https://github.com/turbyho/kicad-workbench/tree/main/docs"
+Changelog = "https://github.com/turbyho/kicad-workbench/blob/main/CHANGELOG.md"
 Issues = "https://github.com/turbyho/kicad-workbench/issues"
 
 [tool.hatch.version]

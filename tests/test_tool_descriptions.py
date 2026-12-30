@@ -73,7 +73,7 @@ def test_the_texts_name_only_tools_that_are_there(tools):
 
 
 def test_the_documentation_has_each_tool(tools):
-    rows = re.findall(r"^\| `(\w+)\(", (ROOT / "docs/tools.md").read_text(encoding="utf-8"), re.M)
+    rows = re.findall(r"^\| `(\w+)` \|", (ROOT / "docs/tools.md").read_text(encoding="utf-8"), re.M)
     assert sorted(rows) == sorted(tools)
 
 

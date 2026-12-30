@@ -90,7 +90,7 @@ def kicad(tmp_path, monkeypatch):
 
 def state(folder):
     return {
-        str(file.relative_to(folder)): file.read_bytes()
+        file.relative_to(folder).as_posix(): file.read_bytes()
         for file in folder.rglob("*")
         if file.is_file()
     }

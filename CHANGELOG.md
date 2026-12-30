@@ -4,9 +4,42 @@ Each release of KiCad Workbench, with the changes for the user.
 
 ## 1.0.0 (not released yet)
 
-Version 1.0 is for KiCad 11 and has new code. It does not support KiCad 10 and older
-versions: with these versions, use `"kicad-workbench<1"`.
-It needs Python 3.12 or later. It does not need the Python of KiCad (`pcbnew`).
+Version 1.0 is for KiCad 11 and has new code. With version 0.3, an agent read a design and made some
+changes. With version 1.0, it can do the full way from an empty folder to the files for the manufacturer.
+
+### What you must know before you change from 0.3
+
+- **Version 1.0 needs KiCad 11.** It does not work with an installed KiCad 10 or older. With these
+  versions, stay with 0.3: `"kicad-workbench<1"`.
+- **It needs Python 3.12 or later.** It does not need the Python of KiCad (`pcbnew`). Install it into an
+  environment of its own.
+- **It reads an older project, but it does not change it.** `convert_project` converts the project to KiCad
+  11 when you ask for it, and keeps the old files in a ZIP file. KiCad 10 cannot open the project after that.
+- **The tools are different.** The server has 75 tools, and only some of them have the name of a tool of
+  0.3. An instruction for your agent that names the tools must change. See `docs/tools.md`.
+- **These functions are gone:** the search in the parts registry (PartReel), the separate `ipc_*` tools,
+  and the environment variables `KICAD_PYTHON` and `PARTS_REGISTRY_*`.
+
+### New
+
+- **The windows of KiCad stay open.** The agent reads and changes an open schematic or board in its window,
+  also with changes that are not saved. You see the change at once, and you can undo it.
+- **KiCad does the work.** The server uses the API of KiCad 11 and `kicad-cli`. It does not write the
+  schematic and the board files itself. The stackup and the new symbols and footprints are exceptions,
+  because the API cannot do them: the server writes a copy, and KiCad reads and saves it.
+- **Schematic:** the agent draws a schematic, arranges its texts and blocks, makes sheets, replaces a
+  symbol, swaps pins, and updates the symbols from their library. The server compares the netlist before
+  and after the change.
+- **Board:** the outline, the stackup, the design rules and the custom rules, the placement, the routing, the
+  zones, the keepout areas, the ground vias and the texts. KiCad examines new copper on a copy of the
+  board first.
+- **Pictures:** the board with a grid, the numbers of the pads and the names of the nets, the schematic with
+  the positions of its symbols, and the board in 3D.
+- **Libraries:** the agent draws a new symbol or a new footprint from the data of a datasheet, changes
+  it, and adds a 3D model to a component.
+- **Files:** one tool makes the Gerber and drill files and the positions, with a new fill of the zones
+  and a DRC before the export. Other tools make the STEP file and the PDF files.
+- **Comparison:** `compare_designs` shows what changed since a commit of git, a folder or a ZIP file.
 
 ## 0.3.0 (2026-12-28)
 

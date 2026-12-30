@@ -23,16 +23,15 @@ with shared_lock.SharedLock("a"):
 
 @pytest.fixture
 def other(cache_of_the_test):
-    process = subprocess.Popen(
+    with subprocess.Popen(
         [sys.executable, "-c", OTHER, str(cache_of_the_test)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
-    )
-    assert process.stdout.readline() == "in\n"
-    yield process
-    process.kill()
-    process.communicate()
+    ) as process:
+        assert process.stdout.readline() == "in\n"
+        yield process
+        process.kill()
 
 
 def take(name, events):

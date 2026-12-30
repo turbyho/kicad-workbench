@@ -111,12 +111,13 @@ def test_the_file_changes_in_one_step(tmp_path):
     file, link = tmp_path / "a.kicad_pcb", tmp_path / "link.kicad_pcb"
     file.write_text("old")
     file.chmod(0o640)
+    mode = file.stat().st_mode  # Windows keeps only the write permission.
     link.symlink_to(file)
 
     _replace(link, "new\n")
 
     assert file.read_bytes() == b"new\n"
-    assert file.stat().st_mode & 0o777 == 0o640
+    assert file.stat().st_mode == mode
     assert link.is_symlink()
     assert sorted(path.name for path in tmp_path.iterdir()) == ["a.kicad_pcb", "link.kicad_pcb"]
 

@@ -1,46 +1,134 @@
 <!-- mcp-name: io.github.turbyho/kicad-workbench -->
 # KiCad Workbench
 
-KiCad Workbench is an MCP server that lets an AI agent work with KiCad projects.
+KiCad Workbench is an MCP server that lets an AI agent design electronics in KiCad 11. You tell the
+agent what you want. The agent draws the schematic, places the components, routes the board, runs the
+checks of KiCad and makes the files for the manufacturer. You see each step in KiCad, and you can
+change it by hand at each time.
 
-**This branch is version 1.0 for KiCad 11. It is in development.** An agent can do the full way from an
-empty folder to the files for the manufacturer:
+![The 3D picture of a board that an agent made](https://raw.githubusercontent.com/turbyho/kicad-workbench/main/docs/images/board-3d.png)
 
-- **Schematic:** symbols, wires, labels, sheets, frames and texts, the ERC, the BOM, variants.
-- **Board:** the outline, the stackup, the design rules, the placement, the routing, the zones, the
-  ground vias, the texts, the DRC, pictures in 2D and 3D.
-- **Libraries:** the search, new symbols and footprints from a datasheet, 3D models.
-- **Files:** Gerber and drill files, positions, BOM, STEP, PDF.
-- **Older projects:** the conversion to KiCad 11.
+An agent made this board with the tools of the server, from an empty folder. It is a practice board
+with 4 layers, a Bluetooth MCU, an antenna and an accelerometer. Nobody manufactured it.
 
-See the [list of the tools](docs/tools.md) and the [guide](src/kicad_workbench/guide.md).
+> **Status: version 1.0 is in development.** You install it from this repository. KiCad 11 is a release
+> candidate at this time (December 2026). Tools can change before the release. Keep your projects in
+> git, and look at the result before you order a board.
 
-With KiCad 10, use version 0.3:
+## What the agent can do
+
+- **Schematic.** Draw symbols, wires, labels, sheets, frames and notes. Set the fields and the variants.
+  Replace a part by an other one. Run the ERC and make the BOM.
+- **Board.** Set the outline, the stackup and the design rules. Place the footprints, route the tracks,
+  add zones, keepout areas and ground vias. Run the DRC. Look at the board in 2D and 3D.
+- **Libraries.** Search the libraries. Draw a new symbol or a new footprint from the data of a datasheet.
+  Add a 3D model.
+- **Files.** Export the Gerber and drill files, the positions of the components, the BOM, STEP and PDF.
+- **Review.** Read a design that you made, explain it, find problems, and compare two states of it.
+
+All 75 tools are in [docs/tools.md](https://github.com/turbyho/kicad-workbench/blob/main/docs/tools.md).
+
+## How it works
+
+- **KiCad does the work.** The server uses the official API of KiCad 11 and `kicad-cli`. KiCad reads,
+  changes and saves the files, and KiCad runs the ERC and the DRC.
+- **Your windows can stay open.** When the document is open in KiCad, the agent changes it in that
+  window. You see the change at once, you can undo it with Ctrl+Z, and you save it. When no window has
+  the document open, the server changes the file.
+- **A change of the routing gets a test first.** KiCad examines new tracks, vias and zones on a copy of
+  the board. A change that makes a new error does not go into your board.
+- **The agent makes the decisions.** The server has no autorouter and no automatic placement. It gives
+  the agent the exact data, the pictures and the errors.
+
+The server runs on your computer and does not send your designs to a service. But the agent sends the
+answers of the tools to the model that you use, as each other text of the conversation.
+
+## Requirements
+
+- KiCad 11 (the release candidate 1 or later)
+- Python 3.12 or later, and git
+- An MCP client, for example Claude Code or Claude Desktop
+
+We use the server on Linux. On Windows and macOS, we did not try it with KiCad: see
+[the state of the two systems](https://github.com/turbyho/kicad-workbench/blob/main/docs/installation.md#windows-and-macos).
+
+## Installation
+
+Install the server with [uv](https://docs.astral.sh/uv/) or with [pipx](https://pipx.pypa.io/):
 
 ```sh
-pipx install --python /usr/bin/python3 --system-site-packages "kicad-workbench<1"
+uv tool install git+https://github.com/turbyho/kicad-workbench
+# or
+pipx install git+https://github.com/turbyho/kicad-workbench
 ```
 
-The documentation of version 0.3 is in the tag
-[v0.3.0](https://github.com/turbyho/kicad-workbench/tree/v0.3.0).
-
-## The plan of version 1.0
-
-- The server reads and changes schematics and boards through the API of KiCad 11.
-- When a document is open in a window of KiCad, the change goes through that window. You
-  do not close it.
-- When no window has the document open, the server starts kicad-cli for the call. KiCad does
-  the checks (ERC and DRC), the fabrication files and the conversions.
-- Version 1.0 does not support KiCad 10 and older versions.
-
-## Development
+Add it to your MCP client. For Claude Code:
 
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest tests/ -q
+claude mcp add --scope user kicad -- kicad-workbench
 ```
+
+Then turn on the API in KiCad: Preferences > Preferences > Plugins > "Enable KiCad API". Without this
+setting, the agent cannot use your open windows.
+
+The full instructions are in
+[docs/installation.md](https://github.com/turbyho/kicad-workbench/blob/main/docs/installation.md).
+
+## First steps
+
+Tell the agent the path of a project, and ask in your own words. To read a design is a good start,
+because it changes nothing:
+
+> Look at the project `~/boards/sensor`. What does the circuit do? Run the ERC and the DRC, and explain
+> each error.
+
+> Show me the board from the top, and tell me which connections have no track.
+
+Then a change:
+
+> Replace the voltage regulator by a type for 500 mA in the same package. Compare the pins with the
+> datasheet first.
+
+Or a new board:
+
+> Make a new project `~/boards/blinky`: a USB-C connector, a 3.3 V regulator, an ATtiny and an LED. Show
+> me the schematic before you start the board.
+
+[docs/working-with-the-agent.md](https://github.com/turbyho/kicad-workbench/blob/main/docs/working-with-the-agent.md)
+shows the way from an empty folder to the order of a board.
+
+## KiCad 10 and older
+
+Version 1.0 can read an older project, and it can convert the project to KiCad 11 when you ask for it.
+It does not work with an installed KiCad 10. For KiCad 10, use
+[version 0.3](https://github.com/turbyho/kicad-workbench/tree/v0.3.0), which has its own documentation.
+It gets only repairs of serious defects.
+
+## Documentation
+
+| Document | Content |
+|---|---|
+| [Installation](https://github.com/turbyho/kicad-workbench/blob/main/docs/installation.md) | KiCad 11, the server, the MCP clients, the settings, the solution of problems |
+| [Working with the agent](https://github.com/turbyho/kicad-workbench/blob/main/docs/working-with-the-agent.md) | A new board, a change of a finished design, older projects, the order of a board |
+| [Tools](https://github.com/turbyho/kicad-workbench/blob/main/docs/tools.md) | All tools |
+| [Guide for the agent](https://github.com/turbyho/kicad-workbench/blob/main/src/kicad_workbench/guide.md) | The details and the limits of the tools |
+| [Development](https://github.com/turbyho/kicad-workbench/blob/main/docs/development.md) | The setup, the tests and the rules for the code |
+| [Changelog](https://github.com/turbyho/kicad-workbench/blob/main/CHANGELOG.md) | The changes of each release |
+
+## Related project
+
+[datasheet-lens](https://github.com/turbyho/datasheet-lens) gives an agent the original pages of component
+datasheets. The two servers work well together, but each one also works alone.
+
+## Acknowledgments
+
+KiCad Workbench started as a fork of
+[Seeed-Studio/kicad-mcp-server](https://github.com/Seeed-Studio/kicad-mcp-server). Version 1.0 has new
+code. Thanks to Seeed Studio, and to the persons who reported problems and sent repairs for the earlier
+versions. Thanks to the KiCad team for KiCad and its API.
+
+KiCad Workbench is an independent project. It is not a part of KiCad.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/turbyho/kicad-workbench/blob/main/LICENSE).

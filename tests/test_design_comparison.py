@@ -281,3 +281,14 @@ def test_an_unknown_state_is_refused(project, before):
     with pytest.raises(InputError, match="no folder, no file and no revision"):
         with state_before(project, before):
             pass
+
+
+@pytest.mark.parametrize(
+    ("kind", "path"),
+    [("Group", "items"), ("TuningPattern", "members"), ("ViaStitchArea", "members")],
+)
+def test_an_other_order_of_the_members_is_no_change(kind, path):
+    one, two, other = (
+        read_item(kind, {path: [{"value": key} for key in keys]}) for keys in ("abc", "cab", "abd")
+    )
+    assert one.same_as(two) and not one.same_as(other)

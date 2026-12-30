@@ -51,6 +51,8 @@ SYMBOL_DATA = {
     "units of the symbol": "units",
     "pins of the symbol": "pin names",
 }
+# The items that belong to an item, by its class and the path.
+MEMBERS = (("Group", "items"), ("TuningPattern", "members"), ("ViaStitchArea", "members"))
 PAD_NET = "net of pad "
 NET_PATHS = ("net.name", "copper_settings.net.name")
 PinKey = tuple[str, str]
@@ -279,7 +281,7 @@ def read_item(type_name: str, message: dict[str, Any], sheet: str = "") -> Item:
                         values[f"{PAD_NET}{pad}"] = net
                 # The order of the parts is not stable.
                 parts[PARTS.get(kind, "graphics or texts")].append(_dump(part))
-        elif path == "items" and type_name == "Group":
+        elif (type_name, path) in MEMBERS:
             blobs["members"] = _dump(sorted(map(_dump, data)))  # The order is not stable.
         elif isinstance(data, list) and all(isinstance(part, dict) for part in data):
             for index, part in enumerate(data):

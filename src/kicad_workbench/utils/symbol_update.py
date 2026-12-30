@@ -24,7 +24,7 @@ from .schematic_reader import Netlist, natural_key, read_netlist
 from .session import KicadError
 from .sheet_change import PinKey, check_one_use, groups, net_names
 from .sheet_items import path_of
-from .symbol_placement import NewSymbol, Point, dropped_step, from_libraries, part_of
+from .symbol_placement import NewSymbol, Point, dropped_step, from_libraries, is_from, part_of
 
 _UUID = re.compile(rb"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 OWN_VALUES = ("Reference", "Value")  # The library has only a default for them.
@@ -41,8 +41,8 @@ class Updated:
     no_pad: the pins that had a net, and are not in the netlist now: the footprint has no such pad.
     numbers: the pins that have a new number at the same place.
     fields: the name of a field, its text in the library, and the components with an other text.
-    copies: the components with an own copy of a symbol of that name ("R_1"). The API does not tell
-        the library of a copy, thus they stay.
+    copies: the components with an own copy of a symbol of that name ("R_1") that is not equal to
+        the library. The API does not tell the library of a copy, thus they stay.
     """
 
     symbols: dict[str, list[str]] = field(default_factory=dict)
@@ -80,16 +80,10 @@ def update_from_library(schematic: Any, library: dict[str, Any]) -> Updated:
     placed = defaultdict(list)
     for item in placed_symbols(schematic):
         placed[_lib_id(item.symbol)].append(item)
-    names = "|".join(re.escape(lib_id.partition(":")[2]) for lib_id in library)
-    copies = {
-        item.symbol.reference
-        for lib_id, items in placed.items()
-        if re.fullmatch(rf":({names})_\d+", lib_id)
-        for item in items
-    }
     if missing := [lib_id for lib_id in library if lib_id not in placed]:
         raise InputError(f"The schematic has no symbol {', '.join(missing)}. Nothing changed.")
-    result = Updated(copies=sorted(copies, key=natural_key))
+    result = Updated()
+    copies: set[str] = set()
     changed: list[tuple[Placed, Any]] = []
     for lib_id, item in library.items():
         units = placed[lib_id]
@@ -98,6 +92,14 @@ def update_from_library(schematic: Any, library: dict[str, Any]) -> Updated:
                 0
             ]
         definition = _complete(source.proto.definition, item)
+        copies |= {
+            copy.symbol.reference
+            for name, items in placed.items()
+            if name.startswith(":") and is_from(name[1:], lib_id)
+            for copy in items
+            if _content(_renamed(copy.symbol.proto.definition, definition), item)
+            != _content(definition)
+        }
         result.fields.extend(_other_fields(source, units))
         if all(_content(u.symbol.proto.definition, item) == _content(definition) for u in units):
             result.same.append(lib_id)
@@ -111,6 +113,7 @@ def update_from_library(schematic: Any, library: dict[str, Any]) -> Updated:
         changed += [(unit, _new_symbol(unit.symbol, definition)) for unit in units]
         names = {unit.symbol.reference for unit in units}
         result.symbols[lib_id] = sorted(names, key=natural_key)
+    result.copies.extend(sorted(copies, key=natural_key))
     if changed:
         _change(schematic, changed, result)
     return result
@@ -175,6 +178,14 @@ def _content(definition: Any, item: Any = None) -> list[bytes]:
     )
     copy.ClearField("items")
     return [copy.SerializeToString(deterministic=True), *parts]
+
+
+def _renamed(definition: Any, other: Any) -> Any:
+    """A definition with the name of an other one: a copy in the schematic has an own name."""
+    result = type(definition)()
+    result.CopyFrom(definition)
+    result.id.CopyFrom(other.id)
+    return result
 
 
 def _new_symbol(old: Any, definition: Any) -> Any:

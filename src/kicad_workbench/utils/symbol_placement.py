@@ -121,13 +121,27 @@ def add_symbols(
 
     change_sheet(schematic, sheet, {"Place symbols": place, "Values and texts": complete}, check)
     parts = [part_of(symbol) for symbol in symbols]
-    now = {part_of(symbol) for symbol in schematic.get_symbols(sheet_path=sheet)}
-    if missing := [part.reference for part in parts if part not in now]:
+    now = [part_of(symbol) for symbol in schematic.get_symbols(sheet_path=sheet)]
+    copies: dict[str, list[str]] = {}
+    missing = []
+    for part in parts:
+        same = next((p for p in now if replace(p, symbol=part.symbol) == part), None)
+        if same is None or not is_from(same.symbol, part.symbol):
+            missing.append(part.reference)
+        elif same.symbol != part.symbol:
+            copies.setdefault(part.symbol, []).append(part.reference)
+    if missing:
         raise InputError(
             f"KiCad did not place {', '.join(missing)} as given. Tell the user to examine the "
             "sheet, and to remove the last two steps (Ctrl+Z) when the schematic is open."
         )
-    return parts, _overlaps(on_sheet(placed, sheet), symbols)
+    warnings = [
+        f"The schematic has an other version of {lib_id} than the library. KiCad gave "
+        f"{', '.join(references)} the version of the library, and the old components keep theirs. "
+        "update_symbols_from_library brings them to the library."
+        for lib_id, references in copies.items()
+    ]
+    return parts, warnings + _overlaps(on_sheet(placed, sheet), symbols)
 
 
 def part_of(symbol: Any) -> NewPart:
@@ -165,6 +179,15 @@ def side_of(direction: Point) -> str:
 def name_of(symbol: Any) -> str:
     lib_id = symbol.definition.id
     return f"{lib_id.library}:{lib_id.name}" if lib_id.library else lib_id.name
+
+
+def is_from(name: str, lib_id: str) -> bool:
+    """If the name of a placed symbol is a library symbol, or a copy of it in the schematic.
+
+    A schematic can have an other version of the library symbol. KiCad then names the new version
+    "R_1", and the API gives no library for it.
+    """
+    return name == lib_id or bool(re.fullmatch(rf"{re.escape(lib_id.partition(':')[2])}_\d+", name))
 
 
 @contextmanager
@@ -242,7 +265,7 @@ def _reference(
     for unit, name in [
         (unit, name) for reference, unit, name in used if reference == new.reference
     ]:
-        if name != new.lib_id:
+        if not is_from(name, new.lib_id):
             raise InputError(
                 f"{new.reference} is in use: it is {name}. Give no reference to get the next free "
                 "one. Nothing changed."

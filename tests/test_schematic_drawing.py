@@ -18,7 +18,7 @@ from kicad_workbench.utils.documents import Project
 from kicad_workbench.utils.schematic_reader import Net, Netlist, Pin
 from kicad_workbench.utils.session import OpenDocument, Source
 from kicad_workbench.utils.sheet_change import joined_nets, lost_connections
-from kicad_workbench.utils.symbol_placement import NewSymbol, add_symbols
+from kicad_workbench.utils.symbol_placement import NewSymbol, add_symbols, is_from
 
 G = 1.27  # The grid in mm.
 IN, POWER = base.EPT_INPUT, base.EPT_POWER_INPUT
@@ -266,6 +266,32 @@ def test_the_units_of_a_component_have_one_reference(schematic):
     assert [[pin.number for pin in part.pins] for part in parts] == [["1"], ["2"]]
     with pytest.raises(InputError, match="U5 has its unit 2"):
         add_symbols(schematic, schematic.sheet, [units[1]])
+
+
+def test_a_symbol_with_an_other_version_in_the_schematic(schematic, monkeypatch):
+    """KiCad gives the new symbol an own copy with an other name and no library."""
+    read = schematic.get_symbols
+
+    def get_symbols(sheet_path=None):
+        for item in read():
+            if item.reference == "U5":
+                item.proto.definition.id.library_nickname = ""
+                item.proto.definition.id.entry_name = "D_1"
+        return read()
+
+    monkeypatch.setattr(schematic, "get_symbols", get_symbols)
+    units = [NewSymbol("Device:D", 10 * G * n, 10 * G, reference="U5", unit=n) for n in (1, 2)]
+    for unit in units:  # The second unit goes to the copy of the first one.
+        _, [warning] = add_symbols(schematic, schematic.sheet, [unit])
+        assert "other version of Device:D" in warning and "U5" in warning
+
+
+@pytest.mark.parametrize(
+    ("name", "result"),
+    [("Device:R", True), ("R_1", True), ("R_12", True), ("R_US", False), ("My:R", False)],
+)
+def test_the_name_of_a_copy(name, result):
+    assert is_from(name, "Device:R") is result
 
 
 def test_a_new_symbol_that_changes_an_old_connection_goes_back(schematic):

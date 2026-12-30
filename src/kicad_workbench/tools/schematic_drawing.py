@@ -319,8 +319,8 @@ def _updated_text(done: Updated) -> str:
         parts.append("Each pin has the same connections as before.")
     if done.copies:
         parts.append(
-            f"⚠️ {some_of(done.copies, 20)}: these components have an own copy of a symbol in the "
-            "schematic. The tool did not change them. replace_symbol gives them the library symbol."
+            f"⚠️ {some_of(done.copies, 20)}: these components have an own, different copy of a symbol "
+            "in the schematic. The tool did not change them. replace_symbol gives them the library symbol."
         )
     if done.fields:
         rows = [[name, text, some_of(items, 10)] for name, text, items in done.fields]

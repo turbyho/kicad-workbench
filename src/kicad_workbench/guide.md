@@ -272,3 +272,6 @@ name of the old part can be wrong after the change.
   projects can use it. KiCad 11 reads it, but the tools cannot change it. When the user wants the library in
   KiCad 11 too, give its name in shared_libraries, then make a commit in the submodule.
 - After the conversion, the zones need a new fill (`fill_zones`).
+- The first `update_board_from_schematic` of a project from KiCad 9 or older can set "in position files" to
+  yes for test points and holes: the old schematic does not have this value. Call it with `test_only`, and tell
+  the user. `set_symbol_attributes` sets the value in the schematic.

@@ -6,6 +6,9 @@ agent what you want. The agent draws the schematic, places the components, route
 checks of KiCad and makes the files for the manufacturer. You see each step in KiCad, and you can
 change it by hand at each time.
 
+> **Version 1.0 supports only KiCad 11.** The support of KiCad 8, 9 and 10 ends with version 0.3. If you use
+> one of them, stay with [version 0.3](https://github.com/turbyho/kicad-workbench/blob/v0.3.0/docs/installation.md).
+
 ![The 3D picture of a board that an agent made](https://raw.githubusercontent.com/turbyho/kicad-workbench/main/docs/images/board-3d.png)
 
 An agent made this board with the tools of the server, from an empty folder. It is a practice board
@@ -103,8 +106,7 @@ shows the way from an empty folder to the order of a board.
 ## KiCad 10 and older
 
 Version 1.0 can read a project of KiCad 6 to 10, and it can convert the project to KiCad 11 when you ask for
-it.
-It does not work with an installed KiCad 10. For KiCad 10, use
+it. It does not work with an installed KiCad 10 or older. For KiCad 8, 9 and 10, use
 [version 0.3](https://github.com/turbyho/kicad-workbench/tree/v0.3.0), which has its own documentation.
 It gets only repairs of serious defects.
 

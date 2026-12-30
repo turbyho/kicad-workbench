@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..errors import InputError
-from .board_edit import commit
+from .board_edit import NM, commit
+from .contour import Point, turned
 from .layers import copper_layers
 from .routing import fill_zones
 from .session import KicadError
@@ -55,13 +56,13 @@ def rule_areas(board: Any) -> list[Any]:
 
 
 def read_keepouts(board: Any) -> list[Keepout]:
-    """The rule areas of the board. No areas of a footprint."""
+    """The rule areas of the board. footprint_keepouts gives the areas in the footprints."""
     areas = rule_areas(board)
     return [
         Keepout(
             key=key,
             name=area.name,
-            forbid=tuple(name for name, field in ITEMS.items() if getattr(_settings(area), field)),
+            forbid=_forbidden(area),
             layers=tuple(board.get_layer_name(layer) for layer in area.layers),
             box=box_of(area),
             places=_settings(area).placement_enabled,
@@ -69,6 +70,40 @@ def read_keepouts(board: Any) -> list[Keepout]:
         )
         for key, area in zip(short_keys(areas), areas, strict=True)
     ]
+
+
+def footprint_keepouts(board: Any) -> list[tuple[Keepout, list[Point]]]:
+    """The rule areas in the footprints, for example below the antenna of a module, with their
+    outlines on the board. The key is the reference: the area belongs to the footprint."""
+    from kipy.board_types import Zone
+    from kipy.proto.board.board_types_pb2 import ZoneType
+
+    found = []
+    for footprint in board.get_footprints():
+        place, angle = footprint.position, footprint.orientation.degrees
+        for area in footprint.definition.items:
+            if not isinstance(area, Zone) or area.type != ZoneType.ZT_RULE_AREA:
+                continue
+            outline = []
+            for node in area.outline.outline.nodes:  # The places are relative to the footprint.
+                x, y = turned(node.point.x, node.point.y, angle)
+                outline.append(((x + place.x) / NM, (y + place.y) / NM))
+            xs, ys = zip(*outline, strict=True)
+            keepout = Keepout(
+                key=f"part of {footprint.reference_field.text.value}",
+                name=area.name,
+                forbid=_forbidden(area),
+                layers=tuple(board.get_layer_name(layer) for layer in area.layers),
+                box=(min(xs), min(ys), max(xs), max(ys)),
+                places=False,
+                locked=False,
+            )
+            found.append((keepout, outline))
+    return found
+
+
+def _forbidden(area: Any) -> tuple[str, ...]:
+    return tuple(name for name, field in ITEMS.items() if getattr(_settings(area), field))
 
 
 def apply_keepouts(board: Any, change: KeepoutChange) -> ZonesDone:

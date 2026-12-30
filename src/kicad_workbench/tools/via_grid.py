@@ -15,8 +15,10 @@ from ..utils.board_reader import number
 from ..utils.counts import count_of
 from ..utils.documents import find_board
 from ..utils.routing import apply_change
+from ..utils.session import open_board
+from ..utils.tables import table
 from ..utils.tool_errors import error_answer
-from ..utils.tool_inputs import RegionInput
+from ..utils.tool_inputs import Point, RegionInput
 from ..utils.via_fence import plan_fence
 from ..utils.via_grid import (
     PART_OF_WAVE,
@@ -28,6 +30,7 @@ from ..utils.via_grid import (
     try_grid,
     vias_of,
 )
+from ..utils.via_places import FreePlace, ViaSearch, search_places
 
 
 def _gap(gap: Gap | None) -> str:
@@ -199,3 +202,74 @@ async def add_via_fence(
         return str(answer)
     except Exception as error:
         return error_answer(error, "Error adding the vias")
+
+
+def _places_text(places: list[FreePlace]) -> str:
+    rows = [
+        [
+            f"{number(p.place[0])}, {number(p.place[1])}",
+            number(round(p.distance, 2)),
+            p.direction,
+            ", ".join(p.zones) or "-",
+        ]
+        for p in places
+    ]
+    return table(["Place", "Distance", "Direction", "In a zone of the net on"], rows)
+
+
+@mcp.tool(output_schema=None)
+async def find_via_places(
+    project: str,
+    near: str | Point,
+    net: str = "",
+    max_distance: float = 3,
+    via_diameter: float | None = None,
+    via_drill: float | None = None,
+) -> str:
+    """Find places for a via near a pad or a point: free on all copper layers, and with no new error
+    in the DRC of KiCad. It changes nothing.
+
+    The answer has the nearest place in each direction, and the layers where the via gets to a zone
+    of its net. Then route to it with route_tracks.
+
+    Args:
+        project: The project folder, or a file of the project.
+        near: A pad ("U3.4"), or [x, y] in mm.
+        net: The net of the via. Default: the net of the pad.
+        max_distance: In mm, up to 20.
+        via_diameter: In mm. Default: the net class.
+        via_drill: In mm. Default: the net class.
+    """
+
+    def read() -> str:
+        if not 0 < max_distance <= 20:
+            raise InputError("The max_distance must be from 0 to 20 mm.")
+        if not isinstance(near, str) and not all(math.isfinite(value) for value in near):
+            raise InputError("A point has two numbers in mm.")
+        found = find_board(project)
+        start = near if isinstance(near, str) else (near[0], near[1])
+        search = ViaSearch(start, max_distance, net, via_diameter, via_drill)
+        with open_board(found) as opened:
+            result, source = search_places(found, opened, search), opened.source.text()
+        sizes = f"{number(result.sizes.diameter)} mm, drill {number(result.sizes.drill)} mm"
+        where = f"{number(result.center[0])}, {number(result.center[1])}"
+        parts = [f"# {found.board.name}", source]
+        parts.append(f"A via of {result.net} ({sizes}) near {where}:")
+        if result.places:
+            parts.append(_places_text(result.places))
+        else:
+            diameter, drill = result.smallest
+            parts.append(
+                f"⚠️ No free place in {number(max_distance)} mm. The rules of the board permit a via of "
+                f"{number(diameter)} mm with a drill of {number(drill)} mm: ask the user before you use a "
+                "smaller via. Or search farther away, or move the copper (list_copper shows it). The tool "
+                "gives no place in a pad: vias in the exposed pad of a component go there with route_tracks."
+            )
+        if result.old:
+            parts.append(f"Vias of {result.net} that are there:\n\n{_places_text(result.old[:10])}")
+        return "\n\n".join(parts)
+
+    try:
+        return await asyncio.to_thread(read)
+    except Exception as error:
+        return error_answer(error, "Error finding places for a via")

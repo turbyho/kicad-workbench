@@ -22,6 +22,7 @@ from ..utils.keepouts import (
     KeepoutChange,
     NewKeepout,
     apply_keepouts,
+    footprint_keepouts,
     read_keepouts,
 )
 from ..utils.new_board import Outline
@@ -334,7 +335,7 @@ def _zones_text(board: Any) -> str:
         [
             _zone_table(read_zones(board)),
             "## Keepout areas",
-            _keepout_table(read_keepouts(board)),
+            _keepout_table([*read_keepouts(board), *(a for a, _ in footprint_keepouts(board))]),
         ]
     )
 

@@ -14,6 +14,7 @@ from kicad_workbench.utils.keepouts import (
     KeepoutChange,
     NewKeepout,
     apply_keepouts,
+    footprint_keepouts,
     read_keepouts,
 )
 from kicad_workbench.utils.new_board import Outline, create_board
@@ -63,6 +64,9 @@ class FakeBoard:
     def __init__(self, *zones, size=(50, 40)):
         self.zones, self.size = list(zones), size
         self.log, self.made, self.saves, self.copper = [], [], 0, 2
+
+    def get_footprints(self):
+        return []
 
     def get_zones(self):
         return self.zones
@@ -333,6 +337,26 @@ def test_the_data_of_a_keepout_area():
     [found] = read_keepouts(board)
     assert (found.key, found.forbid, found.locked) == ("12345678", ("tracks", "zones"), True)
     assert (found.layers, found.box, found.places) == (("F.Cu", "B.Cu"), (0, 0, 10, 5), False)
+
+
+def test_the_area_of_a_footprint_has_its_place_on_the_board():
+    """The footprint is at (100, 50), turned by 90 degrees counterclockwise."""
+    from kipy.board_types import Zone
+
+    inside = Zone()
+    inside.type = ZoneType.ZT_RULE_AREA
+    inside.outline = polygon(*((0, 0), (4, 0), (4, -2), (0, -2)))
+    inside.proto.rule_area_settings.keepout_vias = True
+    module = SimpleNamespace(
+        position=SimpleNamespace(x=100 * MM, y=50 * MM),
+        orientation=SimpleNamespace(degrees=90),
+        reference_field=SimpleNamespace(text=SimpleNamespace(value="U1")),
+        definition=SimpleNamespace(items=[object(), inside]),
+    )
+    [(area, outline)] = footprint_keepouts(SimpleNamespace(get_footprints=lambda: [module]))
+    assert area.key == "part of U1" and area.forbid == ("vias",)
+    assert area.box == pytest.approx((98, 46, 100, 50))
+    assert outline[1] == pytest.approx((100, 46))
 
 
 def test_a_new_keepout_area_has_the_defaults_of_the_editor():

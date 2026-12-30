@@ -54,6 +54,9 @@ class FakeBoard:
     def get_zones(self):
         return self.zones
 
+    def get_footprints(self):
+        return []
+
     def get_nets(self):
         nets = []
         for name in ("GND", "RF"):

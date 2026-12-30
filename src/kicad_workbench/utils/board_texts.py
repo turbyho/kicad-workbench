@@ -13,6 +13,7 @@ from typing import Any
 from ..errors import InputError
 from .board_edit import NM, commit, to_nm
 from .board_reader import touches
+from .contour import turned
 from .layers import LayerNames
 from .session import KicadError
 
@@ -116,7 +117,7 @@ def _read(item: _Item, box: Any, names: dict[Any, str]) -> BoardText:
     text, attributes = item.text, item.text.attributes
     x, y, angle = text.position.x, text.position.y, attributes.angle
     if item.footprint:
-        x, y = _turn(x, y, item.footprint.orientation.degrees)
+        x, y = turned(x, y, item.footprint.orientation.degrees)
         x, y = x + item.footprint.position.x, y + item.footprint.position.y
         angle += item.footprint.orientation.degrees
     if attributes.keep_upright:
@@ -143,12 +144,6 @@ def _read(item: _Item, box: Any, names: dict[Any, str]) -> BoardText:
         visible=item.field.visible if item.field else True,
         locked=text.locked,
     )
-
-
-def _turn(x: float, y: float, degrees: float) -> tuple[float, float]:
-    """Turn a point counterclockwise. Y increases downwards."""
-    sin, cos = math.sin(math.radians(degrees)), math.cos(math.radians(degrees))
-    return x * cos + y * sin, y * cos - x * sin
 
 
 def _aligns() -> dict[str, Any]:
@@ -247,10 +242,10 @@ def _set(item: _Item, style: TextStyle, layers: dict[str, Any]) -> None:
         turn = item.footprint.orientation.degrees
         origin = item.footprint.position.x, item.footprint.position.y
     if style.x is not None or style.y is not None:
-        x, y = _turn(text.position.x, text.position.y, turn)
+        x, y = turned(text.position.x, text.position.y, turn)
         x = x + origin[0] if style.x is None else to_nm(style.x)
         y = y + origin[1] if style.y is None else to_nm(style.y)
-        x, y = _turn(x - origin[0], y - origin[1], -turn)
+        x, y = turned(x - origin[0], y - origin[1], -turn)
         text.position = Vector2.from_xy(round(x), round(y))
     if style.rotation is not None:
         attributes.angle = (style.rotation - turn) % 360

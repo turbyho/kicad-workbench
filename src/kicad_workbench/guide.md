@@ -191,6 +191,9 @@ name of the old part can be wrong after the change.
 - Ground vias: a gap that is large against the wavelength lets the planes act as a cavity or a slot
   antenna. Thus the pitch comes from the highest frequency. A call for 5 GHz on a small board can add
   hundreds of vias.
+- `find_via_places` helps on a dense board: a pad that needs a via to a plane, or a track that must change
+  its layer. It gives no place in a pad, because the hole takes the solder away. An exposed pad is different: its
+  datasheet tells the vias in it, and `route_tracks` makes them.
 - `add_stitching_vias` puts no via into a pad and not into a rule area that permits no vias. It moves a
   via with no room to the nearest free place. The warning about a place that is far from a connection
   can be a large pad: look at the place.

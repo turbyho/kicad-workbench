@@ -186,6 +186,12 @@ def circle_polygon(center: Point, radius: float) -> list[Point]:
     return [arc.at(index / 72) for index in range(72)]
 
 
+def turned(x: float, y: float, degrees: float) -> tuple[float, float]:
+    """Turn a point counterclockwise. Y increases downwards."""
+    sin, cos = math.sin(math.radians(degrees)), math.cos(math.radians(degrees))
+    return x * cos + y * sin, y * cos - x * sin
+
+
 def area_of(polygon: list[Point]) -> float:
     pairs = zip(polygon, polygon[1:] + polygon[:1], strict=True)
     return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairs)) / 2

@@ -19,6 +19,7 @@ from .board_edit import NM
 from .board_picture import Region
 from .board_reader import Copper, number, read_copper, read_info
 from .documents import Project
+from .keepouts import footprint_keepouts
 from .net_names import shown_name
 from .routing import Applied, Change, Route, Trial, apply_change, try_change
 from .session import OpenDocument
@@ -276,7 +277,7 @@ def plan_grid(board: Any, grid: ViaGrid, refused: list[Point]) -> GridPlan:
     return GridPlan(tuple(places), layers.names, len(layers.connections), before, after, limit)
 
 
-def _fills(board: Any, net: str) -> dict[Any, list[list[Point]]]:
+def fills_of(board: Any, net: str) -> dict[Any, list[list[Point]]]:
     """The polygons of the fill of a net, by layer. A hole is a part of the line of its polygon."""
     from kipy.proto.board.board_types_pb2 import ZoneType
 
@@ -293,45 +294,68 @@ def _fills(board: Any, net: str) -> dict[Any, list[list[Point]]]:
 
 
 def _keepouts(board: Any) -> list[list[Point]]:
-    """The outlines of the rule areas that permit no vias."""
+    """The outlines of the rule areas that permit no vias, also in the footprints."""
     from kipy.proto.board.board_types_pb2 import ZoneType
 
-    return [
+    inside = [line for area, line in footprint_keepouts(board) if "vias" in area.forbid]
+    return inside + [
         [(node.point.x / NM, node.point.y / NM) for node in zone.outline.outline.nodes]
         for zone in board.get_zones()
         if zone.type == ZoneType.ZT_RULE_AREA and zone.proto.rule_area_settings.keepout_vias
     ]
 
 
-def read_layers(board: Any, grid: ViaGrid) -> Layers:
+@dataclass(frozen=True)
+class ViaSizes:
+    """The sizes of a via in mm, and its distances from the copper: of an item with no net of its
+    own, and of each net."""
+
+    diameter: float
+    drill: float
+    clearance: float
+    clearances: dict[str, float]
+
+    @property
+    def radius(self) -> float:
+        return self.diameter / 2
+
+
+def read_sizes(board: Any, name: str, diameter: float | None, drill: float | None) -> ViaSizes:
+    """The sizes of a via of a net. Default: the net class."""
     nets = {shown_name(net.name): net for net in board.get_nets() if net.name}
-    if grid.net not in nets:
-        raise InputError(f"The board has no net {grid.net!r} (list_board_nets). Nothing changed.")
-    fills = _fills(board, grid.net)
-    if len(fills) < 2:
-        raise InputError(
-            f"{grid.net} needs a filled zone on two copper layers or more (change_zones). "
-            "Nothing changed."
-        )
+    if name not in nets:
+        raise InputError(f"The board has no net {name!r} (list_board_nets). Nothing changed.")
     classes = board.get_netclass_for_nets(list(nets.values()))
     clearances = {
-        name: (classes[net.name].clearance or 0) / NM
-        for name, net in nets.items()
+        other: (classes[net.name].clearance or 0) / NM
+        for other, net in nets.items()
         if net.name in classes
     }
-    net_class = classes[nets[grid.net].name]
-    diameter = grid.diameter or (net_class.via_diameter or 0) / NM
-    drill = grid.drill or (net_class.via_drill or 0) / NM
+    net_class = classes[nets[name].name]
+    diameter = diameter or (net_class.via_diameter or 0) / NM
+    drill = drill or (net_class.via_drill or 0) / NM
     if not 0 < drill < diameter:
         raise InputError(
             f"A via of {diameter:g} mm with a drill of {drill:g} mm is not possible: give the "
             "via_diameter and the via_drill. Nothing changed."
         )
-    radius, minimums = diameter / 2, read_info(board).minimums
+    minimums = read_info(board).minimums
     # The hole of the via needs its own distance from the copper.
     smallest = max(minimums["clearance"], minimums["copper to hole"] - (diameter - drill) / 2)
-    clearance = max(clearances[grid.net], smallest)
-    clearances = {name: max(value, clearance) for name, value in clearances.items()}
+    clearance = max(clearances[name], smallest)
+    clearances = {other: max(value, clearance) for other, value in clearances.items()}
+    return ViaSizes(diameter, drill, clearance, clearances)
+
+
+def read_layers(board: Any, grid: ViaGrid) -> Layers:
+    sizes = read_sizes(board, grid.net, grid.diameter, grid.drill)
+    fills = fills_of(board, grid.net)
+    if len(fills) < 2:
+        raise InputError(
+            f"{grid.net} needs a filled zone on two copper layers or more (change_zones). "
+            "Nothing changed."
+        )
+    diameter, radius, clearance = sizes.diameter, sizes.radius, sizes.clearance
     if grid.pitch < diameter + max(clearance, STEP):
         raise InputError(
             f"A pitch of {grid.pitch:.2f} mm has no room for vias of {diameter:g} mm. "
@@ -350,11 +374,7 @@ def read_layers(board: Any, grid: ViaGrid) -> Layers:
         room[index] = [a & ~b for a, b in zip(copper_layers[index], near_edge, strict=True)]
     area, valid = _on_two(copper_layers), _on_two(room)
     copper = read_copper(board)
-    blocked = _blocked(raster, copper, grid.net, radius, clearances)
-    for line in _keepouts(board):
-        raster.add_polygon(blocked, line)
-        for start, end in _edges(line):
-            raster.add_track(blocked, start, end, radius)
+    blocked = blocked_squares(board, raster, copper, grid.net, sizes)
     allowed = raster.empty()
     if grid.region:
         raster.add_box(allowed, _box(grid.region))
@@ -409,7 +429,19 @@ def _on_two(layers: list[list[int]]) -> list[int]:
     return result
 
 
-def _blocked(
+def blocked_squares(
+    board: Any, raster: Raster, copper: list[Copper], net: str, sizes: ViaSizes
+) -> list[int]:
+    """The squares that copper or a rule area keeps free of a via of the net, on any layer."""
+    bits = _near_copper(raster, copper, net, sizes.radius, sizes.clearances)
+    for line in _keepouts(board):
+        raster.add_polygon(bits, line)
+        for start, end in _edges(line):
+            raster.add_track(bits, start, end, sizes.radius)
+    return bits
+
+
+def _near_copper(
     raster: Raster, copper: list[Copper], net: str, radius: float, clearances: dict[str, float]
 ) -> list[int]:
     """The squares that are too near to copper: of an other net on any layer, or of a pad.

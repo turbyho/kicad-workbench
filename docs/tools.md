@@ -59,6 +59,7 @@ The tools of version 1.0, which is in development. A name with "?" is optional.
 | `fill_zones(project)` | Fill all copper zones again (key B of the board editor), and tell how many zones changed |
 | `change_zones(project, add?, remove?, test_only?)` | Add copper zones, for example a ground plane, and remove zones. KiCad examines the change first |
 | `change_keepouts(project, add?, remove?, test_only?)` | Add and remove keepout areas: no tracks, no vias, no copper of the zones, no pads or no footprints in them, for example below an antenna |
+| `find_via_places(project, near, net?, max_distance?, via_diameter?, via_drill?)` | Places near a pad or a point where a via has room on all copper layers, and the zones of its net that it gets to. KiCad examines them |
 | `add_stitching_vias(project, net?, frequency_mhz?, pitch?, region?, avoid?, via_diameter?, via_drill?, test_only?)` | Connect the ground planes with a grid of vias. The pitch comes from the highest frequency. KiCad examines the vias first |
 | `add_via_fence(project, along, net?, frequency_mhz?, pitch?, via_diameter?, via_drill?, test_only?)` | Add a row of ground vias on each side of a track, for example along an RF track. The pitch comes from the frequency |
 | `export_fabrication(project, output_folder?, variant?)` | The files to order a board: the Gerber and drill files as a ZIP file, and the positions of the components as a CSV file |

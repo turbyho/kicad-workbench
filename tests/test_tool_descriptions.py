@@ -23,7 +23,7 @@ def tools():
 
 def named_tools(text):
     """The names in a text that have the form of a tool: a verb and an underline."""
-    verbs = "add|change|check|compare|connect|convert|copy|create|export|fill|get|job|list|move|place|project|replace"
+    verbs = "add|change|check|compare|connect|convert|copy|create|export|fill|find|get|job|list|move|place|project|replace"
     verbs += "|remove|route|run|search|set|swap|update|view"
     return set(re.findall(rf"\b(?:{verbs})_[a-z0-9_]+", text)) - OTHER
 

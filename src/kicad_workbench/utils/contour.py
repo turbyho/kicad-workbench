@@ -7,12 +7,15 @@ A rounded corner is an arc that continues the direction of the two parts next to
 import itertools
 import math
 from dataclasses import dataclass
+from typing import Any
 
 from ..errors import InputError
 
 Point = tuple[float, float]
 Part = tuple[Point, ...]
 Corner = tuple[float, float, float]
+
+NM = 1_000_000
 
 CLOSE = 0.01  # Two points of one outline. KiCad joins the ends of lines with this distance.
 SMALL = 0.001  # A shorter line between two rounded corners is no line.
@@ -178,6 +181,22 @@ def polygon_of(way: list[Part]) -> list[Point]:
         if arc:
             count = math.ceil(abs(arc.sweep) / STEP)
             points += [arc.at(index / count) for index in range(1, count)]
+    return points
+
+
+def points_of(line: Any) -> list[Point]:
+    """The points of a line of kicad-python (PolyLine), with short lines in place of its arcs.
+
+    A node is a point or an arc. The point of an arc node is (0, 0), with no error.
+    """
+    points = []
+    for node in line.nodes:
+        if node.has_arc:
+            places = node.arc.start, node.arc.mid, node.arc.end
+            part = tuple((place.x / NM, place.y / NM) for place in places)
+            points += [*polygon_of([part]), part[-1]]
+        else:
+            points.append((node.point.x / NM, node.point.y / NM))
     return points
 
 

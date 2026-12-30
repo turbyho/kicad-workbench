@@ -18,6 +18,7 @@ from typing import Any
 from ..errors import InputError
 from .board_picture import Region
 from .board_render import View, board_box, frame_of, render
+from .contour import points_of
 from .documents import Project
 from .session import KicadError
 
@@ -284,12 +285,7 @@ def read_lands(board: Any, footprint: Any) -> Lands:
                 half = max(drill.x, drill.y) / NM / 2
                 holes.append(Land(center, _around(center, half)))
         elif shape is not None and layer in item.padstack.layers:
-            points = [
-                local(node.point.x / NM, node.point.y / NM)
-                for node in shape.outline.nodes
-                if node.has_point
-            ]
-            box = _box(points)
+            box = _box([local(*place) for place in points_of(shape.outline)])
             # Two pads can have the same place, for example A1 and B12 of a USB connector.
             if not any(math.dist(_center(box), pad.center) < SAME_PLACE for pad in pads):
                 pads.append(Land(_center(box), box))

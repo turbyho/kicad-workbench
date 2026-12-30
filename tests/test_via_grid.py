@@ -26,6 +26,7 @@ from kicad_workbench.utils.violations import Violation
 pytest.importorskip("kipy.schematic", reason="needs kicad-python for KiCad 11")
 
 from kipy.board_types import Net  # noqa: E402
+from kipy.geometry import ArcStartMidEnd, PolyLine, PolyLineNode, Vector2  # noqa: E402
 from kipy.proto.board.board_types_pb2 import BoardLayer, ZoneType  # noqa: E402
 
 NM = 1_000_000
@@ -36,12 +37,24 @@ def rectangle(left, top, right, bottom):
     return [(left, top), (right, top), (right, bottom), (left, bottom)]
 
 
-def zone(net, layer, *lines):
-    def nodes(line):
-        points = [SimpleNamespace(x=round(x * NM), y=round(y * NM)) for x, y in line]
-        return SimpleNamespace(nodes=[SimpleNamespace(point=point) for point in points])
+def polyline(places):
+    """A line of kicad-python. A place with three points is an arc."""
+    line = PolyLine()
+    for place in places:
+        node, points = PolyLineNode(), place if isinstance(place[0], tuple) else (place,)
+        vectors = [Vector2.from_xy(round(x * NM), round(y * NM)) for x, y in points]
+        if len(vectors) == 3:
+            arc = ArcStartMidEnd()
+            arc.start, arc.mid, arc.end = vectors
+            node.arc = arc
+        else:
+            node.point = vectors[0]
+        line.append(node)
+    return line
 
-    polygons = [SimpleNamespace(outline=nodes(line), holes=[]) for line in lines]
+
+def zone(net, layer, *lines):
+    polygons = [SimpleNamespace(outline=polyline(line), holes=[]) for line in lines]
     return SimpleNamespace(
         type=ZoneType.ZT_COPPER, net=SimpleNamespace(name=net), filled_polygons={layer: polygons}
     )
@@ -173,16 +186,27 @@ def test_the_region_and_the_parts_to_avoid(copper):
     assert places and all(5 <= x <= 8 or 12 <= x <= 15 for x, _ in places)
 
 
-def test_a_keepout_area_gets_no_via(copper):
-    def area(left, vias):
-        points = [SimpleNamespace(x=x * NM, y=y * NM) for x, y in rectangle(left, 0, left + 5, 10)]
-        nodes = [SimpleNamespace(point=point) for point in points]
-        settings = SimpleNamespace(rule_area_settings=SimpleNamespace(keepout_vias=vias))
-        outline = SimpleNamespace(outline=SimpleNamespace(nodes=nodes))
-        return SimpleNamespace(type=ZoneType.ZT_RULE_AREA, outline=outline, proto=settings)
+def keepout(line, vias=True):
+    settings = SimpleNamespace(rule_area_settings=SimpleNamespace(keepout_vias=vias))
+    outline = SimpleNamespace(outline=polyline(line))
+    return SimpleNamespace(type=ZoneType.ZT_RULE_AREA, outline=outline, proto=settings)
 
+
+def test_a_round_keepout_area_gets_no_via(copper):
     board = two_planes()
-    board.zones += (area(0, False), area(10, True))
+    circle = [((6, 5), (10, 1), (14, 5)), ((14, 5), (10, 9), (6, 5))]
+    board.zones += (keepout(circle),)
+    places = plan_grid(board, ViaGrid("GND", 1), []).places
+    assert [p for p in places if math.dist(p, (10, 5)) < 5.5]
+    assert not [p for p in places if math.dist(p, (10, 5)) < 4.2]
+
+
+def test_a_keepout_area_gets_no_via(copper):
+    board = two_planes()
+    board.zones += (
+        keepout(rectangle(0, 0, 5, 10), vias=False),
+        keepout(rectangle(10, 0, 15, 10)),
+    )
     places = plan_grid(board, ViaGrid("GND", 2), []).places
     assert [x for x, _ in places if x < 5]
     assert not [x for x, _ in places if 9.75 < x < 15.25]

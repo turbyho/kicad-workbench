@@ -7,7 +7,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import NM, commit, to_nm
-from .contour import area_of, crosses_itself
+from .contour import area_of, crosses_itself, points_of
 from .documents import Project
 from .layers import copper_layers
 from .net_names import shown_name
@@ -109,8 +109,7 @@ def short_keys(zones: list[Any]) -> list[str]:
 
 def box_of(zone: Any) -> tuple[float, float, float, float]:
     """The box of the outline [left, top, right, bottom] in mm."""
-    places = [node.point for node in zone.outline.outline.nodes]
-    xs, ys = [p.x / NM for p in places], [p.y / NM for p in places]
+    xs, ys = zip(*points_of(zone.outline.outline), strict=True)
     return min(xs), min(ys), max(xs), max(ys)
 
 
@@ -160,7 +159,7 @@ def _fills(board: Any) -> dict[str, dict[int, list[list[Point]]]]:
     """The outlines and the holes of the copper of each zone on each layer, in mm."""
     return {
         zone.id.value: {
-            layer: [_points(line) for part in found for line in (part.outline, *part.holes)]
+            layer: [points_of(line) for part in found for line in (part.outline, *part.holes)]
             for layer, found in zone.filled_polygons.items()
         }
         for zone in copper_zones(board)
@@ -193,13 +192,9 @@ def _is_on(lines: list[list[Point]], others: list[list[Point]]) -> bool:
     )
 
 
-def _points(line: Any) -> list[Point]:
-    return [(node.point.x / NM, node.point.y / NM) for node in line.nodes]
-
-
 def _area(polygon: Any) -> float:
     def of(line: Any) -> float:
-        points = _points(line)
+        points = points_of(line)
         pairs = zip(points, points[1:] + points[:1], strict=True)
         return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in pairs)) / 2
 

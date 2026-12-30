@@ -12,7 +12,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import NM, commit
-from .contour import CLOSE, Point
+from .contour import CLOSE, Point, points_of
 from .new_board import Outline, check_outline, outline_item
 from .routing import fill_zones
 from .zones import copper_zones, zone_outline
@@ -62,7 +62,7 @@ def places_of(shape: Any) -> list[Point]:
         (x, y), radius = _point(shape.center), shape.radius() / NM
         return [(x - radius, y - radius), (x + radius, y + radius)]
     if isinstance(shape, BoardPolygon):
-        return [_point(node.point) for part in shape.polygons for node in part.outline.nodes]
+        return [place for part in shape.polygons for place in points_of(part.outline)]
     raise InputError("The outline has a curve that the tool cannot change. Nothing changed.")
 
 
@@ -185,7 +185,7 @@ def rectangle_of(outline: Outline) -> tuple[Point, ...]:
 
 
 def has_outline(zone: Any, outline: Outline) -> bool:
-    points = [_point(node.point) for node in zone.outline.outline.nodes]
+    points = points_of(zone.outline.outline)
     corners = rectangle_of(outline)
     return len(points) == 4 and all(
         any(math.dist(point, corner) <= 0.1 for point in points) for corner in corners

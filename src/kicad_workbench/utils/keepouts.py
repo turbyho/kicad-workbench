@@ -6,7 +6,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import NM, commit
-from .contour import Point, turned
+from .contour import Point, points_of, turned
 from .layers import copper_layers
 from .routing import fill_zones
 from .session import KicadError
@@ -80,14 +80,15 @@ def footprint_keepouts(board: Any) -> list[tuple[Keepout, list[Point]]]:
 
     found = []
     for footprint in board.get_footprints():
-        place, angle = footprint.position, footprint.orientation.degrees
+        left, top = footprint.position.x / NM, footprint.position.y / NM
+        angle = footprint.orientation.degrees
         for area in footprint.definition.items:
             if not isinstance(area, Zone) or area.type != ZoneType.ZT_RULE_AREA:
                 continue
             outline = []
-            for node in area.outline.outline.nodes:  # The places are relative to the footprint.
-                x, y = turned(node.point.x, node.point.y, angle)
-                outline.append(((x + place.x) / NM, (y + place.y) / NM))
+            for place in points_of(area.outline.outline):  # They are relative to the footprint.
+                x, y = turned(*place, angle)
+                outline.append((x + left, y + top))
             xs, ys = zip(*outline, strict=True)
             keepout = Keepout(
                 key=f"part of {footprint.reference_field.text.value}",

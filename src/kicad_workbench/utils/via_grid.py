@@ -18,6 +18,7 @@ from ..errors import InputError
 from .board_edit import NM
 from .board_picture import Region
 from .board_reader import Copper, number, read_copper, read_info
+from .contour import points_of
 from .documents import Project
 from .keepouts import footprint_keepouts
 from .net_names import shown_name
@@ -288,8 +289,7 @@ def fills_of(board: Any, net: str) -> dict[Any, list[list[Point]]]:
         for layer, polygons in zone.filled_polygons.items():
             for polygon in polygons:
                 for line in (polygon.outline, *polygon.holes):
-                    points = [(node.point.x / NM, node.point.y / NM) for node in line.nodes]
-                    fills.setdefault(layer, []).append(points)
+                    fills.setdefault(layer, []).append(points_of(line))
     return {layer: lines for layer, lines in fills.items() if lines}
 
 
@@ -299,7 +299,7 @@ def _keepouts(board: Any) -> list[list[Point]]:
 
     inside = [line for area, line in footprint_keepouts(board) if "vias" in area.forbid]
     return inside + [
-        [(node.point.x / NM, node.point.y / NM) for node in zone.outline.outline.nodes]
+        points_of(zone.outline.outline)
         for zone in board.get_zones()
         if zone.type == ZoneType.ZT_RULE_AREA and zone.proto.rule_area_settings.keepout_vias
     ]

@@ -1,6 +1,6 @@
 """Tests of the update of a board from its schematic (utils/board_update.py)."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,12 +13,14 @@ from kicad_workbench.utils import board_update, schematic_edit
 from kicad_workbench.utils.board_reader import Footprint
 from kicad_workbench.utils.board_update import (
     BoardState,
+    Changes,
     Differences,
     Imported,
     NetlistFile,
     changes_between,
     check_references,
     differences,
+    ids_of_new,
     pins_to_compare,
 )
 from kicad_workbench.utils.documents import Project
@@ -153,19 +155,40 @@ def test_a_pad_with_no_pin():
 
 def test_an_other_footprint_shows_the_pins_of_the_symbol():
     pins = [Pin("U3", "3", "VO", ""), Pin("U3", "1", "VI", ""), Pin("U3", "2", "GND", "")]
-    nets = [Net(f"N{pin.number}", "", [pin]) for pin in pins] + [net("X", "C1.1", "C1.2")]
+    nets = [Net(f"N{pin.number}", "", [pin]) for pin in pins]
+    nets += [net("X", "C1.1", "C1.2"), net("Y", "U4.1", "U4.2", "U4.3")]  # U4: an other library
     before = state(footprint("U3", name="TO-220"), footprint("C1", name="A"), footprint("U4"))
-    after = state(footprint("U3", name="SOT-223"), footprint("C1", name="B"), footprint("U4"))
+    after = state(
+        footprint("U3", name="SOT-223"), footprint("C1", name="B"), footprint("U4", name="S:0603")
+    )
     found = pins_to_compare(Netlist(nets=nets), before, after)
     assert found == {"U3": [("1", "VI", "N1"), ("2", "GND", "N2"), ("3", "VO", "N3")]}
     assert "- U3: 1 = VI (N1), 2 = GND (N2), 3 = VO (N3)" in tools._pins_text(found)
     assert tools._pins_text(pins_to_compare(Netlist(nets=nets), after, after)) == ""
 
 
+def test_equal_changes_are_one_row():
+    changes = Changes([("C1", ["new: A"]), ("C2", ["Value: 1 → 2"]), ("C3", ["new: A"])])
+    text = tools._changes_text(changes)
+    assert "3 changed footprints." in text and "| C1, C3 | new: A |" in text
+
+
+def test_the_ids_of_the_new_footprints():
+    def on_board(reference, *ids):
+        first, *items = (SimpleNamespace(id=SimpleNamespace(value=x)) for x in ids)
+        text = SimpleNamespace(text=SimpleNamespace(value=reference))
+        definition = SimpleNamespace(items=[*items, SimpleNamespace(id=1)])  # A field.
+        return SimpleNamespace(id=first.id, reference_field=text, definition=definition)
+
+    parts = [on_board("R1", "new id of R1", "pad"), on_board("C9", "C9", "C9.1")]
+    board = SimpleNamespace(get_footprints=lambda: parts)
+    assert ids_of_new(board, state(footprint("R1"))) == {"C9", "C9.1"}
+
+
 def test_the_text_of_the_differences():
     found = Differences(
         missing={"R2": ""},
-        other_footprint={"C1": ("A:X", "B:X"), "C2": ("A:X", "B:X")},
+        other_footprint={"C1": ("A:X", "B:Y"), "C2": ("A:X", "B:Y"), "C3": ("A:X", "B:X")},
         extra=[],
         double=["J1"],
         pins=[("U1.2", "GND", "no pad")],
@@ -176,7 +199,11 @@ def test_the_text_of_the_differences():
     assert "| U1.2 | GND | no pad |" in text and "✅" not in text
     assert "not in the netlist of KiCad: J1.M1." in text
     assert "Not on the board: R2 (no footprint)" in text
-    assert "| A:X | B:X | C1, C2 |" in text
+    assert "| A:X | B:Y | C1, C2 |" in text
+    assert (
+        "1 footprint with the name of the schematic, but from an other library (B → A: C3)" in text
+    )
+    assert "| A:X | B:X | C3 |" in tools._differences_text(found, replaced=True)
     assert "has the reference J1" in text
 
 
@@ -222,7 +249,7 @@ def project(monkeypatch, tmp_path):
     def open_board(found: Project, window=True):
         work.calls.append("window" if window and work.in_window else "file")
         source = Source(window and work.in_window, modified=work.modified, document="board")
-        yield OpenDocument(SimpleNamespace(), source)
+        yield OpenDocument(SimpleNamespace(get_footprints=list), source)
 
     @contextmanager
     def open_schematic(found: Project):
@@ -257,14 +284,22 @@ async def test_the_update_saves_the_board(project):
     text = await tools.update_board_from_schematic(project.folder)
     assert "updated and saved" in text and "| R1 | Value: 10k → 22k |" in text
     assert "0 errors and 1 warning" in text
-    assert project.calls == ["file", ("import", True, False), "save"]
+    assert project.calls == ["file", ("import", False, False), "save"]
 
 
 async def test_a_test_does_not_save(project):
     project.in_window = True
     text = await tools.update_board_from_schematic(project.folder, test_only=True)
     assert "The test is complete" in text and "→ 22k" in text
-    assert project.calls == ["window", "file", ("import", True, False)]
+    assert project.calls == ["window", "file", ("import", False, False)]
+
+
+async def test_a_new_load_changes_no_other_footprint(project, monkeypatch):
+    netlist = Netlist(components=[component("R1", "R:0805")])
+    monkeypatch.setattr(tools, "netlist_file", lambda s: nullcontext(NetlistFile(None, netlist)))
+    text = await tools.update_board_from_schematic(project.folder, reload_footprints=["R:0402"])
+    assert text.startswith("❌") and "an other name in the schematic: R1." in text
+    assert project.calls == ["file"]
 
 
 async def test_a_test_needs_a_saved_board(project):

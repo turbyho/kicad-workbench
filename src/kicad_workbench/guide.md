@@ -66,6 +66,7 @@ Steps 5 to 7 are a loop. A bad path is often a sign of a bad placement.
    `power:PWR_FLAG` on that net.
 5. `update_board_from_schematic` with test_only. When you removed and placed a symbol, the footprint of the
    old symbol stays: call it with `delete_extra_footprints`, after you looked at all footprints that go.
+   A component that got an other footprint in the schematic needs `update_footprints`.
 6. `place_footprints`, `route_tracks` with `remove` and `routes` in one call, `change_board_texts`,
    `fill_zones`, `run_drc`. Then compare with the numbers of step 1.
 7. `compare_designs` with the state before the change: a revision of git, a copy of the folder, or the ZIP

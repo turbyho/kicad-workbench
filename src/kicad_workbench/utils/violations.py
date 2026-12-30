@@ -16,6 +16,9 @@ EXCLUDED = "excluded"
 SEVERITIES = ("error", "warning", EXCLUDED)
 
 
+SHORT = 30  # The violations of a change that an answer shows.
+
+
 @dataclass(frozen=True)
 class Violation:
     """A violation. The position is the position of its marker, in mm. The DRC has no sheet.
@@ -107,6 +110,16 @@ def violation_table(violations: list[Violation], match: str = "", start: int = 1
     ]
     titles = ["Severity", "Rule", "Description", *(["Sheet"] if with_sheet else [])]
     return page([*titles, "Position", "Items"], rows, len(violations), "violation", start)
+
+
+def short_table(violations: list[Violation]) -> str:
+    """The violations, the errors first. Of many violations: the number of each rule, and the first."""
+    if len(violations) <= SHORT:
+        return violation_table(violations)
+    rules = Counter((v.severity, v.rule) for v in sorted(violations, key=_key))
+    rows = [[severity, rule, str(count)] for (severity, rule), count in rules.items()]
+    first = violation_table(sorted(violations, key=_key)[:SHORT]).partition("\n\n")[2]
+    return f"{table(['Severity', 'Rule', 'Count'], rows)}\n\nThe first {SHORT}:\n\n{first}"
 
 
 def report(result: CheckResult, setup: str, match: str, start: int) -> str:

@@ -387,6 +387,30 @@ def differences(netlist: Netlist, state: BoardState) -> Differences:
     )
 
 
+def other_libraries(found: dict[str, tuple[str, str]]) -> dict[tuple[str, str], list[str]]:
+    """The references of the footprints with the same name in an other library, by the two libraries."""
+    groups = defaultdict(list)
+    for reference, names in found.items():
+        (one, first), (two, second) = (
+            name.split(":", 1) if ":" in name else ("", name) for name in names
+        )
+        if first == second:
+            groups[one, two].append(reference)
+    return dict(groups)
+
+
+def ids_of_new(board: Any, before: BoardState) -> set[str]:
+    """The UUIDs of the footprints that are new on the board, and of their parts. A field has none."""
+    known = {item.reference for item in before.footprints}
+    return {
+        part.id.value
+        for item in board.get_footprints()
+        if item.reference_field.text.value not in known
+        for part in (item, *item.definition.items)
+        if hasattr(getattr(part, "id", None), "value")
+    }
+
+
 def pins_to_compare(netlist: Netlist, before: BoardState, after: BoardState) -> dict[str, list]:
     """The pins of each component with three or more pins whose footprint has a new name.
 
@@ -397,7 +421,8 @@ def pins_to_compare(netlist: Netlist, before: BoardState, after: BoardState) -> 
     changed = {
         item.reference
         for item in after.footprints
-        if item.reference in old and old[item.reference] != item.name
+        if item.reference in old
+        and old[item.reference].rpartition(":")[2] != item.name.rpartition(":")[2]
     }
     pins = defaultdict(list)
     for net in netlist.nets:

@@ -11,12 +11,15 @@ from ..utils.board_edit import edit_board, save_board
 from ..utils.board_update import (
     Changes,
     Differences,
+    Imported,
     Reloaded,
     changes_between,
     differences,
+    ids_of_new,
     import_netlist,
     load_again,
     netlist_file,
+    other_libraries,
     pins_to_compare,
     read_state,
 )
@@ -42,9 +45,12 @@ def _changes_text(changes: Changes) -> str:
         return "The update changed no footprint, no value, no field and no net."
     text = []
     if changes.footprints:
-        rows = [[reference, "; ".join(lines)] for reference, lines in changes.footprints]
-        text.append(f"{count_of(len(rows), 'changed footprint')}.")
-        text.append(_limited(["Reference", "Change"], rows))
+        groups = defaultdict(list)
+        for reference, lines in changes.footprints:
+            groups["; ".join(lines)].append(reference)
+        rows = [[", ".join(references), change] for change, references in groups.items()]
+        text.append(f"{count_of(len(changes.footprints), 'changed footprint')}.")
+        text.append(_limited(["References", "Change"], rows))
     if changes.nets:
         rows = [[old, new, ", ".join(pads)] for (old, new), pads in changes.nets.items()]
         text.append(f"{count_of(sum(map(len, changes.nets.values())), 'pad')} with a new net.")
@@ -86,7 +92,33 @@ def _reloaded_text(done: Reloaded) -> str:
     return "\n\n".join(text)
 
 
-def _differences_text(found: Differences) -> str:
+def _footprints_text(found: dict[str, tuple[str, str]], replaced: bool) -> str:
+    """The components whose footprint on the board is not the one of the schematic."""
+    text, same_name = [], {} if replaced else other_libraries(found)
+    known = {reference for references in same_name.values() for reference in references}
+    groups = defaultdict(list)
+    for reference, names in found.items():
+        if reference not in known:
+            groups[names].append(reference)
+    if groups:
+        reason = "KiCad did not change it" if replaced else "update_footprints changes it"
+        rows = [[*names, ", ".join(references)] for names, references in groups.items()]
+        text.append(f"⚠️ The board has a different footprint than the schematic ({reason}):")
+        text.append(_limited(["Schematic", "Board", "References"], rows))
+    if same_name:
+        libraries = "; ".join(
+            f"{board or 'no library'} → {schematic or 'no library'}: {some_of(references, 5)}"
+            for (schematic, board), references in same_name.items()
+        )
+        text.append(
+            f"{count_of(len(known), 'footprint')} with the name of the schematic, but from an "
+            f"other library ({libraries}). This is no error. update_footprints replaces all of "
+            "them: on a finished board, their pads and texts can then change."
+        )
+    return "\n\n".join(text)
+
+
+def _differences_text(found: Differences, replaced: bool = False) -> str:
     text = []
     if found.pins:
         text.append(
@@ -109,12 +141,7 @@ def _differences_text(found: Differences) -> str:
             f"⚠️ Not on the board: {parts}. KiCad did not find the footprint, or the symbol has none."
         )
     if found.other_footprint:
-        groups = defaultdict(list)
-        for name, names in found.other_footprint.items():
-            groups[names].append(name)
-        rows = [[*names, ", ".join(references)] for names, references in groups.items()]
-        text.append("⚠️ The board has a different footprint than the schematic:")
-        text.append(_limited(["Schematic", "Board", "References"], rows))
+        text.append(_footprints_text(found.other_footprint, replaced))
     if found.extra:
         text.append(
             f"⚠️ On the board, but not in the schematic: {', '.join(found.extra)}. They stay on the "
@@ -167,8 +194,6 @@ def _update(
     delete_extra: bool,
     reload_footprints: list[str],
 ) -> str:
-    if reload_footprints and not update_footprints:
-        raise InputError("reload_footprints needs update_footprints. Nothing changed.")
     found = find_board(project)
     find_project(str(found.board))
     if test_only:
@@ -184,7 +209,10 @@ def _update(
             load_footprint_libraries(opened.kicad)
         old_check, old_state = check_board(board), read_state(board)
         old_ratsnest = read_ratsnest(board, old_check)
-        run = partial(import_netlist, board, file, update_footprints, delete_extra)
+        if reload_footprints and not update_footprints:
+            _check_only_reload(differences(file.content, old_state).other_footprint)
+        replace = update_footprints or bool(reload_footprints)
+        run = partial(import_netlist, board, file, replace, delete_extra)
         reloaded = Reloaded()
         if reload_footprints:
             result, reloaded = load_again(board, file.content, reload_footprints, run)
@@ -193,7 +221,9 @@ def _update(
         saved = not test_only and save_board(found, opened)
         check, state = check_board(board), read_state(board)
         ratsnest = ratsnest_text(old_ratsnest, read_ratsnest(board, check))
+        new_parts = ids_of_new(board, old_state)
     made = new_violations(old_check, check, zones=False)  # The update does not fill the zones.
+    placed = [violation for violation in made if not new_parts.issuperset(violation.ids)]
     parts = [
         f"# {found.board.name}",
         _state(found, test_only, saved, 3 if reload_footprints else 1),
@@ -201,15 +231,39 @@ def _update(
         _reloaded_text(reloaded),
         _changes_text(changes_between(old_state, state)),
         "## The board and the schematic",
-        _differences_text(differences(file.content, state)),
+        _differences_text(differences(file.content, state), replace),
         _pins_text(pins_to_compare(file.content, old_state, state)),
-        f"KiCad gave {count_of(result.errors, 'error')} and {count_of(result.warnings, 'warning')} "
-        "for this update.",
+        _numbers_text(result),
         "## The board before and after",
         ratsnest,
-        violations_text(old_check, check, made),
+        violations_text(old_check, check, placed),
+        f"{count_of(len(made) - len(placed), 'more violation')} only of the new footprints, that "
+        "have no place yet."
+        if len(placed) < len(made)
+        else "",
     ]
     return "\n\n".join(part for part in parts if part)
+
+
+def _numbers_text(result: Imported) -> str:
+    """The numbers of KiCad. Its report has the reasons, but it is one text for persons."""
+    if not (result.errors or result.warnings):
+        return ""
+    return (
+        f"KiCad gave {count_of(result.errors, 'error')} and {count_of(result.warnings, 'warning')} "
+        "for this update. An error is usually a footprint that KiCad did not find, a warning a pad "
+        "with no pin in the symbol: see above."
+    )
+
+
+def _check_only_reload(others: dict[str, tuple[str, str]]) -> None:
+    """Refuse a new load of footprints that changes other footprints too."""
+    if others:
+        raise InputError(
+            f"With reload_footprints, KiCad also changes each footprint that has an other name in "
+            f"the schematic: {some_of(list(others), 20)}. Set update_footprints if this is correct. "
+            "Nothing changed."
+        )
 
 
 def _check_saved(project: Project) -> None:
@@ -240,7 +294,7 @@ def _state(project: Project, test_only: bool, saved: bool, steps: int) -> str:
 async def update_board_from_schematic(
     project: str,
     test_only: bool = False,
-    update_footprints: bool = True,
+    update_footprints: bool = False,
     delete_extra_footprints: bool = False,
     reload_footprints: list[str] | None = None,
 ) -> str:
@@ -255,7 +309,8 @@ async def update_board_from_schematic(
     Args:
         project: The project folder, or a file of the project.
         test_only: Tell the changes, and do not make them. The board must be saved.
-        update_footprints: Change the footprints that have an other name in the schematic.
+        update_footprints: Replace each footprint that has an other name or library in the
+            schematic. The answer names them.
         delete_extra_footprints: Remove the footprints that are not in the schematic. Ask
             the user first.
         reload_footprints: Library IDs of footprints that changed in their library, for example

@@ -48,7 +48,7 @@ The tools of version 1.0, which is in development. A name with "?" is optional.
 | `change_board_outline(project, left?, top?, width?, height?, corner_radius?, test_only?)` | Change the size, the place or the corners of a rectangular outline. A zone over the full board follows it |
 | `change_board_shape(project, outline?, add_cutouts?, remove_cutouts?, test_only?)` | An outline of any form (corners with a radius, notches, a circle), and cutouts in the board. A mounting hole is a component of the schematic, not a cutout |
 | `create_board(project, width, height, corner_radius?, copper_layers?, left?, top?)` | A new board for a project that has only a schematic: the layers and a rectangular outline |
-| `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?, reload_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic |
+| `update_board_from_schematic(project, test_only?, update_footprints?, delete_extra_footprints?, reload_footprints?)` | "Update PCB from Schematic" of KiCad: the new footprints, the values, the fields and the nets, with a comparison of the board and the schematic. The other footprints of the schematic come only with `update_footprints` |
 | `place_footprints(project, changes)` | Set the position, the rotation, the side and the lock of footprints |
 | `move_footprints(project, references, dx?, dy?, rotation?, around?)` | Move and turn a group of footprints as one part |
 | `list_board_texts(project, region?, match?, hidden?, start?)` | The references, the values and the free texts of a board with their places and their boxes |

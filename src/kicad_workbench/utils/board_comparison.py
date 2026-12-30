@@ -6,7 +6,7 @@ from .counts import count_of
 from .drc import UNCONNECTED, limited_rules
 from .ratsnest import Ratsnest
 from .tables import table
-from .violations import CheckResult, Violation, violation_table
+from .violations import CheckResult, Violation, short_table
 
 
 def _keys(result: CheckResult) -> dict[tuple, Violation]:
@@ -41,7 +41,7 @@ def violations_text(before: CheckResult, after: CheckResult, made: list[Violatio
     gone = sum(key not in new for key in _keys(before))
     text = f"{count_of(len(made), 'new violation')} of the DRC, {gone} gone."
     if made:
-        text = f"⚠️ {text}\n\n{violation_table(made)}"
+        text = f"⚠️ {text}\n\n{short_table(made)}"
     # A change of the placement or the tracks makes no violation of the library rules.
     limited = {
         rule

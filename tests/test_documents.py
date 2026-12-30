@@ -1,14 +1,17 @@
 """Tests of utils/documents.py: the project of a file, and the lock of a window."""
 
 import os
+import sys
 import threading
 import time
+from unicodedata import normalize
 
 import pytest
 
 from kicad_workbench.errors import InputError
 from kicad_workbench.utils.documents import (
     Project,
+    find_any_project,
     find_board,
     find_project,
     is_locked,
@@ -53,15 +56,30 @@ def test_the_error_tells_what_is_missing(tmp_path, names, asked, message):
         find_project(str(tmp_path / asked))
 
 
-@pytest.mark.skipif(os.name != "posix", reason="Windows has no flock")
-def test_only_a_lock_that_a_process_holds_counts(tmp_path):
-    import fcntl
+@pytest.mark.parametrize("asked", ["", "štítek.kicad_pro", "štítek.kicad_pcb"])
+def test_macos_gives_the_name_in_the_form_of_kicad(tmp_path, monkeypatch, asked):
+    folder = tmp_path / normalize("NFD", "štítek")
+    folder.mkdir()
+    make(folder, *(normalize("NFD", f"štítek.kicad_{kind}") for kind in ("pro", "pcb")))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    project = find_any_project(str(folder / normalize("NFD", asked)))
+    assert project == Project(tmp_path / normalize("NFC", "štítek"), normalize("NFC", "štítek"))
 
+
+def test_only_a_lock_that_a_process_holds_counts(tmp_path):
     file = tmp_path / "a.kicad_sch"
     assert not is_locked(file)
     with open(tmp_path / "~a.kicad_sch.lck", "w", encoding="utf-8") as lock:
         assert not is_locked(file)  # A lock file that a crash left.
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        if sys.platform == "win32":
+            import msvcrt
+
+            os.lseek(lock.fileno(), 0x40000000, os.SEEK_SET)  # As KiCad does it.
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
         assert is_locked(file)
     assert not is_locked(file)
 

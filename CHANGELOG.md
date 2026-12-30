@@ -12,6 +12,8 @@ changes. With version 1.0, it can do the full way from an empty folder to the fi
 - **Version 1.0 needs KiCad 11,** a build from 27 December 2026 or later. The API of the release candidate 1
   has no functions for the libraries. The server does not work with an installed KiCad 10 or older. With these
   versions, stay with 0.3: `"kicad-workbench<1"`.
+- **Linux, Windows and macOS.** We use the server on Linux, and we tested it with KiCad 11 on the two other
+  systems. `docs/installation.md` has the notes for them.
 - **It needs Python 3.12 or later.** It does not need the Python of KiCad (`pcbnew`). Install it into an
   environment of its own.
 - **It reads a project of KiCad 6 to 10, but it does not change it.** `convert_project` converts the project

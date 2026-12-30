@@ -14,6 +14,7 @@ Traps of the API of KiCad 11:
 """
 
 import math
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -94,7 +95,7 @@ def _project_of(board: Any) -> Any:
     except ApiError:
         document = type(board.document)()
         document.CopyFrom(board.document)
-        document.project.path += "/"
+        document.project.path += os.sep
         return Project(board.client, document)
 
 

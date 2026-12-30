@@ -1,17 +1,23 @@
 """The files of a project, and the lock that a window of KiCad holds on them."""
 
 import os
+import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from unicodedata import normalize
 
 from ..errors import InputError
 from .shared_lock import SharedLock
 
-if os.name == "posix":
+if sys.platform == "win32":
+    import msvcrt
+else:
     import fcntl
+
+WINDOWS_LOCK_BYTE = 0x40000000  # The byte of a lock file that KiCad locks on Windows.
 
 
 @dataclass(frozen=True)
@@ -78,7 +84,7 @@ def find_board(path: str) -> Project:
     """
     file = Path(path).expanduser().resolve()
     if file.suffix == ".kicad_pcb" and file.is_file():
-        return Project(file.parent, file.stem)
+        return _project(file.parent, file.stem)
     project = _find(path)
     if not project.board.is_file():
         raise InputError(
@@ -97,6 +103,14 @@ def find_any_project(path: str) -> Project:
     return _find(path)
 
 
+def _project(folder: Path, name: str) -> Project:
+    # The disk of a Mac can give "ť" as two characters, and it accepts the two forms. KiCad gives
+    # one character. With one form, the names of the disk, of the user and of KiCad are equal.
+    if sys.platform == "darwin":
+        return Project(Path(normalize("NFC", str(folder))), normalize("NFC", name))
+    return Project(folder, name)
+
+
 def _find(path: str) -> Project:
     file = Path(path).expanduser().resolve()
     if not file.exists():
@@ -109,10 +123,10 @@ def _find(path: str) -> Project:
                 ".kicad_sch or .kicad_pcb)."
             )
         if file.with_suffix(".kicad_pro").is_file():
-            return Project(folder, file.stem)
+            return _project(folder, file.stem)
     names = sorted(project.stem for project in folder.glob("*.kicad_pro"))
     if len(names) == 1:
-        return Project(folder, names[0])
+        return _project(folder, names[0])
     if names:
         raise InputError(
             f"The folder {folder} has more than one project: {', '.join(names)}. Give the "
@@ -126,18 +140,20 @@ def is_locked(file: Path) -> bool:
 
     KiCad 11 holds flock(2) on the lock file "~<file>.lck" while the document is open. The
     system releases it when the process ends, thus a lock file with no flock is from a crash.
-    Windows has no flock: there, each lock file counts.
+    On Windows, KiCad locks one byte far after the end of the lock file.
     """
     lock = file.with_name(f"~{file.name}.lck")
-    if os.name != "posix":
-        return lock.exists()
     try:
         descriptor = os.open(lock, os.O_RDONLY)
     except FileNotFoundError:
         return False
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except BlockingIOError:
+        if sys.platform == "win32":
+            os.lseek(descriptor, WINDOWS_LOCK_BYTE, os.SEEK_SET)
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
         return True
     finally:
         os.close(descriptor)

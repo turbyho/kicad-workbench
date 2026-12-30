@@ -62,8 +62,8 @@ answers of the tools to the model that you use, as each other text of the conver
 - Python 3.12 or later, and git
 - An MCP client, for example Claude Code or Claude Desktop
 
-We use the server on Linux. On Windows and macOS, we did not try it with KiCad: see
-[the state of the two systems](https://github.com/turbyho/kicad-workbench/blob/main/docs/installation.md#windows-and-macos).
+We use the server on Linux. We also tested it with KiCad 11 on Windows 11 and macOS 27: see
+[the notes for the two systems](https://github.com/turbyho/kicad-workbench/blob/main/docs/installation.md#windows-and-macos).
 
 ## Installation
 

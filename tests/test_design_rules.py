@@ -1,6 +1,7 @@
 """Tests of the design rules (utils/design_rules.py, tools/design_rules.py)."""
 
 import asyncio
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -206,7 +207,7 @@ def test_the_path_of_the_project_gets_a_separator(monkeypatch):
     design_rules._project_of(board)
 
     assert made[0][0] == "client"
-    assert made[0][1].project.path == "/a/"
+    assert made[0][1].project.path == f"/a{os.sep}"
     assert document.project.path == "/a"
 
 

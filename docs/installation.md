@@ -32,7 +32,8 @@ one of version 11:
 3. macOS: `/Applications/KiCad/KiCad.app` and `/Applications/KiCad Nightly/KiCad.app`
 4. Windows: the newest version in `C:\Program Files\KiCad`
 
-Thus KiCad 10 can stay on the computer. For a KiCad 11 in a different folder, set `KICAD_CLI` (see
+Thus KiCad 10 can stay on the computer. On macOS, see the note about the
+[name of the folder](#windows-and-macos). For a KiCad 11 in a different folder, set `KICAD_CLI` (see
 [Settings](#settings)). We do not use the AppImage or the Flatpak package.
 
 The libraries of the 3D models can be a separate package (for example on Linux). Without them, the 3D
@@ -113,15 +114,24 @@ component. It must come up in the open window.
 
 ## Windows and macOS
 
-We develop and use the server on Linux.
+We develop and use the server on Linux. On 30 December 2026 we ran our checks with KiCad 11.0.0-rc1-687 on
+Windows 11 and on macOS 27 (Apple silicon). The tools read and changed projects on the disk and in open
+windows. We do not use the two systems for daily work.
 
-- **Windows.** The server starts, and its automatic tests pass on Windows 11. But these tests do not use
-  KiCad: nobody tried the server with KiCad 11 on Windows. When two KiCad programs run at the same time,
-  the server finds only the first one.
-- **macOS.** The server has the code for macOS, but nobody tried it there.
+**Windows:**
 
-If you try one of the two, tell us the result in an
-[issue](https://github.com/turbyho/kicad-workbench/issues).
+- Only the first KiCad program has an API. Open the schematic and the board from the project manager, then
+  they are in one program. For a second program, the server tells you that the window does not answer.
+- Start the client and KiCad with the same rights. When only one of them runs as administrator, the exports
+  from an open window fail.
+
+**macOS:**
+
+- The folder of a nightly build has the name `KiCad`, as the folder of KiCad 10. To keep KiCad 10, give the
+  new folder the name `KiCad Nightly` before you put it into `/Applications`.
+- At its first start, KiCad asks for access to your Documents folder. It does not continue before you answer.
+
+If something does not operate, tell us in an [issue](https://github.com/turbyho/kicad-workbench/issues).
 
 ## Settings
 

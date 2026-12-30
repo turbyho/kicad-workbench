@@ -85,16 +85,18 @@ def window_sockets() -> list[str]:
     """The addresses of the API sockets of the running KiCad instances.
 
     The first instance has the socket api.sock. An instance that finds it in use has the
-    socket api-<PID>.sock. On Windows a socket is a named pipe with no file to list: there,
-    only the first instance is known.
+    socket api-<PID>.sock. On macOS, KiCad has them in /tmp, not in the temporary folder of the
+    user. On Windows a socket is a named pipe with no file. KiCad looks for a file, thus only the
+    first instance has an API there.
     """
     named = os.environ.get(SOCKET_ENV)
     addresses = [named] if named else []
     if sys.platform == "win32":
         return addresses or [f"ipc://{tempfile.gettempdir()}\\kicad\\api.sock"]
+    folder = Path("/tmp" if sys.platform == "darwin" else tempfile.gettempdir()) / "kicad"
     flatpak = Path.home() / ".var/app/org.kicad.KiCad/cache/tmp/kicad"
-    for folder in (Path(tempfile.gettempdir()) / "kicad", flatpak):
-        addresses += [f"ipc://{path}" for path in sorted(folder.glob("api*.sock"))]
+    for place in (folder, flatpak):
+        addresses += [f"ipc://{path}" for path in sorted(place.glob("api*.sock"))]
     return list(dict.fromkeys(addresses))
 
 
@@ -199,6 +201,24 @@ def _start_server(file: Path | None, for_files: bool = False) -> Any:
         )
 
 
+def _stop_server(kicad: Any) -> None:
+    """End a KiCad with no window, with no lock file of the project that stays.
+
+    On Windows, kicad-python ends the process with no time to remove its files.
+    """
+    from google.protobuf.empty_pb2 import Empty
+    from kipy.errors import KiCadError
+    from kipy.proto.common.commands.project_commands_pb2 import CloseAllDocuments
+
+    try:
+        if sys.platform == "win32":
+            kicad._client.send(CloseAllDocuments(force=True), Empty)
+    except (KiCadError, TimeoutError):
+        pass  # KiCad ended, or it does not answer. The lock file has no lock then.
+    finally:
+        kicad.close()
+
+
 @contextmanager
 def open_server(file: Path | None, for_files: bool = False) -> Iterator[Any]:
     """Give a KiCad with no window (kipy.KiCad) that has a project file open. None: no project.
@@ -218,7 +238,7 @@ def open_server(file: Path | None, for_files: bool = False) -> Iterator[Any]:
         raise _refused(file or "a new project", error) from error
     finally:
         if kicad is not None:
-            kicad.close()
+            _stop_server(kicad)
 
 
 @contextmanager
@@ -288,5 +308,7 @@ def _open(
     except (KiCadError, TimeoutError) as error:
         raise _refused(file, error) from error
     finally:
-        if kicad is not None:
+        if in_window:
             kicad.close()
+        elif kicad is not None:
+            _stop_server(kicad)

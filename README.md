@@ -14,6 +14,13 @@ change it by hand at each time.
 An agent made this board with the tools of the server, from an empty folder. It is a practice board
 with 4 layers, a Bluetooth MCU, an antenna and an accelerometer. Nobody manufactured it.
 
+The agent also drew its schematic and routed its tracks. Click a picture to see it in full size:
+
+<p>
+<a href="https://raw.githubusercontent.com/turbyho/kicad-workbench/main/docs/images/schematic.png"><img src="https://raw.githubusercontent.com/turbyho/kicad-workbench/main/docs/images/schematic.png" width="63%" alt="The schematic of the board"></a>
+<a href="https://raw.githubusercontent.com/turbyho/kicad-workbench/main/docs/images/board-layout.png"><img src="https://raw.githubusercontent.com/turbyho/kicad-workbench/main/docs/images/board-layout.png" width="33%" alt="The top copper layer of the board"></a>
+</p>
+
 > **Status: version 1.0 is in development.** You install it from this repository. KiCad 11 is a release
 > candidate at this time (December 2026). Tools can change before the release. Keep your projects in
 > git, and look at the result before you order a board.

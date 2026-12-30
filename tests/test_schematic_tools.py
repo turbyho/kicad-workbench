@@ -6,7 +6,7 @@ import pytest
 
 from kicad_workbench.tools import schematic as tools
 from kicad_workbench.utils import tables
-from kicad_workbench.utils.schematic_reader import parse_netlist
+from kicad_workbench.utils.schematic_reader import Net, Pin, parse_netlist
 from kicad_workbench.utils.session import Source
 from kicad_workbench.utils.violations import CheckResult, Violation
 
@@ -122,6 +122,13 @@ async def test_the_nets_of_a_name_a_pin_or_a_component(read):
     assert "| GND | Power | 1 | R2.1 |" in await tools.list_nets("x", match="gnd")
     assert "1 with a match" in await tools.list_nets("x", match="R10.1")
     assert "2 nets.\n" in await tools.list_nets("x", match="R2")
+
+
+def test_a_large_net_has_a_part_of_its_pins():
+    net = Net("GND", "", [Pin(f"C{n}", "2", "", "") for n in range(1, 31)])
+    assert tools._pins(net, "").endswith("C20.2 and 10 more")
+    assert tools._pins(net, "C30").startswith("C30.2, C1.2, ")
+    assert "more" not in tools._pins(net, "gnd") and "more" not in tools._pins(net, "C*")
 
 
 async def test_a_long_list_tells_the_next_call(read, monkeypatch):

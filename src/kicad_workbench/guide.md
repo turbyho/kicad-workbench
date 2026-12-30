@@ -127,6 +127,8 @@ name of the old part can be wrong after the change.
 - The BOM of KiCad shows "exclude from board" only for the default variant. "Update PCB from Schematic"
   does not bring it for a variant.
 - The board has its own list of variants. `add_variant` does not change it.
+- A BOM for the assembly of a variant: `export_bom` with the variant and exclude_dnp. In the variant, a
+  component that is not fitted has dnp (`set_symbol_attributes`); its footprint stays on the board.
 - For `project_check` of datasheet-lens, make one BOM file for each variant, and give it all files, the
   default variant first.
 

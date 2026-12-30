@@ -9,7 +9,7 @@ from ..errors import InputError
 from ..server import mcp
 from ..utils.component_attributes import variant_changes
 from ..utils.component_edit import placed_symbols, wrong_references
-from ..utils.counts import count_of
+from ..utils.counts import count_of, some_of
 from ..utils.documents import find_project
 from ..utils.erc import check_schematic
 from ..utils.schematic_reader import Component, Net, Netlist, natural_key, read_netlist
@@ -17,6 +17,8 @@ from ..utils.session import Source, open_schematic
 from ..utils.tables import cell, matches, page, table
 from ..utils.tool_errors import error_answer
 from ..utils.violations import CheckResult, report
+
+PINS = 20  # The pins of one net in a list of nets.
 
 
 def _read(project: str) -> tuple[str, Source, Netlist]:
@@ -68,8 +70,14 @@ def _marks(component: Component) -> str:
     return ", ".join(marks)
 
 
-def _pins(net: Net) -> str:
-    return ", ".join(f"{pin.reference}.{pin.number}" for pin in net.pins)
+def _pins(net: Net, match: str) -> str:
+    """The pins of a net, those that match first. Only a match of the net itself gives all of them."""
+    first, others = [], []
+    for pin in net.pins:
+        name = f"{pin.reference}.{pin.number}"
+        (first if match and matches(match, pin.reference, name) else others).append(name)
+    limit = len(net.pins) if match and matches(match, net.name) else PINS
+    return some_of([*first, *others], max(limit, len(first)))
 
 
 @mcp.tool(output_schema=None)
@@ -193,7 +201,8 @@ async def get_component(project: str, reference: str) -> str:
 
 @mcp.tool(output_schema=None)
 async def list_nets(project: str, match: str = "", start: int = 1) -> str:
-    """List the nets of a schematic with their pins.
+    """List the nets of a schematic with their pins. Of a large net, the answer has 20 pins when
+    match does not name the net.
 
     Args:
         project: The project folder, or a file of the project.
@@ -204,7 +213,7 @@ async def list_nets(project: str, match: str = "", start: int = 1) -> str:
 
     def write(netlist: Netlist) -> str:
         rows = [
-            [net.name, net.net_class, str(len(net.pins)), _pins(net)]
+            [net.name, net.net_class, str(len(net.pins)), _pins(net, match)]
             for net in netlist.nets
             if matches(match, net.name)
             or any(

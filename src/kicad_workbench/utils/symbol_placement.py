@@ -85,9 +85,10 @@ def add_symbols(
     with dropped_step(schematic):
         trial = from_libraries(schematic.for_sheet(sheet), new)
     used = [(item.symbol.reference, item.symbol.unit, name_of(item.symbol)) for item in placed]
+    here = [item.reference for item in on_sheet(placed, sheet)]
     names = []
     for item, symbol in zip(new, trial, strict=True):
-        names.append(_reference(item, symbol, used))
+        names.append(_reference(item, symbol, used, here))
         used.append((names[-1], symbol.unit, item.lib_id))
         symbol.reference = names[-1]
     _check_page(trial, page_of(schematic, sheet))
@@ -215,14 +216,21 @@ def from_libraries(editor: Any, new: list[NewSymbol]) -> list[Any]:
     return symbols
 
 
-def _reference(new: NewSymbol, symbol: Any, used: list[tuple[str, int, str]]) -> str:
-    """The reference of a new symbol: the given one, or the first free number."""
+def _reference(
+    new: NewSymbol, symbol: Any, used: list[tuple[str, int, str]], here: list[str]
+) -> str:
+    """The reference of a new symbol: the given one, or the first free number.
+
+    here: the references on the sheet. A design can have an own range of numbers on each sheet
+    (R201, R202): the first free number is thus not below the lowest one of the sheet.
+    """
     prefix = re.sub(r"[0-9?]+$", "", symbol.reference)
     if not new.reference:
         numbers = {reference for reference, *_ in used}
         # KiCad numbers the power symbols #PWR01, #PWR02, #PWR010.
         zero = "0" if prefix.startswith("#") else ""
-        number = 1
+        same = [re.fullmatch(rf"{re.escape(prefix)}0*([1-9][0-9]*)", name) for name in here]
+        number = min((int(found[1]) for found in same if found), default=1)
         while f"{prefix}{zero}{number}" in numbers:
             number += 1
         return f"{prefix}{zero}{number}"

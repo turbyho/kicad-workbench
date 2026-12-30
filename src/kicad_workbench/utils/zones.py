@@ -9,6 +9,7 @@ from ..errors import InputError
 from .board_edit import NM, commit, to_nm
 from .contour import area_of, crosses_itself
 from .documents import Project
+from .layers import copper_layers
 from .net_names import shown_name
 from .routing import distance, fill_zones
 from .session import KicadError, OpenDocument, copy_of
@@ -225,16 +226,10 @@ def zones_to_remove(zones: list[Any], keys: tuple[str, ...], noun: str) -> list[
 
 
 def _new_zones(board: Any, zones: tuple[NewZone, ...]) -> list[Any]:
-    from kipy.util.board_layer import is_copper_layer
-
     if not zones:
         return []
     nets = {shown_name(net.name): net for net in board.get_nets() if net.name}
-    layers = {
-        board.get_layer_name(layer): layer
-        for layer in board.get_enabled_layers()
-        if is_copper_layer(layer)
-    }
+    layers = copper_layers(board)
     return [_new_zone(board, zone, nets, layers) for zone in zones]
 
 

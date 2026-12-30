@@ -13,6 +13,7 @@ from typing import Any
 from ..errors import InputError
 from .board_edit import NM, commit, to_nm
 from .board_reader import touches
+from .layers import LayerNames
 from .session import KicadError
 
 ID_LENGTH = 8  # The first characters of the ID of KiCad.
@@ -167,7 +168,7 @@ def apply_texts(board: Any, change: TextChange) -> list[str]:
         InputError: A text or a layer is not there, a value is not possible, or a text is locked.
     """
     items = {item.key: item for item in _items(board) if item.key}
-    layers = {board.get_layer_name(layer): layer for layer in board.get_enabled_layers()}
+    layers = LayerNames(board)
     if both := set(change.changes) & set(change.removals):
         raise InputError(
             f"Change or remove {', '.join(sorted(both))}, not the two together. Nothing changed."
@@ -282,7 +283,7 @@ def _layer(name: str, layers: dict[str, Any]) -> Any:
         for other, layer in layers.items()
         if not is_copper_layer(layer) and layer != BoardLayer.BL_Edge_Cuts
     ]
-    if name not in usable:
+    if name not in layers or layers[name] not in [layers[other] for other in usable]:
         raise InputError(
             f"{name!r} is not a layer for a text. The layers: {', '.join(usable)}. A text on copper "
             "is not possible with this tool. Nothing changed."

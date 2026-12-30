@@ -136,9 +136,15 @@ async def test_the_answer_is_short_when_the_file_has_all_rows(project):
 async def test_an_output_that_is_no_csv_file_is_refused(project):
     text = await tools.export_bom(str(project.path), output_path="demo.kicad_sch")
     assert text.startswith("❌ The output must be a .csv file")
-    text = await tools.export_bom(str(project.path), output_path="no/bom.csv")
+    text = await tools.export_bom(str(project.path), output_path="no/way/bom.csv")
     assert text.startswith("❌ The folder of the output does not exist")
     assert project.called is None
+
+
+async def test_the_folder_of_the_file_is_made(project):
+    text = await tools.export_bom(str(project.path), output_path="out/bom.csv")
+    assert "The CSV file is written" in text
+    assert [file.name for file in project.path.glob("out/*")] == ["bom.csv"]
 
 
 async def test_the_warnings(project):

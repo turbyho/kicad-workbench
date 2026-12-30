@@ -40,7 +40,8 @@ def page(
     if start < 1:
         raise InputError("start must be 1 or more.")
     if not rows:
-        return f"No match in {count_of(total, noun)}."
+        hint = " For a part of a name, use * as a wildcard." if total else ""
+        return f"No match in {count_of(total, noun)}.{hint}"
     if start > len(rows):
         raise InputError(f"start is {start}, but the list has only {count_of(len(rows), 'row')}.")
     shown = rows[start - 1 : start - 1 + limit]

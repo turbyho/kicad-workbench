@@ -25,7 +25,7 @@ from ..utils.sheet_change import find_sheet
 from ..utils.sheet_page import page_of
 from ..utils.symbol_placement import NM
 from ..utils.symbol_texts import FieldStyle, FieldText, change_fields, covered, read_fields
-from ..utils.tables import page, table
+from ..utils.tables import matches, page, table
 from ..utils.tool_errors import error_answer
 from ..utils.tool_inputs import RegionInput
 from .schematic_drawing import answer_change
@@ -244,7 +244,7 @@ async def list_symbol_texts(
     Args:
         project: The project folder, or a file of the project.
         sheet: The path of the sheet, for example "/Power/".
-        match: A part of the key or the text, for example "U3." or ".Footprint".
+        match: Only this key or text; * and ? are wildcards ("U3.*", "*.Footprint").
         only_covering: Only the fields that cover something.
         start: The first row; one answer has up to 200.
     """
@@ -256,16 +256,14 @@ async def list_symbol_texts(
             fields = [f for f in read_fields(opened.kicad, opened.api, target) if f.visible]
             over = covered(opened.kicad, opened.api, target, fields)
             source = opened.source.text()
-        word = match.casefold()
         rows = [
             _field_row(field, over)
             for field in fields
-            if word in f"{field.key} {field.text}".casefold()
-            and (field.key in over or not only_covering)
+            if matches(match, field.key, field.text) and (field.key in over or not only_covering)
         ]
-        count = f"{count_of(len(fields), 'visible field')}, {len(over)} of them cover something."
+        count = f"{count_of(len(over), 'visible field')} of the sheet cover something."
         return f"# {found.name}\n\n{source}\n\n{count}\n\n" + page(
-            FIELD_TITLES, rows, len(rows), "field", start
+            FIELD_TITLES, rows, len(fields), "visible field", start
         )
 
     try:

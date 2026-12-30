@@ -6,6 +6,7 @@ from typing import Any
 
 from ..errors import InputError
 from .board_edit import commit
+from .layers import copper_layers
 from .routing import fill_zones
 from .session import KicadError
 from .zones import ZonesDone, box_of, short_keys, zone_outline, zones_to_remove
@@ -91,13 +92,8 @@ def _settings(area: Any) -> Any:
 def _new_area(board: Any, new: NewKeepout) -> Any:
     from kipy.board_types import Zone
     from kipy.proto.board.board_types_pb2 import ZoneType
-    from kipy.util.board_layer import is_copper_layer
 
-    layers = {
-        board.get_layer_name(layer): layer
-        for layer in board.get_enabled_layers()
-        if is_copper_layer(layer)
-    }
+    layers = copper_layers(board)
     if missing := [name for name in new.layers if name not in layers]:
         raise InputError(
             f"The board has no copper layer {', '.join(missing)}. Its copper layers: "

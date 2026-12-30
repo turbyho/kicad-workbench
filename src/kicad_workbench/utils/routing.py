@@ -23,6 +23,7 @@ from .board_picture import (
 from .board_reader import BACK, FRONT
 from .documents import Project
 from .drc import check_board
+from .layers import copper_layers
 from .net_names import shown_name
 from .ratsnest import Point, Ratsnest, read_ratsnest
 from .session import KicadError, OpenDocument, copy_of
@@ -211,7 +212,7 @@ def fill_zones(board: Any) -> None:
 def _items_to_remove(board: Any, removals: tuple[Removal, ...]) -> list[Any]:
     if not removals:
         return []
-    nets, layers = _nets(board), _copper_layers(board)
+    nets, layers = _nets(board), copper_layers(board)
     copper = [*board.get_tracks(), *board.get_vias()]
     items = {}
     for removal in removals:
@@ -288,16 +289,6 @@ def _not_one(board: Any, removal: Removal, found: list[Any]) -> str:
     )
 
 
-def _copper_layers(board: Any) -> dict[str, Any]:
-    from kipy.util.board_layer import is_copper_layer
-
-    return {
-        board.get_layer_name(layer): layer
-        for layer in board.get_enabled_layers()
-        if is_copper_layer(layer)
-    }
-
-
 def _inside(region: Region | None, place: Any) -> bool:
     if region is None:
         return True
@@ -319,7 +310,7 @@ def _new_items(board: Any, routes: tuple[Route, ...]) -> list[Any]:
     """The tracks and the vias of the routes, as items of kicad-python."""
     if not routes:
         return []
-    nets, layers = _nets(board), _copper_layers(board)
+    nets, layers = _nets(board), copper_layers(board)
     pads: dict[str, list[Any]] = {}
     references = {f.id.value: f.reference_field.text.value for f in board.get_footprints()}
     for pad in board.get_pads():
@@ -371,7 +362,7 @@ def _path(
         last = place
         if not isinstance(point, str) and len(point) == 3:
             layer_of(point[2])
-            if point[2] == layer_name:
+            if layers[point[2]] == layers[layer_name]:
                 raise InputError(
                     f"The path of {route.net} is on {layer_name} already: a point with a layer "
                     "makes a via to a different layer. Nothing changed."

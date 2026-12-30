@@ -13,6 +13,7 @@ from typing import Any
 from ..errors import InputError
 from .board_labels import Labels, make_labels
 from .board_reader import FRONT
+from .layers import LayerNames
 from .ratsnest import Point, Ratsnest
 from .session import KicadError
 
@@ -170,7 +171,7 @@ def crop(svg: str, region: Region) -> tuple[str, float]:
 
 
 def _layer_ids(board: Any, names: list[str]) -> list[Any]:
-    known = {board.get_layer_name(layer): layer for layer in board.get_enabled_layers()}
+    known = LayerNames(board)
     if missing := [name for name in names if name not in known]:
         raise InputError(
             f"The board has no layer {', '.join(missing)}. Its layers: {', '.join(known)}"

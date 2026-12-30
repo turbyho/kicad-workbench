@@ -251,6 +251,15 @@ def test_a_symbol_that_the_tool_cannot_place_is_refused(schematic, new, message)
     assert not schematic.steps
 
 
+def test_a_new_symbol_gets_a_number_from_the_range_of_its_sheet(schematic):
+    here = [symbol(name, 10 * n, 10, TWO) for n, name in enumerate(("R201", "R203", "#PWR0205"), 1)]
+    schematic.items = here
+    new = [NewSymbol("Device:R", (50 + 10 * n) * G, 10 * G) for n in range(2)]
+    new += [NewSymbol("power:GND", 80 * G, 10 * G), NewSymbol("Device:D", 90 * G, 10 * G)]
+    parts, _ = add_symbols(schematic, schematic.sheet, new)
+    assert [part.reference for part in parts] == ["R202", "R204", "#PWR0206", "U1"]
+
+
 def test_the_units_of_a_component_have_one_reference(schematic):
     units = [NewSymbol("Device:D", 10 * G * n, 10 * G, reference="U5", unit=n) for n in (1, 2)]
     parts, _ = add_symbols(schematic, schematic.sheet, units)

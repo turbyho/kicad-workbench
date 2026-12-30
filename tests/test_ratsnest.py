@@ -79,8 +79,8 @@ def test_the_picture_has_the_proportions_of_the_region(monkeypatch):
 
 def test_a_wrong_layer_or_region_is_refused(monkeypatch):
     monkeypatch.setattr(board_picture, "_plot", lambda board, layers: SVG)
-    with pytest.raises(InputError, match="no layer F.Cu. Its layers: top, Edge.Cuts"):
-        draw_board(FakeBoard(), ["F.Cu"], Region(0, 0, 10, 5), None)
+    with pytest.raises(InputError, match="no layer B.Cu. Its layers: top, Edge.Cuts"):
+        draw_board(FakeBoard(), ["B.Cu"], Region(0, 0, 10, 5), None)
     with pytest.raises(InputError, match="a width and a height"):
         draw_board(FakeBoard(), ["top"], Region(0, 0, 10, 0), None)
 

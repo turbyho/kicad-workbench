@@ -8,6 +8,7 @@ from ..server import mcp
 from ..utils.bom import Bom, empty_fields
 from ..utils.bom import export_bom as export
 from ..utils.documents import Project, find_project
+from ..utils.output_files import output_folder
 from ..utils.session import Source, open_schematic
 from ..utils.tables import page, table
 from ..utils.tool_errors import error_answer
@@ -22,8 +23,7 @@ def _output_file(output: str, project: Project) -> Path:
     file = (project.folder / Path(output).expanduser()).resolve()
     if file.suffix.lower() != ".csv":
         raise InputError(f"The output must be a .csv file: {file}")
-    if not file.parent.is_dir():
-        raise InputError(f"The folder of the output does not exist: {file.parent}")
+    output_folder(str(file.parent), project)
     return file
 
 
@@ -43,6 +43,7 @@ def _export(
     if file is None:
         return found.name, source, bom, "No file is written: give output_path for a CSV file."
     state = "replaced" if file.exists() else "written"
+    file.parent.mkdir(exist_ok=True)
     file.write_bytes(bom.data)
     return found.name, source, bom, f"The CSV file is {state}: `{file}`"
 

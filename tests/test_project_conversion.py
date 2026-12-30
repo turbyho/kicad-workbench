@@ -70,7 +70,8 @@ def kicad(tmp_path, monkeypatch):
 
     @contextmanager
     def open_schematic(project):
-        api = SimpleNamespace(iter_sheets=lambda: iter([root]), save=save)
+        hierarchy = SimpleNamespace(top_level_sheets=[root])
+        api = SimpleNamespace(get_hierarchy=lambda: hierarchy, save=save)
         yield OpenDocument(api, Source(fake.in_window))
 
     monkeypatch.setattr(project_conversion, "open_schematic", open_schematic)

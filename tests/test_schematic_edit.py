@@ -23,7 +23,11 @@ def sheet(filename, *children):
 class FakeSchematic:
     def __init__(self, root):
         self.root, self.saves, self.variants = root, 0, {"Lite": ""}
+        self.others = []  # More top-level sheets.
         self.drawing_sheet = None
+
+    def get_hierarchy(self):
+        return SimpleNamespace(top_level_sheets=[self.root, *self.others])
 
     def iter_sheets(self):
         yield self.root
@@ -75,7 +79,7 @@ def project(tmp_path, monkeypatch):
 
 def test_the_path_of_a_sheet_starts_at_its_parent(project):
     folder = project.project.folder
-    assert schematic_edit.sheet_files(project.project, project.schematic.root) == {
+    assert schematic_edit.schematic_files(project.project, project.schematic) == {
         folder / "demo.kicad_sch",
         folder / "sub/a.kicad_sch",
         folder / "sub/b.kicad_sch",
@@ -94,6 +98,16 @@ def test_an_old_sheet_file_is_refused(project, source):
     project.write("sub/b.kicad_sch", schematic_edit.KICAD_10_FORMAT)
     with (
         pytest.raises(InputError, match=r"KiCad 10 or older \(b.kicad_sch\)"),
+        schematic_edit.edit_schematic(project.project),
+    ):
+        pass
+
+
+def test_an_old_second_top_level_sheet_is_refused(project):
+    project.write("second.kicad_sch", schematic_edit.KICAD_10_FORMAT)
+    project.schematic.others = [sheet("second.kicad_sch")]
+    with (
+        pytest.raises(InputError, match=r"KiCad 10 or older \(second.kicad_sch\)"),
         schematic_edit.edit_schematic(project.project),
     ):
         pass

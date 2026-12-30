@@ -26,33 +26,46 @@ def format_of(file: Path) -> int:
     return int(found[1]) if found else 0
 
 
-def sheet_files(
-    project: Project, sheet: Any, parent: Path | None = None, new_sheets: bool = False
-) -> set[Path]:
-    """The files of a sheet and of all sheets below it.
+def schematic_files(project: Project, schematic: Any, new_sheets: bool = False) -> set[Path]:
+    """The files of all sheets of a schematic. It can have more than one top-level sheet.
 
     Args:
         project: The project.
-        sheet: A sheet of the hierarchy of kicad-python (SheetInstance).
-        parent: The file of the parent sheet. None for the root sheet.
+        schematic: The schematic of kicad-python.
         new_sheets: Leave out a sheet that has no file: a window makes it at the first save.
 
     Raises:
         InputError: A file is not there.
     """
-    if parent is None:
-        file = project.schematic
-    else:
-        # The path of a sheet file starts at the folder of its parent sheet.
-        places = [folder / sheet.filename for folder in (parent.parent, project.folder)]
-        file = next((place for place in places if place.is_file()), None)
-        if file is None and new_sheets:
-            return set()
-        if file is None:
-            raise InputError(f"The file of the sheet {sheet.name} is not there: {places[0]}")
+    files: set[Path] = set()
+    for sheet in schematic.get_hierarchy().top_level_sheets:
+        files |= _sheet_files(project, sheet, None, new_sheets)
+    return files
+
+
+def _sheet_files(project: Project, sheet: Any, parent: Path | None, new_sheets: bool) -> set[Path]:
+    """The files of a sheet and of all sheets below it.
+
+    Args:
+        project: The project.
+        sheet: A sheet of the hierarchy of kicad-python (SheetInstance).
+        parent: The file of the parent sheet. None for a top-level sheet.
+        new_sheets: Leave out a sheet that has no file: a window makes it at the first save.
+
+    Raises:
+        InputError: A file is not there.
+    """
+    # The path of a sheet file starts at the folder of its parent sheet.
+    folders = [parent.parent, project.folder] if parent else [project.folder]
+    places = [folder / sheet.filename for folder in folders]
+    file = next((place for place in places if place.is_file()), None)
+    if file is None and new_sheets:
+        return set()
+    if file is None:
+        raise InputError(f"The file of the sheet {sheet.name} is not there: {places[0]}")
     files = {file.resolve()}
     for child in sheet.children:
-        files |= sheet_files(project, child, file, new_sheets)
+        files |= _sheet_files(project, child, file, new_sheets)
     return files
 
 
@@ -105,8 +118,7 @@ def edit_schematic(project: Project) -> Iterator[OpenDocument]:
     with one_change(project), open_schematic(project) as opened:
         if not opened.source.in_window:
             check_lock(project.schematic)
-        root = next(iter(opened.api.iter_sheets()))
-        files = sheet_files(project, root, new_sheets=opened.source.in_window)
+        files = schematic_files(project, opened.api, new_sheets=opened.source.in_window)
         check_format(files, "schematic")
         yield opened
 

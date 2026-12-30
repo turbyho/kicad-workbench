@@ -15,7 +15,7 @@ from typing import Any
 from ..errors import InputError
 from .documents import Project, is_locked
 from .kicad_cli import find_kicad_cli
-from .schematic_edit import KICAD_10_FORMAT, format_of, save_schematic, sheet_files
+from .schematic_edit import KICAD_10_FORMAT, format_of, save_schematic, schematic_files
 from .schematic_reader import Netlist, read_netlist
 from .session import KicadError, open_schematic
 
@@ -132,8 +132,7 @@ def _read(project: Project, shared: tuple[str, ...]) -> Content:
     with open_schematic(project) as opened:
         if opened.source.in_window:
             raise _open_error([project.schematic])
-        root = next(iter(opened.api.iter_sheets()))
-        sheets = sorted(sheet_files(project, root))
+        sheets = sorted(schematic_files(project, opened.api))
         tables = _library_rows(opened.api)
         netlist = read_netlist(opened.api)
     folder = project.folder.resolve()

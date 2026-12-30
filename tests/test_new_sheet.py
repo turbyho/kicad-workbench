@@ -185,7 +185,8 @@ def test_new_pins_take_the_free_places(design):
 def test_a_new_sheet_of_a_window_has_no_file(design):
     design.add("A")
     project = Project(design.folder, "demo")
-    root = design.schematic.root
-    assert schematic_edit.sheet_files(project, root, new_sheets=True) == {project.schematic}
+    assert schematic_edit.schematic_files(project, design.schematic, new_sheets=True) == {
+        project.schematic
+    }
     with pytest.raises(InputError, match="is not there"):
-        schematic_edit.sheet_files(project, root)
+        schematic_edit.schematic_files(project, design.schematic)

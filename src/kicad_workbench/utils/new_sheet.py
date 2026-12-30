@@ -15,7 +15,7 @@ from .block_move import overlap, parts_of
 from .component_edit import placed_symbols
 from .connection_drawing import label_shape
 from .documents import Project
-from .schematic_edit import sheet_files
+from .schematic_edit import schematic_files
 from .schematic_reader import Netlist
 from .sheet_change import change_sheet, check_one_use, find_sheet, net_names, sheet_names
 from .sheet_items import Point, SheetItems, is_on, path_of, point_of
@@ -188,8 +188,7 @@ def _free_file(project: Project, opened: Any, new: NewSheet) -> str:
             "no folder. Nothing changed."
         )
     names = sheet_names(opened.api).values()
-    root = next(iter(opened.api.iter_sheets()))
-    folders = {item.parent for item in sheet_files(project, root, new_sheets=True)}
+    folders = {item.parent for item in schematic_files(project, opened.api, new_sheets=True)}
     if any(Path(sheet.filename).name.casefold() == file.casefold() for sheet in names) or any(
         (folder / file).exists() for folder in folders
     ):

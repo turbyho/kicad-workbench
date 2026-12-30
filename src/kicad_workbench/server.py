@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastmcp import FastMCP
 
+from . import __version__
 from .background_jobs import JOB_WAIT, BackgroundJobs
 from .version_check import VersionNotes
 
@@ -13,6 +14,7 @@ GUIDE = Path(__file__).with_name("guide.md")
 # Some clients cut the instructions and the description of a tool after 2048 characters.
 mcp = FastMCP(
     name="kicad-workbench",
+    version=__version__,
     instructions=f"""KiCad Workbench reads, checks and changes KiCad 11 projects: schematics, boards,
 libraries, BOM and fabrication files.
 

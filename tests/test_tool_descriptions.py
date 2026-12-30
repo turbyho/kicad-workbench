@@ -5,7 +5,9 @@ import re
 from pathlib import Path
 
 import pytest
+from fastmcp import Client
 
+from kicad_workbench import __version__
 from kicad_workbench.server import GUIDE, GUIDE_URI, mcp
 
 CUT = 2048  # Some clients cut the instructions and the description of a tool here.
@@ -81,3 +83,8 @@ def test_the_guide_is_a_resource():
     links = re.findall(r"\(#([\w-]+)\)", content.content)
     titles = re.findall(r"^## (.*)$", content.content, re.M)
     assert links == [re.sub(r"[^\w-]", "", title.lower().replace(" ", "-")) for title in titles]
+
+
+async def test_the_client_gets_the_version_of_the_package():
+    async with Client(mcp) as client:
+        assert client.initialize_result.serverInfo.version == __version__
